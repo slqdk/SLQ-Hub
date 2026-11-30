@@ -361,6 +361,8 @@ export const SECTIONS: HelpSection[] = [
         ],
         how: ["The project's page has its chats, its files, its settings (the instructions, and the repository its "
           + "folder is a clone of) and its history.",
+          "A folder with nothing in it does not go to the repository - git keeps no empty folder. The top bar says "
+            + "\"empty folder not in git\" beside the repository; put a file in it and the next sync takes it.",
           "A chat outside a project moves into one from its ⋯ menu: Move to a project - a new one or one there is. "
             + "Its files go into the project's folder; nothing there is overwritten."],
         owner: true,

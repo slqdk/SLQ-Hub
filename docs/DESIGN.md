@@ -2194,7 +2194,14 @@ on an answer):
    `IGNORE_GLOBS`: node_modules, .hub, *.tmp, ...), not deeper than 64 folders,
    not above 50 MB (`MAX_FILE`: kept in the folder, named in the status), at
    most 20,000 files; a file gone from the folder is deleted from `tree/` -
-   not one in a folder that is a link now, or unreadable;
+   not one in a folder that is a link now, or unreadable. Folders are not
+   copied, only files - git keeps no empty folder - and since 0.110.1 a
+   folder with nothing in it (nor folders) is named in the status (`empty`,
+   up to 100; the top bar says "N empty folders not in git", Settings lists
+   them, the message ends "Git keeps no empty folder: ..."). Søren, 2026-11-30:
+   "jeg kan ikke få hubben til at comitte og pushe ændringen" - the assistant
+   had made `PLC/BASE/Eventhandler` and found nothing to put in it; the sync
+   said only "synced just now" (its message "Nothing new.");
 2. `git add -A` (the repository's `.gitignore` applies) and a commit when
    anything changed: "SLQ Hub" with the token's user's address (gitserver
    `identity`), the subject the chat's title when an answer made the change,
@@ -2232,7 +2239,8 @@ works, a sync waits for it to end.
 *The assistant.* The system prompt says the files folder is a clone of the
 repository, that the Hub pulls before each answer and commits and pushes after
 it, not to run git to commit, pull or push, nor to clone other repositories
-into it, and where its history is. git_clone, git_fetch and git_push (section
+into it, that git keeps no empty folder (0.110.1), and where its history is.
+git_clone, git_fetch and git_push (section
 6) are not offered in a linked project.
 
 Routes (the owner's, like every project route): `GET|PUT|DELETE

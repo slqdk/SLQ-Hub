@@ -358,7 +358,8 @@ def repo_text(project: dict | None, history: str = "") -> str:
     where = link.get("server", "").split("://", 1)[-1]
     text = (f" It is a clone of the repository {link['repo']} on {where} (branch {link.get('branch')}): the Hub pulls "
             "the repository's changes before each answer and commits and pushes what you change there after it - "
-            "do not run git to commit, pull or push yourself, and do not clone other repositories into it.")
+            "do not run git to commit, pull or push yourself, and do not clone other repositories into it. git keeps "
+            "no empty folder: a folder you make reaches the repository only with a file in it.")
     if history:
         text += f" Its history, read-only: git --git-dir={history} log (or show, diff)."
     return text

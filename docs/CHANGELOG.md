@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.110.1 - 2026-11-30
+
+- A project linked to a repository: the top bar and Settings name the
+  empty folders the sync leaves out - git keeps no empty folder, so a
+  folder made with nothing in it is not committed or pushed until a file
+  is in it. The assistant is told so too.
+
 ## 0.110.0 - 2026-11-27
 
 - 3D editor mates: a face can be mated to the plate - click it, then the

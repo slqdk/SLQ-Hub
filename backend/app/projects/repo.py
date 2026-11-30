@@ -48,6 +48,7 @@ from . import store, syncstore
 log = logging.getLogger("hub.repo")
 
 MAX_FILE = 50 * 1024 * 1024            # bigger files stay out of the repository, named in the status
+MAX_EMPTY = 100                        # empty folders named at most (0.110.1)
 MAX_FILES = 20_000                     # a folder with more is not synced
 MAX_DEPTH = 64                         # folders deeper than this are left out (named in the status)
 MASS_DELETE = 10                       # deleting this many files, and more than half, waits for the Sync button
@@ -210,6 +211,8 @@ class CopiedIn:
     deleted: int = 0
     big: list[tuple[str, int]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)                       # links, names not UTF-8, unreadable
+    # folders with nothing in them, nor folders (0.110.1): git keeps no empty folder, so they are not in the repository
+    empty: list[str] = field(default_factory=list)
 
 
 def _tree_file(tree: Path, rel: str) -> Path:
@@ -245,32 +248,44 @@ def copy_in(root_fd: int, tree: Path, known: dict[str, tuple[int, int, int]]) ->
     tmpdir = tree.parent / "tmp"                     # beside the copy, never in it: git would take a leftover
     tmpdir.mkdir(exist_ok=True)
 
-    def walk(fd: int, prefix: str, depth: int) -> None:
+    def walk(fd: int, prefix: str, depth: int) -> bool:
+        """Whether anything is in the folder - but empty folders (0.110.1, Søren: "jeg kan ikke få hubben til at
+        comitte og pushe ændringen" - a folder the assistant made, nothing in it). An empty one with no folder in it
+        is named in res.empty: git keeps no empty folder, so a sync has nothing to commit for it."""
+        something, folders = False, 0
         for name in sorted(os.listdir(fd)):
             rel = prefix + name
             try:
                 st = os.stat(name, dir_fd=fd, follow_symlinks=False)
             except OSError:
+                something = True
                 continue
             if not _utf8(name):
                 res.skipped.append(rel.encode("utf-8", "replace").decode("utf-8"))
+                something = True
                 continue
             if stat.S_ISDIR(st.st_mode):
                 if name.lower() in syncstore.IGNORE_DIRS:
+                    something = True
                     continue
                 if depth >= MAX_DEPTH:
                     res.skipped.append(rel + "/")
+                    something = True
                     continue
                 try:
                     sub = os.open(name, DIR_FLAGS, dir_fd=fd)
                 except OSError:
                     res.skipped.append(rel + "/")
+                    something = True
                     continue
+                folders += 1
                 try:
-                    walk(sub, rel + "/", depth + 1)
+                    something = walk(sub, rel + "/", depth + 1) or something
                 finally:
                     os.close(sub)
-            elif stat.S_ISREG(st.st_mode):
+                continue
+            something = True
+            if stat.S_ISREG(st.st_mode):
                 if syncstore.ignored(rel):
                     continue
                 if st.st_size > MAX_FILE:
@@ -308,6 +323,9 @@ def copy_in(root_fd: int, tree: Path, known: dict[str, tuple[int, int, int]]) ->
                 res.copied += 1
             elif stat.S_ISLNK(st.st_mode):
                 res.skipped.append(rel)
+        if prefix and not something and not folders and len(res.empty) < MAX_EMPTY:
+            res.empty.append(prefix)
+        return something
 
     walk(root_fd, "", 0)
     kept = {rel for rel, _ in res.big} | set(res.skipped)
@@ -778,7 +796,7 @@ class Repos:
             self._history(pid, f"from {plan.link['repo']}")
         outcome.update(pulled=pulled.written + pulled.deleted, pushed=pushed,
                        big=[{"path": p, "size": n} for p, n in inres.big[:20]],
-                       left=(pulled.left + inres.skipped)[:20])
+                       left=(pulled.left + inres.skipped)[:20], empty=inres.empty[:20])
         if outcome["state"] == "ok":
             bits = []
             if pushed:
@@ -786,7 +804,7 @@ class Repos:
             if outcome["pulled"]:
                 bits.append(f"took {outcome['pulled']} file{'s' if outcome['pulled'] != 1 else ''} from the "
                             "repository")
-            outcome["message"] = ("; ".join(bits) or "Nothing new") + "."
+            outcome["message"] = ("; ".join(bits) or "Nothing new") + "." + _empty_said(inres.empty)
         return outcome
 
     async def _bring_out(self, run, fd: int, tree: Path, before: str, after: str,
@@ -886,6 +904,16 @@ def _folder_has_files(fd: int) -> bool:
                 return True
         return False
     return walk(fd, "", 0)
+
+
+def _empty_said(empty: list[str]) -> str:
+    """The empty folders a sync left out, in a sentence (0.110.1) - "" for none."""
+    if not empty:
+        return ""
+    names = ", ".join(empty[:3]) + (f" and {len(empty) - 3} more" if len(empty) > 3 else "")
+    one = len(empty) == 1
+    return (f" Git keeps no empty folder: {names} {'is' if one else 'are'} not in the repository until a file is in "
+            f"{'it' if one else 'them'}.")
 
 
 def _message(project: dict, reasons: list[str], staged: list[tuple[str, str]]) -> str:

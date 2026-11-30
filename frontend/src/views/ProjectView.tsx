@@ -171,11 +171,14 @@ function RepoBar({ repo, onSync }: { repo: RepoView; onSync: (force: boolean) =>
   const state = st.state ?? "ok";
   const lamp: LampState = state === "syncing" ? "act" : state === "ok" ? "run" : state === "error" ? "fault" : "wait";
   const said = state === "ok" && st.at ? `synced ${ago(st.at)}` : REPO_SAID[state] ?? state;
+  const empty = st.empty?.length ?? 0;                 // 0.110.1: not in the repository - git keeps no empty folder
   return (
     <div className="row repo-bar" style={{ gap: 8, marginLeft: "auto", flexShrink: 0 }}>
       <Lamp state={lamp} pulse={state === "syncing"} title={st.message || said} />
       <span className="faint hide-narrow" title={st.message || undefined}>
-        <a href={repo.web} target="_blank" rel="noreferrer">{repo.repo}</a> · {said}</span>
+        <a href={repo.web} target="_blank" rel="noreferrer">{repo.repo}</a> · {said}
+        {empty > 0 && <span className="warn-text" title={`Git keeps no empty folder - not in the repository until a file is in it: ${st.empty!.join(", ")}`}>
+          {" "}· {empty} empty folder{empty === 1 ? "" : "s"} not in git</span>}</span>
       <button className="btn small" disabled={state === "syncing"} onClick={() => onSync(state === "waiting")}
         title={state === "waiting" ? "Delete those files in the repository too" : "Pull the repository's changes and push the folder's"}>
         <RefreshCw size={14} /> {state === "waiting" ? "Sync anyway" : "Sync"}</button>
@@ -184,7 +187,7 @@ function RepoBar({ repo, onSync }: { repo: RepoView; onSync: (force: boolean) =>
 }
 
 function RepoStatusText({ status }: { status?: RepoStatus }) {
-  if (!status?.message && !status?.big?.length && !status?.left?.length) return null;
+  if (!status?.message && !status?.big?.length && !status?.left?.length && !status?.empty?.length) return null;
   const warn = status.state === "error" || status.state === "conflict" || status.state === "waiting";
   return (
     <div className="stack" style={{ gap: 2 }}>
@@ -194,6 +197,8 @@ function RepoStatusText({ status }: { status?: RepoStatus }) {
         .map((b) => `${b.path} (${bytes(b.size)})`).join(", ")}</small>}
       {!!status.left?.length && <small className="faint">Left alone (a link, or changed while it synced - the next sync
         takes it): {status.left.join(", ")}</small>}
+      {!!status.empty?.length && !status.message?.includes("keeps no empty folder") && <small className="faint">Empty, so not in the repository (git keeps no empty folder - a
+        file in it and the next sync takes it): {status.empty.join(", ")}</small>}
     </div>
   );
 }

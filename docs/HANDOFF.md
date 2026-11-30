@@ -4,7 +4,20 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-11-27, at 0.110.0)
+## Next session - start here (written 2026-11-30, at 0.110.1)
+
+**0.110.1 (2026-11-30): empty folders named by a project's sync - pushed, not yet installed.** Søren, with three
+screenshots (the project TwinCAT3-FB-Collection linked to adminsorenlyder/TwinCAT3-FB-Collection on git.slq.dk, "synced
+just now"; a chat where gemma 4 31B made `TwinCAT3-FB-Collection/PLC/BASE/Eventhandler` and could not find "the default
+SLQ event handler" to put in it; Forgejo without the folder): "jeg kan ikke få hubben til at comitte og pushe
+ændringen". Not a fault in the sync: the folder was empty, and git keeps no empty folder - the sync had nothing to commit
+("Nothing new." in its status). Now the status names such folders (`CopiedIn.empty`, `_empty_said`; the top bar "N
+empty folders not in git", Settings' list) and the system prompt tells the assistant (repo_text). Test: an empty
+`PLC/BASE/Eventhandler/` and `PLC/Empty/Inner/` named, not pushed; a file in the first - pushed, only the second named.
+Not looked at: why the assistant did not find the SLQ event handler - Søren keeps his "SLQ style (kernel)" files for a
+skill; whether his Hub has that skill installed is not known here (he was told: a skill, or attach the files). Also
+told him (TwinCAT, not the Hub's to know): a folder and its POUs show in the PLC project only when the .plcproj has
+them (`<Folder Include="BASE\Eventhandler" />`, `<Compile Include=...>`) - a job for the TwinCAT skill.
 
 **0.110.0 (2026-11-27): mates to the plate, edge to edge, and in the parts list - pushed, not yet installed.** Søren,
 17:16-17:21: "Man skal kunne mate til pladen så den ikke hænger oppe i luften"; "Man skal kunne mate streger ... streger

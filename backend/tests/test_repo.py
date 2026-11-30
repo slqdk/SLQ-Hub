@@ -194,6 +194,29 @@ async def test_what_stays_out_of_the_repository(signed_in, app, remotes, apis, m
     assert remote_files(remotes) == {"README.md", "bar.js", ".gitignore", "game.js"}
 
 
+async def test_an_empty_folder_is_named_not_pushed(signed_in, app, remotes, apis):
+    """0.110.1 - Søren: "jeg kan ikke få hubben til at comitte og pushe ændringen" - the assistant had made a folder and
+    put nothing in it. git keeps no empty folder: the sync names it, and pushes it once a file is in it."""
+    forgejo(app)
+    p = new_project(app)
+    await link(signed_in, p)
+    folder = folder_of(app, p)
+    (folder / "PLC" / "BASE" / "Eventhandler").mkdir(parents=True)
+    (folder / "PLC" / "Empty" / "Inner").mkdir(parents=True)
+    write(folder, "PLC/BASE/DateAndTime/FB_Clock.TcPOU", "<TcPlcObject/>\n")
+    write(folder, "node_modules/.keep", "")
+    st = await sync(signed_in, p)
+    assert st["state"] == "ok" and st["empty"] == ["PLC/BASE/Eventhandler/", "PLC/Empty/Inner/"], st
+    assert "Git keeps no empty folder: PLC/BASE/Eventhandler/, PLC/Empty/Inner/ are not in the repository" in st["message"]
+    assert remote_files(remotes) == {"README.md", "bar.js", "PLC/BASE/DateAndTime/FB_Clock.TcPOU"}
+    write(folder, "PLC/BASE/Eventhandler/FB_Events.TcPOU", "<TcPlcObject/>\n")
+    st = await sync(signed_in, p)
+    assert st["empty"] == ["PLC/Empty/Inner/"] and st["pushed"] == 1 and st["message"].startswith("sent 1 commit.")
+    assert "PLC/BASE/Eventhandler/FB_Events.TcPOU" in remote_files(remotes)
+    repo_view = (await signed_in.get(f"/hub/api/projects/{p['id']}/repo")).json()
+    assert repo_view["status"]["empty"] == ["PLC/Empty/Inner/"]                 # kept for the page
+
+
 async def test_many_files_gone_wait_for_the_button(signed_in, app, remotes, apis, tmp_path):
     forgejo(app)
     seed = tmp_path / "seed12"

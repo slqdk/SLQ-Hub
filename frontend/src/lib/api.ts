@@ -239,7 +239,9 @@ export interface RepoLink { repo: string; branch: string; server: string }
  *  `branch` on the server), waiting (many files deleted: the Sync button decides). */
 export interface RepoStatus { state?: "ok" | "syncing" | "error" | "conflict" | "waiting"; at?: string; since?: string;
   message?: string; pulled?: number; pushed?: number; big?: { path: string; size: number }[]; left?: string[];
-  branch?: string; files?: string[]; deleted?: number; pending?: boolean }
+  branch?: string; files?: string[]; deleted?: number; pending?: boolean;
+  /** Folders with nothing in them (0.110.1): git keeps no empty folder, so they are not in the repository. */
+  empty?: string[] }
 export interface RepoView { linked: boolean; server: string; ready: boolean; folder: string; whole: boolean;
   repo?: string; branch?: string; status?: RepoStatus; history?: string; web?: string }
 export interface Project { id: number; name: string; instructions: string; settings: ProjectSettings; created_at: string;
