@@ -774,10 +774,15 @@ def test_the_check_hears_a_cut_end_and_lets_a_sloppy_good_take_pass():
     said = "Hvor er mon Alberte og Johanne?"
     cut = S.heard_against(said, "hvor mon al berte og i")                     # seed 1004: cut after "og"
     assert not cut["ok"] and cut["tail"] == 0.0 and cut["whole"] >= 0.7       # most of it was there - the end not
-    assert not S.heard_against(said, "hvor moen er bjerte og hjanne")["ok"]     # "Janne": tail 0.71
-    for heard in ("hvor er mon alberte og johanne", "vomon alberte og johanne", "wormon alberte og johanne"):
+    joh = S.heard_against(said, "hvor mon alberth og joh")                     # what Søren heard
+    assert not joh["ok"] and (joh["tail"], joh["end"]) == (0.429, 4)
+    assert not S.heard_against(said, "hvor er mon alberte og jo e")["ok"]      # a stray letter is not the end
+    for heard in ("hvor er mon alberte og johanne", "vomon alberte og johanne", "wormon alberte og johanne",
+                  "hvor moen er bjerte og hjanne", "mormon alberte og janne"):  # "Janne": its end was heard
         assert S.heard_against(said, heard)["ok"], heard
     assert S.heard_against("Glædelig jul, Alberte og Johanne!", "ledelig hjul er et berte og johanne")["ok"]
+    assert S.heard_against("Glædelig jul, Alberte og Johanne. Jeg er så glad for, at I er her.",
+                           "gledehjul at berte og johanne jeg er så glad for at i er har")["ok"]  # "har": tail 0.67
     assert not S.heard_against("Det bliver mørkt.", "det bliver vagt")["ok"]
     assert not S.heard_against("Velkommen hjem.", "")["ok"]                    # nothing heard
     assert S.heard_against("...", "hm")["ok"]                                    # nothing to hear
@@ -812,27 +817,27 @@ def _takes(heard_as: list[str | None]):
 
 
 async def test_a_take_cut_short_is_said_again_and_the_best_kept():
-    good, cut, janne = "hvor er mon alberte og johanne", "hvor mon al berte og i", "hvor moen er bjerte og hjanne"
+    good, cut, joh = "hvor er mon alberte og johanne", "hvor mon al berte og i", "hvor mon alberth og joh"
     # the first take is fine: said once, heard once
     S, run, one, heard, send, made, sent = _takes([good])
     checked = {"pieces": 0, "again": 0, "unsure": []}
     wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 0, 1)
     assert (wav, made, sent, listening) == ("take 0", [0], [], True)
     assert checked == {"pieces": 1, "again": 0, "unsure": [], "heard": [good]}
-    # Søren's take: cut, then "Janne", then right - the third is kept, and the Hub hears about each try
-    S, run, one, heard, send, made, sent = _takes([cut, janne, good])
+    # cut, then Søren's "... og Joh", then right - the third is kept, and the Hub hears about each try
+    S, run, one, heard, send, made, sent = _takes([cut, joh, good])
     checked = {"pieces": 0, "again": 0, "unsure": []}
     wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 2, 5)
     assert (wav, st["tokens"], made) == ("take 2", 12, [0, 1, 2])
     assert [(e["event"], e["piece"], e["pieces"], e["heard"], e["attempt"]) for e in sent] == [
-        ("again", 3, 5, cut, 2), ("again", 3, 5, janne, 3)]
+        ("again", 3, 5, cut, 2), ("again", 3, 5, joh, 3)]
     assert checked == {"pieces": 1, "again": 2, "unsure": [], "heard": [good]}
     # never right: CHECK_TRIES takes, the one that came closest kept, and the piece named as unsure
-    S, run, one, heard, send, made, sent = _takes([cut, janne, cut])
+    S, run, one, heard, send, made, sent = _takes([cut, joh, cut])
     checked = {"pieces": 0, "again": 0, "unsure": []}
     wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 0, 1)
     assert (wav, made, S.CHECK_TRIES) == ("take 1", [0, 1, 2], 3)
-    assert checked["unsure"] == [{"piece": "Hvor er mon Alberte og Johanne?", "heard": janne}]
+    assert checked["unsure"] == [{"piece": "Hvor er mon Alberte og Johanne?", "heard": joh}]
     # a check that cannot listen keeps the take in hand and stops checking - speech without the check
     S, run, one, heard, send, made, sent = _takes([cut, None])
     checked = {"pieces": 0, "again": 0, "unsure": []}

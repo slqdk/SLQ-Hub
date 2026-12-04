@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.118.1 - 2026-12-04
+
+- The listening check no longer takes a word the recognition hears with a
+  letter changed ("Janne" for "Johanne", "har" for "her") for a sentence
+  cut short: when the very end of the last word was heard, that is enough.
+  0.118.0 said such sentences three times for nothing and marked the line
+  "may be cut short".
+
 ## 0.118.0 - 2026-12-04
 
 - Danish speech is heard back: with Røst v3 listening check downloaded

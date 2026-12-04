@@ -4,7 +4,15 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.118.0)
+## Next session - start here (written 2026-12-04, at 0.118.1)
+
+**0.118.1 (2026-12-04): the check took a changed letter for a cut - pushed, not yet installed.** Five more lines
+through the service for part 2's comparison (Mic and Nic) showed false alarms: "... at I er her" heard "... er har"
+(tail 0.67) and Nic's "... og Johanne" heard "janne"/"hjanne" (0.71) on all three takes - said three times and
+marked unsure, though nothing was missing at the end. `heard_against` now also returns `end` (letters after the
+last one matched) and passes `tail >= TAIL_END` (0.5) when `end <= 1`. Checked: those five lines pass on the first
+take; seed 1004's cut ("... og i") is still said again (once; the second take, "hjanne", passes - 18.4 s); "... og
+joh" (Søren's) fails with tail 0.43 and 4 letters missing; "jo e" (a stray letter) fails.
 
 **0.118.0 (2026-12-04): Danish speech heard back and said again when cut short - pushed, not yet installed.**
 Søren, 20:15, to the proposal below: "ja så igang med del 1 og del 2". Part 1 built: the catalog's

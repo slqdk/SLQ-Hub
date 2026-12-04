@@ -2882,10 +2882,15 @@ routing), and the system prompt says what each costs.
     takes, the best kept. Recognition mangles names and joins words, so the
     comparison is on letters only: `whole`, difflib's ratio, at least 0.7,
     and `tail`, the share of the last word's letters heard in order, at least
-    0.8 (a last word of one or two letters counts with the one before). On
-    18 measured takes of his sentence this caught the two real cuts ("... og
-    i": tail 0.0, "Janne": 0.71) and passed every good take (tail 1.0, whole
-    0.79-1.0, though "Alberte" was heard as "al berte"). The first take keeps
+    0.8 (a last word of one or two letters counts with the one before) - or
+    0.5 when the very end was heard (at most one letter after the last one
+    matched), because the recognition drops or changes a letter inside a
+    word said whole: "hjanne" or "Janne" for "Johanne" (0.71), "har" for
+    "her" (0.67). 0.118.0 had only the 0.8 and said such lines three times
+    for nothing (0.118.1). Measured on 23 takes: the cuts fail ("... og i":
+    tail 0.0; "... og joh": 0.43 with 4 letters missing; a stray letter
+    after "jo" too), every good take passes, though "Alberte" is heard as
+    "al berte" and "skoven" as "skoren". The first take keeps
     the seed it had before the check (`seed + piece`), so a seed still
     repeats; the others take `seed + piece + attempt × 10007`. The Hub sends
     the check for Danish whenever the model is downloaded - there is no

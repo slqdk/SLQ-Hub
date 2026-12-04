@@ -74,6 +74,7 @@ PAUSE = 0.15                        # seconds between sentences
 PARAGRAPH_PAUSE = 0.45              # ... and between paragraphs
 CHECK_TRIES = 3                     # a piece spoken at most this often when the check hears it cut short
 TAIL_OK = 0.8                       # of the last word's letters heard, in order, at the end
+TAIL_END = 0.5                      # ... or this much when its very end was heard (a vowel the recognition drops)
 WHOLE_OK = 0.7                      # of all the letters (difflib's ratio): a word or two the recognition hears
                                     # differently is normal ("hvor er" is said "vor"), half a sentence is not
 FORMATS = {"mp3": ("mp3", "libmp3lame", 96_000), "ogg": ("ogg", "libopus", 48_000),
@@ -175,10 +176,13 @@ def letters(text: str) -> str:
 
 
 def heard_against(said: str, heard: str) -> dict:
-    """How much of what was to be said was heard: `whole` (difflib's ratio over the letters) and `tail` (the part of
-    the last word's letters matched in order - a piece cut short loses its end, "Johanne" heard as "i"), and `ok`.
-    Measured on Røst v3 Turbo (2026-12-04): good takes 0.79-1.0 whole and 1.0 tail; "... og i" 0.76 / 0.0,
-    "Janne" for "Johanne" 0.89 / 0.71, "bliver vagt" for "bliver mørkt" 0.82 / 0.2."""
+    """How much of what was to be said was heard: `whole` (difflib's ratio over the letters), `tail` (the part of
+    the last word's letters matched in order) and `end` (letters after the last one matched). A piece cut short
+    loses its end: "... og Johanne" heard as "... og i" (tail 0.0) or "... og joh" (0.43, 4 letters missing). The
+    recognition also drops or changes a letter inside a word the take said whole - "Janne" or "hjanne" for
+    "Johanne" (0.71), "har" for "her" (0.67) - so a tail of TAIL_END is enough when the very end was heard.
+    `ok`: whole >= WHOLE_OK and (tail >= TAIL_OK or (tail >= TAIL_END and end <= 1)). Measured on Røst v3 Turbo
+    (2026-12-04, 23 takes): every good take passes, the cut ones and "bliver vagt" for "bliver mørkt" do not."""
     import difflib
     a, b = letters(said), letters(heard)
     if not a:
@@ -195,7 +199,9 @@ def heard_against(said: str, heard: str) -> dict:
     n = max(1, min(n, len(a)))
     whole = 2 * sum(blk.size for blk in blocks) / (len(a) + len(b))
     tail = sum(matched[-n:]) / n
-    return {"whole": round(whole, 3), "tail": round(tail, 3), "ok": tail >= TAIL_OK and whole >= WHOLE_OK}
+    end = len(a) - 1 - max((k for k, m in enumerate(matched) if m), default=-1)
+    ok = whole >= WHOLE_OK and (tail >= TAIL_OK or (tail >= TAIL_END and end <= 1))
+    return {"whole": round(whole, 3), "tail": round(tail, 3), "end": end, "ok": ok}
 
 
 class Listener:
