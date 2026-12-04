@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.115.4 - 2026-12-04
+
+- The GPU containers (ComfyUI, llama.cpp, the trainer) leave no core
+  dump when they crash. Ubuntu's crash reporter (apport) read the crashed
+  ComfyUI's memory for seven minutes, and until it finished, the container
+  could not end or restart and the card's memory stayed taken.
+
 ## 0.115.3 - 2026-12-04
 
 - ComfyUI starts with `--disable-pinned-memory --disable-async-offload`.

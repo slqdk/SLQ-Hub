@@ -5198,7 +5198,8 @@ whether the work lives up to what is expected.
   VM's kernel naming SDMA0, the copy engine, reading unmapped pages - 2026-11-07, 2026-12-04), so start.sh passes
   `--disable-pinned-memory --disable-async-offload`; and as a dying ComfyUI kept its socket open and silent for
   minutes, the Hub reads ComfyUI's own log whenever ComfyUI does not answer during a job and ends the job at once on
-  a crash line. Unknown on the 7900 XTX:
+  a crash line. Those minutes were Ubuntu's apport reading the dying process's core (16:56-17:03): 0.115.4 runs the
+  GPU containers with `ulimits: core: 1` - for a piped core_pattern the kernel's only "no dump" (0 is ignored). Unknown on the 7900 XTX:
   the 14B pair's time, fast and full, and whether it fits the VM's RAM; the fp8 experts on gfx1100; and the 14B pair's memory -
   ComfyUI loads the high-noise expert, then the low-noise one (14.3 GB each),
   which with the 6.7 GB text encoder is about 35 GB of weights for the VM's

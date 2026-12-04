@@ -20,6 +20,12 @@ x-gpu: &gpu
     - "${RENDER_GID:?RENDER_GID is not set in .env}"
   security_opt:
     - seccomp=unconfined
+  # 0.115.4: no core dumps. Ubuntu pipes them to apport (/proc/sys/kernel/core_pattern), and for a pipe the kernel
+  # ignores RLIMIT_CORE except the value 1, which it takes as "no dump". On 2026-12-04 apport read a crashed
+  # ComfyUI's memory from 16:56 to 17:03 (/var/crash/_usr_bin_python3.12.1000.crash, a 0-byte core) while its
+  # container could not end - the card's memory held, the Hub waiting, no restart until docker saw exit code 134.
+  ulimits:
+    core: 1
 
 services:
   hub:

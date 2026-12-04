@@ -326,3 +326,14 @@ def test_comfyui_starts_without_pinned_memory_and_side_streams():
     line = start[start.index("exec python /opt/logpump.py"):]
     assert "--disable-pinned-memory" in line and "--disable-async-offload" in line
     assert line.index("--disable-async-offload") < line.index("${COMFY_ARGS:-}")   # the owner's flags come last
+
+
+def test_the_gpu_containers_leave_no_core_dump():
+    """0.115.4: apport read the crashed ComfyUI's memory for seven minutes (16:56-17:03 on 2026-12-04) while its
+    container could not end. For a piped core_pattern the kernel ignores RLIMIT_CORE except 1: no dump."""
+    import yaml
+    compose = yaml.safe_load((PUMP.parents[2] / "deploy" / "docker-compose.yml").read_text())
+    for name in ("llm", "comfyui", "trainer"):
+        service = compose["services"][name]
+        assert "/dev/kfd" in service["devices"] and service["ulimits"] == {"core": 1}, name
+    assert "ulimits" not in compose["services"]["hub"]

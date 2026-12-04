@@ -4,7 +4,23 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.115.3)
+## Next session - start here (written 2026-12-04, at 0.115.4)
+
+**0.115.4 (2026-12-04): no core dumps from the GPU containers - pushed, not yet installed.** Søren, 17:42, his
+`journalctl` after 16:56:02 (without amdgpu lines, last 30) and `ls -la /var/lib/apport/coredump /var/crash; df -h /`:
+everything at 17:03:19 - the comfyui container's scope deactivated ("Consumed 4h 22min CPU time"), dockerd
+`restarting container ... exitCode=134` (SIGABRT) `restartCount=1 restartPolicy={unless-stopped 0}`, the network
+torn down and set up again. `/var/crash/_usr_bin_python3.12.1000.crash` (418,781 bytes, 17:03; the folder's own time
+16:56) and `/var/lib/apport/coredump/core._usr_bin_python3_12.1000.<boot id>.2754171.78133377` (0 bytes, 17:03) -
+so the host's apport took the container's python for the host's /usr/bin/python3.12 and read its core from 16:56
+to 17:03; the process could not end before. Disk: 96 GB free of 715 (87 %), nothing kept. Built: `ulimits: core: 1`
+in compose's x-gpu anchor (llm, comfyui, trainer). For a piped core_pattern the kernel ignores RLIMIT_CORE except
+1 (fs/coredump.c: "RLIMIT_CORE is set to 1, aborting core" - its guard against a crashing helper; LLVM's
+sanitizers use it the same way, llvm-project#83701; Ubuntu's core(5): RLIMIT_CORE is ignored for a pipe), so 0
+would not have helped. Checked: `docker compose config` (v5.7.1) gives the three services `ulimits: core: 1`; a
+test parses compose. Not seen on the VM: asked him, after the update, for `docker exec slq-hub-comfyui sh -c
+'ulimit -c; sleep 60 & kill -ABRT $!; wait $!; echo exit $?'` (1, exit 134) and `ls -la /var/crash` (no new
+_usr_bin_sleep report). The old report can go (`sudo rm /var/crash/_usr_bin_python3.12.1000.crash`).
 
 **0.115.3 (2026-12-04): ComfyUI without pinned memory and side streams; a crash said at once - pushed, not yet
 installed.** Søren, 17:15, a phone screenshot of Jule nissens hilsen, shot 2: "The clip failed: ComfyUI has not
@@ -33,7 +49,7 @@ then 503s) - said in under 10 s; a ComfyUI busy for 3 s with an old crash in its
 flags before the owner's. **Not seen on the card:** that the fault stays away (about once in 200 jobs - weeks to
 tell), what the two flags cost (compare "Prompt executed": a klein picture 18 s, a set's first 30-60 s; a 5B clip
 about 45 s plus its decode), and whether ComfyUI's RAM use changes for Qwen4's table. **Why ending took minutes:
-not known** - `core_pattern` is apport (`|/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E`);
+apport (0.115.4 above)** - `core_pattern` is apport (`|/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E`);
 asked him for the journal after 16:56:02 without amdgpu lines and `ls -la /var/lib/apport/coredump /var/crash; df
 -h /` (a core of a python with tens of GB would also fill the disk). If apport writes them: perhaps `ulimits: core: 0`
 for comfyui in compose (whether apport then skips the core is to be checked). Also seen: after the OOM at 17:11:08 "unloading all
