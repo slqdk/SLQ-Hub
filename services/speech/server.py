@@ -17,7 +17,16 @@ A /speak body:
      "voice": {"path": "/models/speech/.../mic.wav"} | {"audio": "<base64 of a WAV>"} | null,
      "cache_voice": false,
      "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8, "top_p": 0.95, "min_p": 0.05, "top_k": 1000,
-     "repetition_penalty": 2.0, "seed": 1234, "format": "mp3" | "wav" | "flac" | "ogg"}
+     "repetition_penalty": 2.0, "seed": 1234, "format": "mp3" | "wav" | "flac" | "ogg",
+     "check": {"key": "roest-v3-check", "dir": "/models/speech/roest-v3-check"} (optional)}
+
+With "check" (0.118.0), each piece is heard back by a speech recognition model (wav2vec2 CTC, its folder) and
+spoken again with another seed - up to CHECK_TRIES times, the best kept - when its end is missing or much of it
+was not heard: Røst v3 Turbo stops early now and then ("Hvor er mon Alberte og Johanne?" came out "... og Joh").
+An {"event": "again", "piece", "pieces", "heard", "attempt"} line says when it does, and the "done" event gets
+"check": {"pieces": checked, "again": takes said again, "heard": [what it heard of each kept take],
+"unsure": [{"piece", "heard"} still cut short after every try], "error": why it stopped listening (optional)}.
+A check model that cannot load or listen costs the check, not the speech.
 
 Every path must lie under SPEECH_MODELS (default /models/speech). The text is cut into sentences (the models
 handle a sentence or two at a time), each is spoken with the same voice and seed, the pieces are trimmed and
@@ -63,6 +72,10 @@ TOKEN_SAMPLES = SR // 25            # the sound of one speech token (25 a second
 PIECE_CHARS = 260                   # text per model call: a sentence or two
 PAUSE = 0.15                        # seconds between sentences
 PARAGRAPH_PAUSE = 0.45              # ... and between paragraphs
+CHECK_TRIES = 3                     # a piece spoken at most this often when the check hears it cut short
+TAIL_OK = 0.8                       # of the last word's letters heard, in order, at the end
+WHOLE_OK = 0.7                      # of all the letters (difflib's ratio): a word or two the recognition hears
+                                    # differently is normal ("hvor er" is said "vor"), half a sentence is not
 FORMATS = {"mp3": ("mp3", "libmp3lame", 96_000), "ogg": ("ogg", "libopus", 48_000),
            "flac": ("flac", "flac", None), "wav": ("wav", "pcm_s16le", None)}
 
@@ -151,6 +164,97 @@ def max_tokens(text: str) -> int:
     """A ceiling on speech tokens (25 per second) for a piece of text: about three per character, which is
     far more than speech needs, so a model that loses its place stops instead of babbling for 40 s."""
     return int(min(1000, 75 + 3 * len(text)))
+
+
+# ---------------------------------------------------------------- the check (0.118.0)
+
+def letters(text: str) -> str:
+    """Only the letters, lower case: the recognition joins and splits words and leaves out punctuation."""
+    import unicodedata
+    return re.sub(r"[^a-zæøåäöüéèáàíóúýþð]", "", unicodedata.normalize("NFC", text.lower()))
+
+
+def heard_against(said: str, heard: str) -> dict:
+    """How much of what was to be said was heard: `whole` (difflib's ratio over the letters) and `tail` (the part of
+    the last word's letters matched in order - a piece cut short loses its end, "Johanne" heard as "i"), and `ok`.
+    Measured on Røst v3 Turbo (2026-12-04): good takes 0.79-1.0 whole and 1.0 tail; "... og i" 0.76 / 0.0,
+    "Janne" for "Johanne" 0.89 / 0.71, "bliver vagt" for "bliver mørkt" 0.82 / 0.2."""
+    import difflib
+    a, b = letters(said), letters(heard)
+    if not a:
+        return {"whole": 1.0, "tail": 1.0, "ok": True}
+    blocks = difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+    matched = [False] * len(a)
+    for blk in blocks:
+        for k in range(blk.a, blk.a + blk.size):
+            matched[k] = True
+    words = [w for w in (letters(x) for x in said.split()) if w]
+    n = len(words[-1]) if words else len(a)
+    if n < 3 and len(words) > 1:                          # "... til os." - the last two words
+        n += len(words[-2])
+    n = max(1, min(n, len(a)))
+    whole = 2 * sum(blk.size for blk in blocks) / (len(a) + len(b))
+    tail = sum(matched[-n:]) / n
+    return {"whole": round(whole, 3), "tail": round(tail, 3), "ok": tail >= TAIL_OK and whole >= WHOLE_OK}
+
+
+class Listener:
+    """Speech recognition to check a piece with: a wav2vec2 CTC model in a folder (CoRal's Røst v3 wav2vec2 315M
+    for Danish), on the CPU, greedy decoding - letters are all the check needs."""
+
+    def __init__(self, folder: Path):
+        import torch
+        from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
+        self.torch = torch
+        self.processor = Wav2Vec2Processor.from_pretrained(str(folder))
+        self.model = Wav2Vec2ForCTC.from_pretrained(str(folder)).float().eval()      # stored in 16 bit
+
+    def hear(self, wav: np.ndarray) -> str:
+        if wav.size < SR // 10:
+            return ""
+        import soxr
+        x = soxr.resample(wav.astype(np.float32), SR, 16000)
+        inp = self.processor(x, sampling_rate=16000, return_tensors="pt")
+        with self.torch.inference_mode():
+            ids = self.torch.argmax(self.model(**inp).logits, dim=-1)
+        return str(self.processor.batch_decode(ids)[0]).strip()
+
+
+async def best_take(run, one, heard, send, checked: dict, piece: str, i: int, n: int):
+    """One piece's take. With the check (`heard` given), the take is heard back, and while it sounds cut short or
+    much of it was not heard it is spoken again with another seed - up to CHECK_TRIES takes, the best kept, and a
+    piece still not right is listed in checked["unsure"]. `run(fn, *args)` runs a function on the service's
+    thread; `one(attempt)` speaks the piece (attempt 0: the seed as before the check); `heard(wav)` returns
+    (what it heard, heard_against's score) or None when it cannot listen - then the take in hand is kept and the
+    rest goes unchecked. Returns (wav, stats, whether the check still listens)."""
+    wav, st = await run(one, 0)
+    got = await run(heard, wav) if heard is not None else None
+    if got is None:
+        return wav, st, False
+    checked["pieces"] += 1
+    said, score = got
+    best = (score["ok"], score["tail"], score["whole"], wav, st, said)
+    listening = True
+    for attempt in range(1, CHECK_TRIES):
+        if best[0]:
+            break
+        log.info("piece %d heard as %r (tail %.2f, whole %.2f): again", i + 1, said, score["tail"], score["whole"])
+        checked["again"] += 1
+        await send({"event": "again", "piece": i + 1, "pieces": n, "heard": said, "attempt": attempt + 1})
+        w2, st2 = await run(one, attempt)
+        got = await run(heard, w2)
+        if got is None:
+            listening = False
+            break
+        said, score = got
+        cand = (score["ok"], score["tail"], score["whole"], w2, st2, said)
+        if cand[:3] > best[:3]:
+            best = cand
+    ok, _, _, wav, st, said = best
+    checked.setdefault("heard", []).append(said)
+    if not ok:
+        checked["unsure"].append({"piece": piece, "heard": said})
+    return wav, st, listening
 
 
 # ---------------------------------------------------------------- audio
@@ -546,16 +650,35 @@ class Speaker:
             self.models[key] = m
         return m
 
+    def listener(self, spec: dict) -> tuple[str, Listener]:
+        """The check's recognition model (one kept; another folder replaces it)."""
+        folder = inside_models(str(spec.get("dir") or ""))
+        if not folder.is_dir() or not (folder / "config.json").is_file():
+            raise ValueError(f"{spec.get('dir')} is not a speech recognition model's folder")
+        key = str(spec.get("key") or folder.name)
+        with self._mutex:
+            have = getattr(self, "_listener", None)
+            if have and have[0] == str(folder):
+                return key, have[1]
+        t0 = time.time()
+        lis = Listener(folder)
+        log.info("loaded the check %s in %.1f s", key, time.time() - t0)
+        with self._mutex:
+            self._listener = (str(folder), lis)
+        return key, lis
+
     def free(self) -> int:
         with self._mutex:
-            n = len(self.models)
+            n = len(self.models) + (1 if getattr(self, "_listener", None) else 0)
             self.models.clear()
+            self._listener = None
         give_back_memory()
         return n
 
     def loaded(self) -> list[str]:
         with self._mutex:
-            return [getattr(m, "label", k.split("|", 1)[0]) for k, m in self.models.items()]
+            return [getattr(m, "label", k.split("|", 1)[0]) for k, m in self.models.items()] + \
+                (["check"] if getattr(self, "_listener", None) else [])
 
     def voices(self) -> int:
         """Voice prompts kept for the next request (the models' voice files, and clips sent with cache_voice)."""
@@ -637,6 +760,11 @@ def make_app(speaker: Speaker):
             pieces = split_text(text)
             if not pieces:
                 raise ValueError("there is no text to speak")
+            check_spec = body.get("check") or None
+            if check_spec is not None and (not isinstance(check_spec, dict) or not check_spec.get("dir")):
+                raise ValueError("check is {\"key\": ..., \"dir\": a recognition model's folder} or null")
+            if check_spec:
+                inside_models(str(check_spec["dir"]))
         except (ValueError, TypeError, OSError, json.JSONDecodeError, base64.binascii.Error) as exc:
             return web.json_response({"error": str(exc)}, status=400)
 
@@ -663,14 +791,34 @@ def make_app(speaker: Speaker):
                         if len(clip) < 2 * SR:
                             raise ValueError("the voice clip is shorter than two seconds; 10-20 seconds works best")
                     voice = await speaker.run(model.voice, clip, key, p["exaggeration"], cache_voice)
+                    checked: dict = {"pieces": 0, "again": 0, "unsure": []}
+                    listener = None
+                    if check_spec:
+                        try:
+                            listener = (await speaker.run(speaker.listener, check_spec))[1]
+                        except Exception as exc:  # noqa: BLE001 - speech without the check rather than none
+                            log.exception("the check's model could not load; speaking without it")
+                            checked["error"] = f"{exc.__class__.__name__}: {exc}"[:300]
                     parts: list[np.ndarray] = []
                     totals = {"tokens": 0, "capped": 0, "t3": 0.0, "decoder": 0.0}
                     for i, (piece, pause) in enumerate(pieces):
-                        def one(piece=piece, i=i):
-                            seed_all(seed + i)
+                        def one(attempt, piece=piece, i=i):
+                            seed_all(seed + i + attempt * 10007)          # the first try as before the check
                             sound, st = model.speak(piece, str(body.get("language") or "en"), voice, p)
                             return trim(sound), st
-                        wav, st = await speaker.run(one)
+
+                        def heard(wav, piece=piece):
+                            try:
+                                text_heard = listener.hear(wav)
+                            except Exception as exc:  # noqa: BLE001 - speech without the check rather than none
+                                log.exception("the check could not listen; the rest goes unchecked")
+                                checked["error"] = f"{exc.__class__.__name__}: {exc}"[:300]
+                                return None
+                            return text_heard, heard_against(piece, text_heard)
+                        wav, st, listening = await best_take(speaker.run, one, heard if listener else None, send,
+                                                             checked, piece, i, len(pieces))
+                        if not listening:
+                            listener = None
                         totals["tokens"] += st["tokens"]
                         totals["t3"] += st["t3"]
                         totals["decoder"] += st["decoder"]
@@ -697,6 +845,7 @@ def make_app(speaker: Speaker):
                         "compute": round(time.time() - t0, 2), "seed": seed, "pieces": len(pieces),
                         "threads": speaker.threads, "tokens": totals["tokens"], "capped": totals["capped"],
                         "t3_seconds": round(totals["t3"], 2), "decoder_seconds": round(totals["decoder"], 2),
+                        **({"check": checked} if check_spec else {}),
                         "audio": base64.b64encode(data).decode()})
         except (ConnectionResetError, asyncio.CancelledError):
             log.info("the Hub went away; stopped after the piece in hand")

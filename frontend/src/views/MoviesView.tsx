@@ -999,6 +999,10 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
                   {ln.audio ? <PlayButton src={movieFile(sid, ln.audio.file)} label={`${ln.name}'s line`} />
                     : <Mic size={14} className="faint" aria-hidden />}
                   <span className="small faint">{ln.audio ? `${ln.audio.seconds} s` : "not spoken"}</span>
+                  {ln.audio?.heard !== undefined
+                    ? <span className="tag mv-warn" title={`The listening check heard: "${ln.audio?.heard ?? ""}"`}>may be cut short</span>
+                    : (ln.audio?.again ?? 0) > 0 && <span className="small faint"
+                      title="The listening check heard the end cut short and had it said again">said again {ln.audio?.again}x</span>}
                   {ln.state === "stale" && <><span className="tag mv-warn">before a change</span>
                     <button type="button" className="link-btn small" title="Keep the take as it is"
                       onClick={() => act(() => api(`${base}/keep`, { body: { what: "lines", shot: sh.id, line: ln.id } }))}>Keep</button></>}
@@ -1014,6 +1018,9 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
                 </div>
                 {ln.over > 0 && <div className="small warn-text">Runs {ln.over} s past the end of the shot.</div>}
                 {ln.error && <div className="small warn-text">{ln.error}</div>}
+                {ln.audio?.heard !== undefined && <div className="small warn-text">After {1 + (ln.audio.again ?? 0)} tries
+                  the listening check heard {ln.audio.heard ? `"${ln.audio.heard}"` : "nothing"} - the end may be cut
+                  short or words missing. Listen to it; Again tries new seeds.</div>}
               </div>
             ))}
             {sh.lines.length > 0 && <Why reason={why.line && `Speak: ${why.line.charAt(0).toLowerCase()}${why.line.slice(1)}`} />}

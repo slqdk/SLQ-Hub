@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.118.0 - 2026-12-04
+
+- Danish speech is heard back: with Røst v3 listening check downloaded
+  (Settings -> Models -> Sound, music and speech; 631 MB, runs on the
+  processor), each sentence is listened to after it is spoken, and said
+  again with another seed when its end is cut short or much of it is
+  missing - up to three times, the best kept. Røst v3 Turbo now and then
+  stops early ("... og Johanne" came out "... og Joh").
+- A sentence still cut short after three tries is named in the result, and
+  in Movies the line says "may be cut short" with what was heard; a line
+  said again says how many times.
+- `selftest --speech` has a line for the check: a Danish sentence, what was
+  heard and how long it took.
+
 ## 0.117.0 - 2026-12-04
 
 - A web page in a chat's or a project's folder - a game, a small app - has

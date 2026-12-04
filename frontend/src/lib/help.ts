@@ -536,7 +536,9 @@ export const SECTIONS: HelpSection[] = [
           { text: "Make an MP3 of this announcement in English: [paste the text]" },
           { text: "Read the text in my voice", attach: "a 10-20 s recording of you speaking" },
         ],
-        tips: ["It takes several seconds of work per second of speech."],
+        tips: ["It takes several seconds of work per second of speech.",
+          "With Røst v3 listening check downloaded, each Danish sentence is heard back and said again when its end "
+          + "is cut short (\"... og Johanne\" coming out \"... og Joh\")."],
         needs: ["sound.speech"],
       },
       {

@@ -73,8 +73,9 @@ def chat_dir(app, chat_id: int) -> Path:
 async def test_the_sound_models_are_in_the_catalog_and_download(signed_in, app):
     r = await signed_in.get("/hub/api/models")
     audio = {m["id"]: m for m in r.json()["audio"]}
-    assert list(audio) == ["roest-v3-turbo", "roest-v3", "chatterbox-multilingual-v3", "ace-step-1.5-xl-turbo",
-                           "ace-step-1.5-turbo", "stable-audio-3-medium", "mel-band-roformer-vocals", "seed-vc"]
+    assert list(audio) == ["roest-v3-turbo", "roest-v3", "chatterbox-multilingual-v3", "roest-v3-check",
+                           "ace-step-1.5-xl-turbo", "ace-step-1.5-turbo", "stable-audio-3-medium",
+                           "mel-band-roformer-vocals", "seed-vc"]
     assert not any(m["installed"] for m in audio.values())
     assert {m["engine"] for m in audio.values()} == {"speech", "comfy"}
     r = await signed_in.post("/hub/api/models/roest-v3/download")
@@ -274,6 +275,89 @@ async def test_a_piece_that_ran_to_the_token_ceiling_is_said_so(signed_in, app, 
     assert set(model) == {"key", "family", "files"} and set(model["files"]) == {"t3", "s3gen", "ve", "tokenizer"}
     assert res["ok"] and "did not stop by itself on 1 of 2 piece(s)" in res["text"], res
     assert "another seed" in res["text"]
+
+
+async def test_danish_speech_is_heard_back_when_the_check_is_downloaded(signed_in, app, fakes):
+    """0.118.0: with Røst v3 listening check downloaded, each Danish request carries the check (its folder under
+    the speech models); a piece still cut short after every try is named in the result. Other languages: none."""
+    install(app, "roest-v3-turbo", "chatterbox-multilingual-v3")
+    c = await new_chat(signed_in)
+
+    async def speak(text: str, language: str) -> dict:
+        fakes.llama["requests"].clear()
+        fakes.llama["replies"] = [{"tool_calls": [{"name": "speech_generate", "arguments": {
+            "text": text, "language": language}}]}, {"content": "Ok."}, {"content": "Tale"}]
+        return tool_result(await finish(app, await say(signed_in, c["id"], "Sig det")))
+
+    res = await speak("Hvor er mon Alberte og Johanne?", "da")
+    assert res["ok"] and "check" not in fakes.speech["requests"][-1]               # not downloaded: as before
+    install(app, "roest-v3-turbo", "chatterbox-multilingual-v3", "roest-v3-check")
+    res = await speak("Hvor er mon Alberte og Johanne?", "da")
+    assert fakes.speech["requests"][-1]["check"] == {"key": "roest-v3-check", "dir": "/models/speech/roest-v3-check"}
+    assert res["ok"] and "listening check" not in res["text"], res
+    fakes.speech["check"] = {"pieces": 1, "again": 2, "heard": ["hvor mon al berte og i"],
+                             "unsure": [{"piece": "Hvor er mon Alberte og Johanne?", "heard": "hvor mon al berte og i"}]}
+    res = await speak("Hvor er mon Alberte og Johanne?", "da")
+    assert res["ok"] and "The listening check still heard 1 of 1 piece(s) cut short or with words missing after 3 " \
+        "tries (\"hvor mon al berte og i\") - another seed may help." in res["text"], res
+    fakes.speech["check"] = {"pieces": 0, "again": 0, "unsure": [], "error": "OSError: no model"}
+    res = await speak("Hej.", "da")
+    assert res["ok"] and "The listening check could not run (OSError: no model)" in res["text"], res
+    fakes.speech.pop("check")
+    await speak("Hello there.", "en")                                    # the check hears Danish only
+    assert fakes.speech["requests"][-1]["model"]["key"] == "chatterbox-multilingual-v3"
+    assert "check" not in fakes.speech["requests"][-1]
+    # it is no voice: not offered as one, not in the self-test's list of voices
+    r = await signed_in.get("/hub/api/models")
+    check = next(m for m in r.json()["audio"] if m["id"] == "roest-v3-check")
+    assert check["installed"] and check["abilities"] == ["listen"] and check["engine"] == "speech"
+    assert [e["id"] for e in app.state.hub.extras["audio"].installed("speech")] == [
+        "roest-v3-turbo", "chatterbox-multilingual-v3"]
+
+
+def test_the_speech_self_test_runs_the_check_on_this_machine(app, monkeypatch):
+    """selftest --speech (0.118.0): with the check downloaded, the first Danish voice model says the sentence that
+    once came out cut short, and the line says what the check heard and how many times it was said again."""
+    from app import cli
+    hub = app.state.hub
+    lines: list[tuple] = []
+    sent: list[dict] = []
+    answer: dict = {}
+
+    class Rep:
+        def line(self, *a):
+            lines.append(a)
+
+    def say(c, env, body):
+        sent.append(body)
+        return {"seconds": 2.34, "compute": 12.6, "check": answer}
+
+    monkeypatch.setattr(cli, "_say", say)
+    install(app, "roest-v3-turbo")
+    danish = [e for e in hub.catalog.entries("audio") if e["id"] == "roest-v3-turbo"]
+
+    def body_for(e, text, lang):
+        return {"model": {"key": e["id"]}, "text": text, "language": lang, "seed": 1}
+
+    cli._speech_check(Rep(), None, hub.env, hub.catalog, danish, body_for)
+    assert lines[-1][:2] == ("SKIP", "speech check") and "download Røst v3 listening check" in lines[-1][2]
+    install(app, "roest-v3-turbo", "roest-v3-check")
+    answer.update({"pieces": 1, "again": 1, "heard": ["hvor er mon alberte og johanne"], "unsure": []})
+    cli._speech_check(Rep(), None, hub.env, hub.catalog, danish, body_for)
+    assert sent[-1] == {"model": {"key": "roest-v3-turbo"}, "text": "Hvor er mon Alberte og Johanne?",
+                        "language": "da", "seed": 1,
+                        "check": {"key": "roest-v3-check", "dir": "/models/speech/roest-v3-check"}}
+    assert lines[-1] == ("PASS", "speech check", 'roest-v3-turbo said "Hvor er mon Alberte og Johanne?", heard back '
+                         'as "hvor er mon alberte og johanne"; said again 1x; 2.3 s of speech in 12.6 s')
+    answer.update({"again": 2, "unsure": [{"piece": "x", "heard": "hvor mon al berte og i"}]})
+    cli._speech_check(Rep(), None, hub.env, hub.catalog, danish, body_for)
+    assert lines[-1][0] == "WARN" and "still sounded cut short after every try" in lines[-1][2]
+    answer.clear()
+    answer.update({"pieces": 0, "again": 0, "unsure": [], "error": "OSError: missing"})
+    cli._speech_check(Rep(), None, hub.env, hub.catalog, danish, body_for)
+    assert lines[-1][:3] == ("FAIL", "speech check", "its model did not listen: OSError: missing")
+    cli._speech_check(Rep(), None, hub.env, hub.catalog, [], body_for)
+    assert lines[-1][:3] == ("SKIP", "speech check", "no Danish voice model is downloaded")
 
 
 async def test_a_setting_a_newer_version_removed_does_not_block_saving(signed_in, app):
@@ -680,6 +764,88 @@ def test_the_speech_service_files_stay_in_the_models_folder(tmp_path, monkeypatc
             raise AssertionError(bad)
         except ValueError:
             pass
+
+
+def test_the_check_hears_a_cut_end_and_lets_a_sloppy_good_take_pass():
+    """0.118.0, Søren: "Hvor er mon Alberte og Johanne?" came out "Hvor mon Alberth og Joh". What Røst v3's
+    recognition heard of real Røst v3 Turbo takes (measured here, 2026-12-04): the cut ones fail on their last word,
+    the good ones pass though the recognition mangles names and joins words."""
+    S = _speech_server()
+    said = "Hvor er mon Alberte og Johanne?"
+    cut = S.heard_against(said, "hvor mon al berte og i")                     # seed 1004: cut after "og"
+    assert not cut["ok"] and cut["tail"] == 0.0 and cut["whole"] >= 0.7       # most of it was there - the end not
+    assert not S.heard_against(said, "hvor moen er bjerte og hjanne")["ok"]     # "Janne": tail 0.71
+    for heard in ("hvor er mon alberte og johanne", "vomon alberte og johanne", "wormon alberte og johanne"):
+        assert S.heard_against(said, heard)["ok"], heard
+    assert S.heard_against("Glædelig jul, Alberte og Johanne!", "ledelig hjul er et berte og johanne")["ok"]
+    assert not S.heard_against("Det bliver mørkt.", "det bliver vagt")["ok"]
+    assert not S.heard_against("Velkommen hjem.", "")["ok"]                    # nothing heard
+    assert S.heard_against("...", "hm")["ok"]                                    # nothing to hear
+    assert S.letters("Æble-GRØD, 2 skåle!") == "æblegrødskåle"
+    # a last word of one or two letters is judged with the word before it
+    assert not S.heard_against("Kom hjem til os.", "kom hjem t")["ok"]
+
+
+def _takes(heard_as: list[str | None]):
+    """Fakes for best_take: take n is "take n"; the check hears heard_as[n] (None: it cannot listen)."""
+    S = _speech_server()
+    made: list[int] = []
+    sent: list[dict] = []
+
+    async def run(fn, *args):
+        return fn(*args)
+
+    def one(attempt):
+        made.append(attempt)
+        return f"take {attempt}", {"tokens": 10 + attempt, "stopped": True}
+
+    def heard(wav):
+        n = int(wav.split()[-1])
+        if heard_as[n] is None:
+            return None
+        return heard_as[n], S.heard_against("Hvor er mon Alberte og Johanne?", heard_as[n])
+
+    async def send(ev):
+        sent.append(ev)
+
+    return S, run, one, heard, send, made, sent
+
+
+async def test_a_take_cut_short_is_said_again_and_the_best_kept():
+    good, cut, janne = "hvor er mon alberte og johanne", "hvor mon al berte og i", "hvor moen er bjerte og hjanne"
+    # the first take is fine: said once, heard once
+    S, run, one, heard, send, made, sent = _takes([good])
+    checked = {"pieces": 0, "again": 0, "unsure": []}
+    wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 0, 1)
+    assert (wav, made, sent, listening) == ("take 0", [0], [], True)
+    assert checked == {"pieces": 1, "again": 0, "unsure": [], "heard": [good]}
+    # Søren's take: cut, then "Janne", then right - the third is kept, and the Hub hears about each try
+    S, run, one, heard, send, made, sent = _takes([cut, janne, good])
+    checked = {"pieces": 0, "again": 0, "unsure": []}
+    wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 2, 5)
+    assert (wav, st["tokens"], made) == ("take 2", 12, [0, 1, 2])
+    assert [(e["event"], e["piece"], e["pieces"], e["heard"], e["attempt"]) for e in sent] == [
+        ("again", 3, 5, cut, 2), ("again", 3, 5, janne, 3)]
+    assert checked == {"pieces": 1, "again": 2, "unsure": [], "heard": [good]}
+    # never right: CHECK_TRIES takes, the one that came closest kept, and the piece named as unsure
+    S, run, one, heard, send, made, sent = _takes([cut, janne, cut])
+    checked = {"pieces": 0, "again": 0, "unsure": []}
+    wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 0, 1)
+    assert (wav, made, S.CHECK_TRIES) == ("take 1", [0, 1, 2], 3)
+    assert checked["unsure"] == [{"piece": "Hvor er mon Alberte og Johanne?", "heard": janne}]
+    # a check that cannot listen keeps the take in hand and stops checking - speech without the check
+    S, run, one, heard, send, made, sent = _takes([cut, None])
+    checked = {"pieces": 0, "again": 0, "unsure": []}
+    wav, st, listening = await S.best_take(run, one, heard, send, checked, "Hvor er mon Alberte og Johanne?", 0, 1)
+    assert (wav, made, listening) == ("take 0", [0, 1], False) and checked["unsure"][0]["heard"] == cut
+    S, run, one, heard, send, made, sent = _takes([None])
+    checked = {"pieces": 0, "again": 0, "unsure": []}
+    assert await S.best_take(run, one, heard, send, checked, "x", 0, 1) == ("take 0", {"tokens": 10, "stopped": True},
+                                                                            False)
+    assert checked == {"pieces": 0, "again": 0, "unsure": []}
+    # without the check: one take
+    S, run, one, heard, send, made, sent = _takes([cut])
+    assert (await S.best_take(run, one, None, send, checked, "x", 0, 1))[0] == "take 0" and made == [0]
 
 
 def test_the_compose_file_runs_the_speech_service_without_the_gpu():

@@ -176,6 +176,11 @@ class SoundJobs:
                                 "seconds": round(float(out["seconds"]), 2), "stamp": stamp,
                                 "voice": out.get("voice") or "", "seed": out.get("seed"), "made": _now()}
                 ln2.pop("error", None)
+                check = out.get("check") or {}           # 0.118.0: heard back, and spoken again when cut short
+                if check.get("unsure"):
+                    ln2["audio"]["heard"] = " ".join(u.get("heard") or "" for u in check["unsure"]).strip()
+                if check.get("again"):
+                    ln2["audio"]["again"] = int(check["again"])
 
     async def set_line_at(self, sid: str, eid: str, hid: str, line: str, at: float | None) -> dict:
         """Where a line starts in its shot (seconds), or None: by itself, after the one before it."""

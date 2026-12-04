@@ -331,7 +331,8 @@ def lines_view(series: dict, shot: dict, placed: dict, env: dict | None = None) 
                     "name": c["name"] if c else (ln.get("who") or NARRATOR), "text": ln.get("text") or "",
                     "at": ln.get("at"), "start": p.get("at", 0.0), "seconds": p.get("seconds", 0.0),
                     "over": p.get("over", 0.0),
-                    "audio": {k: audio.get(k) for k in ("file", "seconds", "voice", "made")} if audio else None,
+                    "audio": {k: audio.get(k) for k in ("file", "seconds", "voice", "made", "heard", "again")
+                              if k in audio} if audio else None,
                     "state": C.line_state(series, ln, env), **({"error": ln["error"]} if ln.get("error") else {})})
     return out
 

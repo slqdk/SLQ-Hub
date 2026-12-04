@@ -4,7 +4,38 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.117.0)
+## Next session - start here (written 2026-12-04, at 0.118.0)
+
+**0.118.0 (2026-12-04): Danish speech heard back and said again when cut short - pushed, not yet installed.**
+Søren, 20:15, to the proposal below: "ja så igang med del 1 og del 2". Part 1 built: the catalog's
+`roest-v3-check` ("Røst v3 listening check", CoRal-project/roest-v3-wav2vec2-315m, 7 files under
+`speech/roest-v3-check/`, model.safetensors 631,024,476 bytes in 16 bit; engine `speech`, ability `listen`,
+languages `da`, role `check`; not a voice - `installed("speech")` and the self-test's voice list skip it).
+`AudioPipeline.listener(language)` and `speak()` add `"check": {"key", "dir": "<speech_models>/speech/roest-v3-check"}`
+for Danish; the result carries `check` and a note when a piece is still unsure or the check could not run. The
+service (services/speech/server.py): `Listener` (Wav2Vec2ForCTC from the folder, `.float()` - the weights are
+16 bit -, soxr 24 -> 16 kHz, greedy CTC), `heard_against` (letters only: `whole` = difflib ratio >= 0.7, `tail` =
+the last word's letters heard in order >= 0.8, a last word under 3 letters with the one before), `best_take` (up
+to `CHECK_TRIES` = 3 takes, seeds `seed + i` as before then `+ attempt * 10007`, the best by (ok, tail, whole); an
+NDJSON `again` line per retake; `done.check` = {pieces, again, heard, unsure, error}); a check model that cannot
+load or listen is logged and costs the check, not the speech. Movies: a line's audio keeps `heard` (still unsure)
+and `again`; the shot card shows "may be cut short" with what was heard, or "said again Nx". Settings' Voice
+model for Danish says whether the check is on; a help tip; `selftest --speech` adds a "speech check" line (the
+first Danish voice model says "Hvor er mon Alberte og Johanne?" with the check: what was heard, retakes, time).
+Measured here (2 Xeon cores, the service on chatterbox 5de7a54 with the Hub's Turbo sampling, voice Mic): his
+sentence with seeds 1000-1005 - 1004 cut ("hvor mon al berte og i": whole 0.76, tail 0.0), 1003 "janne" (tail
+0.71), the four others tail 1.0, whole 0.79-1.0; recognition 0.4-0.6 s per 2 s take, loading 1.3 s. Through the
+service with the check, seed 1004: said again twice (the cut take, then "hjanne"), the third passed - 2.34 s of
+speech, 43.7 s of compute with Turbo's loading (13.2 s); a folder that is no model gave speech with `check.error`.
+Tests: the comparison on the measured texts, `best_take` with fakes (fine at once, his three takes, never right,
+the check failing), the Hub's request and notes, a Movies line, the self-test line. **Not verified on the VM**:
+the speech image with the check (same requirements.txt - transformers 5.2.0, soxr 1.1.0 - as the local test, not
+built here), its RAM (about 1.3 GB more in float32, under `SPEECH_MEM` 12g), the time on 10 threads, how often
+Turbo cuts his lines, and false alarms: a name or word the recognition does not know at the end of a sentence
+could cost two needless takes and a "may be cut short". To see it: download the check under Settings -> Models,
+`selftest --speech`, then speak lines in Movies.
+**Part 2 (in progress)**: VoxCPM2 listening samples in Danish (voices from a description: gender, age, mood) next
+to Røst v3 Turbo on the same lines, made here on the CPU for Søren to hear before anything is built.
 
 **0.117.0 (2026-12-04): Run a page from a folder in a new tab; the updater waits 10 s - pushed, not yet installed.**
 Søren, 20:17: Qwen4 made a Wolfenstein clone (`wolfenstein/index.html`, 24 KB, raycasting, WebAudio, pointer lock)
@@ -35,8 +66,11 @@ disk; whether the second load comes from the page cache now that ComfyUI pins no
 waited 144 s in all (queue.json: enqueued 19:01:41 UTC, started 19:04:06) - about 92 s before llama-server started;
 what for is not in the export (a Movies talking clip was running at 19:47 local). Prompt 16,256 tokens (system
 prompt and tools of a new chat) at 2,742 tokens/s, 184 tokens at 61 tokens/s; a later answer 2,300+ tokens at
-53-62 tokens/s. No `per_layer_token_embd` or buffer-size lines at the default verbosity: VRAM in use not seen yet
-(asked for `/sys/class/drm/card*/device/mem_info_vram_used`). llama.cpp also says Qwen-VL grounding wants
+53-62 tokens/s. No `per_layer_token_embd` or buffer-size lines at the default verbosity. VRAM (20:15, Settings -> Services and his
+`awk` over `/sys/class/drm/card*/device/mem_info_vram_used`): 23.3 GiB of 24.0 in use (his 25.0 GB is the same in
+10^9 bytes) with Qwen4 loaded, where the Hub's plan said 22.7 - 0.6 GiB more than planned; whether that is
+ComfyUI's idle share or llama.cpp's buffers is not seen (per process: `/sys/class/kfd/kfd/proc/*/vram_*`, not
+asked yet). llama.cpp also says Qwen-VL grounding wants
 `--image-min-tokens 1024`.
 
 **0.116.0 (2026-12-04): Movies' episode page - shots as tabs, grey buttons say why, The cut - pushed, not yet
@@ -63,7 +97,8 @@ texts of a word or two, services/speech/Dockerfile), and Turbo has none upstream
 yes): each piece checked by Danish recognition (CoRal-project/roest-v3-wav2vec2-315m on the CPU), spoken again with
 another seed when words are missing (3 tries, the best kept); and for gender, age and mood a test of VoxCPM2
 (OpenBMB, 2B, Apache 2.0, Danish among its 30 languages, voices from a description in parentheses, cloning with a
-style) against Røst on the same lines before building anything - not run on AMD or in Danish here.
+style) against Røst on the same lines before building anything - not run on AMD or in Danish here. He said yes to
+both (20:15): the check is 0.118.0 (above), the VoxCPM2 test is part 2.
 
 **0.115.5 (2026-12-04): downloads say how far they are and why they stand still - pushed, not yet installed.**
 Søren, 19:38: Qwen4's row stood at "0 B of 11.6 GB" with Stop download ("Jeg kan ikke downloade den"). Measured

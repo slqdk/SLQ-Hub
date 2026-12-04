@@ -21,7 +21,9 @@ export interface MovieSet { id: string; name: string; look: string; picture: str
 export interface Clip { file: string; seed: number; seconds: number; width: number; height: number; fps: number;
   model: string; kept: boolean; made: number;
   talk?: boolean }          // 0.112.0: made with lip sync (speech to video)
-export interface LineAudio { file: string; seconds: number; voice: string; made: number }
+export interface LineAudio { file: string; seconds: number; voice: string; made: number;
+  heard?: string;           // 0.118.0: what the listening check heard when it still sounded cut short
+  again?: number }          // how many times the check had it said again
 export interface Line {
   id: string; who: string; name: string; text: string;
   at: number | null;        // where the owner put it in its shot; null: right after the line before

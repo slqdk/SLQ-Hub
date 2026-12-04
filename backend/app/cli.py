@@ -369,17 +369,19 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
     for old in out.glob("speech-*.mp3"):                  # the samples are always the last run's
         old.unlink(missing_ok=True)
     samples = []
+    def body_for(e: dict, text: str, lang: str) -> dict:
+        voice = role_files(e, "voice")                  # Røst: its first voice file; Chatterbox: its built-in voice
+        return {"model": {"key": e["id"], "family": e["family"], "files": speech_files(e, env.speech_models)},
+                "text": text, "language": lang, "seed": 1, "format": "mp3",
+                "voice": {"path": f"{env.speech_models}/{voice[0]['dest']}"}
+                if voice and not role_files(e, "conds") else None, **(e.get("sampling") or {})}
+
     for e in models:
         lang = "da" if "da" in (e.get("languages") or []) else "en"
-        voice = role_files(e, "voice")                  # Røst: its first voice file; Chatterbox: its built-in voice
         spoken = []
         try:
             for text in sentences[lang]:                # the first loads the model, the second is the speed
-                body = {"model": {"key": e["id"], "family": e["family"], "files": speech_files(e, env.speech_models)},
-                        "text": text, "language": lang, "seed": 1, "format": "mp3",
-                        "voice": {"path": f"{env.speech_models}/{voice[0]['dest']}"}
-                        if voice and not role_files(e, "conds") else None, **(e.get("sampling") or {})}
-                spoken.append(_say(c, env, body))
+                spoken.append(_say(c, env, body_for(e, text, lang)))
         except Exception as exc:  # noqa: BLE001
             rep.line("FAIL", f"speech: {e['id']}", str(exc), "bash update.sh compose logs speech")
             continue
@@ -406,6 +408,42 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
                                                      "threads": h.get("threads"), "samples": samples}, indent=1))
         rep.line("PASS", "speech files", f"{len(samples)} samples, the same sentence and seed with each voice model: "
                  "listen under Settings -> Assistant -> Sound")
+    _speech_check(rep, c, env, cat, [e for e in models if "da" in (e.get("languages") or [])], body_for)
+
+
+CHECK_TEXT = "Hvor er mon Alberte og Johanne?"       # Røst v3 Turbo's "... og Joh" (0.118.0)
+
+
+def _speech_check(rep, c, env, cat, danish: list[dict], body_for) -> None:
+    """0.118.0: the listening check on this machine - the first Danish voice model says a sentence a take of
+    which once came out cut short, the check hears it back (and has it said again when it sounds cut short)."""
+    from .audio.pipeline import role_files
+    listen = next((e for e in cat.entries("audio") if "listen" in (e.get("abilities") or [])
+                   and "da" in (e.get("languages") or []) and cat.installed(e)), None)
+    if listen is None or not danish:
+        rep.line("SKIP", "speech check", "download Røst v3 listening check (Settings -> Models -> Sound, music and "
+                 "speech) to have Danish speech heard back" if danish else "no Danish voice model is downloaded")
+        return
+    folder = Path(role_files(listen, "check")[0]["dest"]).parent.as_posix()
+    body = {**body_for(danish[0], CHECK_TEXT, "da"), "check": {"key": listen["id"],
+                                                                "dir": f"{env.speech_models}/{folder}"}}
+    try:
+        done = _say(c, env, body)
+    except Exception as exc:  # noqa: BLE001
+        rep.line("FAIL", "speech check", str(exc), "bash update.sh compose logs speech")
+        return
+    chk = done.get("check") or {}
+    if chk.get("error") or not chk.get("pieces"):
+        rep.line("FAIL", "speech check", f"its model did not listen: {chk.get('error') or 'no piece was checked'}",
+                 "bash update.sh compose logs speech")
+        return
+    line = (f"{danish[0]['id']} said \"{CHECK_TEXT}\", heard back as \"{'; '.join(chk.get('heard') or [])}\"; "
+            f"said again {int(chk.get('again') or 0)}x; {float(done['seconds']):.1f} s of speech in "
+            f"{float(done['compute']):.1f} s")
+    if chk.get("unsure"):
+        rep.line("WARN", "speech check", line + " - still sounded cut short after every try", "listen to it in a chat")
+    else:
+        rep.line("PASS", "speech check", line)
 
 
 def _say(c, env, body: dict) -> dict:

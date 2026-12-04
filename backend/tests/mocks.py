@@ -677,6 +677,9 @@ def make_speech(state: dict) -> FastAPI:
                               "seconds": seconds, "compute": 1.5, "seed": body.get("seed"), "pieces": len(pieces),
                               "threads": 10, "tokens": int(seconds * 25), "capped": int(state.get("capped", 0)),
                               "t3_seconds": 0.9, "decoder_seconds": 0.5,
+                              **({"check": state.get("check") or {"pieces": len(pieces), "again": 0, "unsure": [],
+                                                                   "heard": [p.lower() for p in pieces]}}
+                                 if body.get("check") else {}),
                               "audio": base64.b64encode(data).decode()}) + "\n"
 
         return StreamingResponse(gen(), media_type="application/x-ndjson")

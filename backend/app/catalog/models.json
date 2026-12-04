@@ -301,6 +301,25 @@
       ]
     },
     {
+      "id": "roest-v3-check",
+      "name": "Røst v3 listening check",
+      "description": "Danish speech recognition from the CoRal project (wav2vec2, 315M): the Hub listens to each Danish sentence a speech model says and says it again with another seed - up to three times, the best kept - when its end is cut short or much of it is missing (Røst v3 Turbo now and then stops early: \"... og Johanne\" came out \"... og Joh\"). On the CPU, about half a second a sentence. OpenRAIL licence.",
+      "default": false,
+      "engine": "speech",
+      "family": "wav2vec2-ctc",
+      "abilities": ["listen"],
+      "languages": ["da"],
+      "files": [
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "config.json", "dest": "speech/roest-v3-check/config.json", "size": 2039, "role": "check"},
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "preprocessor_config.json", "dest": "speech/roest-v3-check/preprocessor_config.json", "size": 262, "role": "check"},
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "vocab.json", "dest": "speech/roest-v3-check/vocab.json", "size": 460, "role": "check"},
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "tokenizer_config.json", "dest": "speech/roest-v3-check/tokenizer_config.json", "size": 1106, "role": "check"},
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "special_tokens_map.json", "dest": "speech/roest-v3-check/special_tokens_map.json", "size": 552, "role": "check"},
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "added_tokens.json", "dest": "speech/roest-v3-check/added_tokens.json", "size": 60, "role": "check"},
+        {"repo": "CoRal-project/roest-v3-wav2vec2-315m", "path": "model.safetensors", "dest": "speech/roest-v3-check/model.safetensors", "size": 631024476, "role": "check"}
+      ]
+    },
+    {
       "id": "ace-step-1.5-xl-turbo",
       "name": "ACE-Step 1.5 XL Turbo",
       "description": "Songs with vocals from your lyrics, or instrumentals, 10 s to 5 minutes, in 50+ languages (best in English; Danish works but is less polished). A 4B planner lays out the song and a 4B diffusion model renders it in 8 steps; about 20 GB of VRAM. MIT licence.",

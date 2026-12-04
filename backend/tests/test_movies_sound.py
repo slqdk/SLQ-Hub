@@ -76,6 +76,7 @@ async def test_each_line_spoken_in_its_characters_voice_and_kept_through_edits(s
     assert narrator["audio"]["seconds"] == 1.79 and (e["progress"]["spoken"], e["progress"]["lines"]) == (2, 2)
     r = await signed_in.get(f"{API}/{sid}/file", params={"path": mor["audio"]["file"]})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
+    assert "heard" not in mor["audio"] and "again" not in mor["audio"]
     r = await signed_in.post(f"{base}/voices", json={}, headers=ORIGIN)
     assert r.status_code == 400 and "Every line is spoken" in r.text
     # another voice makes Mor's line out of date - not the narrator's
@@ -146,6 +147,32 @@ async def test_each_line_spoken_in_its_characters_voice_and_kept_through_edits(s
     pointed = sorted(ln["audio"]["file"].split("/")[1] for sh in s["episodes"][0]["shots"] for ln in sh["lines"]
                      if ln["audio"])
     assert on_disk == pointed and len(pointed) == 2
+
+
+async def test_a_line_the_check_still_heard_cut_short_says_so(signed_in, app, fakes):
+    """0.118.0: Movies' lines go through the listening check like any Danish speech; a take still cut short after
+    every try keeps what was heard, for the shot card to show, and one said again keeps how many times."""
+    x = await series(signed_in, app)
+    sid = x["sid"]
+    eid, _ = await approved(signed_in, app, fakes, x)
+    base = f"{API}/{sid}/episodes/{eid}"
+    install(app, "roest-v3-turbo", "roest-v3-check")
+    fakes.speech["check"] = {"pieces": 1, "again": 2, "heard": ["seri"], "unsure": [{"piece": "Seriøst?",
+                                                                                      "heard": "seri"}]}
+    fakes.speech["requests"].clear()
+    await ok(await signed_in.post(f"{base}/voices", json={}, headers=ORIGIN))
+    await done(app, sid, f"voices:{eid}")
+    assert all(b["check"]["key"] == "roest-v3-check" for b in fakes.speech["requests"])
+    e = (await ok(await signed_in.get(f"{API}/{sid}")))["episodes"][0]
+    mor = e["shots"][1]["lines"][0]
+    assert (mor["audio"]["heard"], mor["audio"]["again"], mor["state"]) == ("seri", 2, "fresh")
+    assert "stamp" not in mor["audio"] and "seed" not in mor["audio"]           # the page gets what it shows
+    fakes.speech["check"] = {"pieces": 1, "again": 1, "heard": ["seriøst"], "unsure": []}
+    await ok(await signed_in.post(f"{base}/voices", json={"shots": [e["shots"][1]["id"]], "line": mor["id"]},
+                                  headers=ORIGIN))
+    await done(app, sid, f"voices:{eid}")
+    mor = (await ok(await signed_in.get(f"{API}/{sid}")))["episodes"][0]["shots"][1]["lines"][0]
+    assert mor["audio"]["again"] == 1 and "heard" not in mor["audio"]
 
 
 async def test_a_clip_of_a_real_voice_converted_in_the_sandbox(signed_in, app, fakes):

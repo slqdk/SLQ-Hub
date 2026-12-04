@@ -2871,6 +2871,29 @@ routing), and the system prompt says what each costs.
     `selftest --speech` speaks the same sentence and seed with each voice
     model, and Settings → Assistant → Sound plays the samples with what each
     cost, to choose by ear. Speech that would clip is turned down as a whole.
+  - **The listening check** (0.118.0). Røst v3 Turbo now and then stops a
+    sentence early - Søren's "Hvor er mon Alberte og Johanne?" came out
+    "Hvor mon Alberth og Joh" - and has no alignment analyser to stop it (the
+    service's chatterbox commit predates 0.1.7's, which failed on texts of a
+    word or two; Turbo has none upstream). So the service hears each piece
+    back with Danish speech recognition (CoRal's Røst v3 wav2vec2 315M, the
+    catalog's `roest-v3-check`, ability `listen`: a model, not a voice) and
+    says it again with another seed when it sounds cut short, up to three
+    takes, the best kept. Recognition mangles names and joins words, so the
+    comparison is on letters only: `whole`, difflib's ratio, at least 0.7,
+    and `tail`, the share of the last word's letters heard in order, at least
+    0.8 (a last word of one or two letters counts with the one before). On
+    18 measured takes of his sentence this caught the two real cuts ("... og
+    i": tail 0.0, "Janne": 0.71) and passed every good take (tail 1.0, whole
+    0.79-1.0, though "Alberte" was heard as "al berte"). The first take keeps
+    the seed it had before the check (`seed + piece`), so a seed still
+    repeats; the others take `seed + piece + attempt × 10007`. The Hub sends
+    the check for Danish whenever the model is downloaded - there is no
+    switch: a cut sentence is never what anyone wants, and it costs about
+    half a second a sentence on two cores when the take is fine. A check
+    model that cannot load or listen costs the check, not the speech (the
+    result says so). Other languages are not checked: no recognition model
+    for them in the catalog.
 - **Music (`music_generate`)**: ACE-Step 1.5 in ComfyUI's native nodes, as in
   the official template: `UNETLoader`, `DualCLIPLoader` (type `ace`: the 0.6B
   encoder and the planner), `TextEncodeAceStepAudio1.5` (style, lyrics with
@@ -5115,6 +5138,11 @@ whether the work lives up to what is expected.
   gone (0.13.4). Real time with full quality would need the card, at the
   price of a model swap per request. Heard so far: one sentence per model;
   longer texts (the sentence splitting and pauses) not yet.
+- **The listening check** (0.118.0) was measured on two Xeon cores here, not
+  on the VM: how often Turbo cuts Søren's lines, how often a name or a word
+  the recognition does not know at the end of a sentence costs two needless
+  takes and a "may be cut short", and the recognition model's memory in the
+  speech container (about 1.3 GB in float32) are not seen yet.
 - **ACE-Step 1.5 and Stable Audio 3 on gfx1100** first ran on the card in
   chat 15 (2026-10-24), 10 s each: Stable Audio 3 Medium in 8 s, ACE-Step 1.5
   XL Turbo in 19 s (about 10 s of it loading, 8 s the planner), the LLM back

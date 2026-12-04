@@ -1497,6 +1497,7 @@ function AgentTab({ s }: { s: S }) {
     return [{ value: "", label: fit.length ? `The first downloaded (${fit[0].name})` : "None downloaded" },
       ...fit.map((m) => ({ value: m.id, label: m.name }))];
   };
+  const listens = soundModels.some((m) => (m.abilities ?? []).includes("listen") && (m.languages ?? []).includes("da"));
   const videoModels = (models?.video ?? []).filter((m) => m.installed);
   const videoOptions = (ability: string) => {
     const fit = videoModels.filter((m) => (m.abilities ?? []).includes(ability));
@@ -1601,7 +1602,10 @@ function AgentTab({ s }: { s: S }) {
         { key: "sound_model", label: "Model for sound effects", type: "select", options: soundOptions("sound") },
         { key: "speech_model_da", label: "Voice model for Danish", type: "select", options: soundOptions("speech", "da"),
           help: "Røst v3 Turbo is the faster; in this Hub's listening test it also sounded best. Chatterbox speaks Danish " +
-            "with an English accent. Listen to each under Speech samples." },
+            "with an English accent. Listen to each under Speech samples. " + (listens
+              ? "Each Danish sentence is heard back by the listening check and said again when its end is cut short."
+              : "Download Røst v3 listening check (Models) to have each Danish sentence heard back and said again when " +
+                "its end is cut short.") },
         { key: "speech_model", label: "Voice model for other languages", type: "select", options: soundOptions("speech", "other"),
           help: "Used when it speaks the language; otherwise a model that does." },
       ]} />}

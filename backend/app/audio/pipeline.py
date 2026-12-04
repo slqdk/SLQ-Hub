@@ -102,6 +102,9 @@ def speech_files(entry: dict, root: str) -> dict:
     return files
 
 
+CHECK_TRIES = 3          # as the speech service tries a piece (services/speech/server.py)
+
+
 class AudioPipeline:
     def __init__(self, hub: Hub):
         self.hub = hub
@@ -161,6 +164,12 @@ class AudioPipeline:
             raise AudioError(f"{entry['name']} cannot speak {language!r}; it knows "
                              f"{', '.join(sorted(set(MULTILINGUAL)))}")
         return entry, ACCENT_NOTE.format(model=entry["name"], language=LANGUAGE_NAMES.get(lang, language))
+
+    def listener(self, language: str) -> dict | None:
+        """0.118.0: the check's model for a language - speech recognition that hears each piece back - when one is
+        downloaded (Røst v3 listening check for Danish)."""
+        lang = (language or "").lower()
+        return next((e for e in self.installed("listen") if lang in (e.get("languages") or [])), None)
 
     def voices(self, entry: dict) -> dict[str, str]:
         """A speech model's own voices: name -> what it sounds like ('male voice', or '' when unknown)."""
@@ -418,11 +427,22 @@ class AudioPipeline:
                 "format": fmt, **p,
                 # a clip's voice prompt may wait in the service for the next request - not in a person's chat
                 "cache_voice": not EPHEMERAL.get()}
+        listen = self.listener(language)
+        if listen is not None and role_files(listen, "check"):
+            folder = Path(role_files(listen, "check")[0]["dest"]).parent.as_posix()
+            body["check"] = {"key": listen["id"], "dir": f"{self.hub.env.speech_models}/{folder}"}
         try:
             done = await self.speech.speak(body, on_progress=on_progress)
         except SpeechError as exc:
             raise AudioError(str(exc), hub=True) from exc
         pieces, capped = int(done.get("pieces") or 1), int(done.get("capped") or 0)
+        check = done.get("check") if isinstance(done.get("check"), dict) else None
+        if check and check.get("error"):
+            notes.append(f"The listening check could not run ({check['error']}), so this was not heard back.")
+        if check and check.get("unsure"):
+            heard = "; ".join(f"\"{u.get('heard') or ''}\"" for u in check["unsure"][:3])
+            notes.append(f"The listening check still heard {len(check['unsure'])} of {pieces} piece(s) cut short or "
+                         f"with words missing after {CHECK_TRIES} tries ({heard}) - another seed may help.")
         if capped:
             notes.append(f"The model did not stop by itself on {capped} of {pieces} piece(s): it ran to its length "
                          "limit, so the end of that piece may be noise - another seed usually fixes it.")
@@ -430,4 +450,4 @@ class AudioPipeline:
                 float(done.get("compute") or 0), "model": entry, "voice": voice_name, "seed": sd, "format": fmt,
                 "note": " ".join(x for x in (note, *notes) if x), "pieces": pieces, "capped": capped,
                 "threads": done.get("threads"), "tokens": done.get("tokens"), "t3_seconds": done.get("t3_seconds"),
-                "decoder_seconds": done.get("decoder_seconds")}
+                "decoder_seconds": done.get("decoder_seconds"), "check": check}
