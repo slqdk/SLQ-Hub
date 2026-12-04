@@ -290,10 +290,10 @@ def responder(body: dict) -> dict:
              "he licks his lips", "sound": "an angelic choir 'aaah'", "lines": []},
             {"seconds": 5, "set": "Køkken", "characters": ["Far", "Mor"], "picture": "Mor in her dressing gown "
              "behind Far, both holding forks, medium shot", "motion": "both lean in, eyes narrow", "sound": "western "
-             "whistle", "lines": [{"who": "Mor", "text": "Seriøst?"}]},
+             "whistle", "lines": [{"who": "Mor", "text": "Seriøst?"}], "talking": True},
             {"seconds": 5, "set": "Køkken", "characters": ["Lille Bo"], "picture": "Lille Bo sits on the floor in "
              "front of the open fridge, cheeks full, cream on his nose, an empty plate", "motion": "he chews and "
-             "blinks", "sound": "theme sting", "lines": [{"who": "Lille Bo", "text": "Mm?"}]}]})}
+             "blinks", "sound": "theme sting", "lines": [{"who": "Lille Bo", "text": "Mm?"}], "talking": True}]})}
     if text.startswith("You check a picture an image model just made"):     # 0.71.0: Extra's check of a picture -
         CHECKS["pictures"] += 1                         # the first of each two has a mistake: watch it made again
         if CHECKS["pictures"] % 2:
@@ -870,7 +870,7 @@ def main() -> None:
     _install_fake_models(models, {"qwen3.8-27b", "qwen3.6-35b-a3b", "embed-text", "rerank", "embed-vl",
                                   "qwen-image-2.1", "qwen-image-2.1-turbo", "ernie-image-turbo", "z-image-turbo",
                                   "roest-v3", "roest-v3-turbo", "ace-step-1.5-xl-turbo", "stable-audio-3-medium",
-                                  "wan2.2-5b", "flux2-klein-4b"})
+                                  "wan2.2-5b", "wan2.2-s2v-14b", "flux2-klein-4b"})
     _seed_loras(data, models)
     for model in ("roest-v3", "roest-v3-turbo"):
         for name, hz in (("mic", 118), ("nic", 205)):          # the voices: a low one and a high one, as WAV

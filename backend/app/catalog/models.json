@@ -449,6 +449,23 @@
         {"repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged", "path": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "dest": "comfy/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size": 6735906897, "role": "text_encoder"},
         {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/vae/wan_2.1_vae.safetensors", "dest": "comfy/vae/wan_2.1_vae.safetensors", "size": 253815318, "role": "vae"}
       ]
+    },
+    {
+      "id": "wan2.2-s2v-14b",
+      "name": "Wan 2.2 14B speech to video",
+      "description": "Makes a picture speak: the mouth, the face and the body follow a voice - Movies' talking shots (lip sync). One 14B model (8-bit weights) with the 4-step lightx2v LoRA for speed, or 20 steps for full quality, and an English wav2vec2 that hears the voice. 480p by default, 16 frames a second, made in pieces of about 5 seconds. Shares its text encoder, VAE and 4-step LoRA with the other 14B models. Apache 2.0 licence.",
+      "default": false,
+      "engine": "comfy",
+      "family": "wan2.2-s2v",
+      "abilities": ["s2v"],
+      "settings": {"fast": {"steps": 4, "cfg": 1.0}, "full": {"steps": 20, "cfg": 6.0}, "shift": 8.0, "sampler": "uni_pc", "scheduler": "simple", "fps": 16, "chunk": 77, "sizes": {"480p": [832, 480], "720p": [1280, 720]}, "size": "480p", "multiple": 16},
+      "files": [
+        {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/diffusion_models/wan2.2_s2v_14B_fp8_scaled.safetensors", "dest": "comfy/diffusion_models/wan2.2_s2v_14B_fp8_scaled.safetensors", "size": 16394832474, "role": "unet"},
+        {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/audio_encoders/wav2vec2_large_english_fp16.safetensors", "dest": "comfy/audio_encoders/wav2vec2_large_english_fp16.safetensors", "size": 630997322, "role": "audio_encoder"},
+        {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "dest": "comfy/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "size": 1230000000, "role": "lora"},
+        {"repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged", "path": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "dest": "comfy/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size": 6735906897, "role": "text_encoder"},
+        {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/vae/wan_2.1_vae.safetensors", "dest": "comfy/vae/wan_2.1_vae.safetensors", "size": 253815318, "role": "vae"}
+      ]
     }
   ],
   "model3d": [

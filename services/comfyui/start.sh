@@ -3,7 +3,7 @@
 #   COMFY_ARGS=--reserve-vram 1.5 --disable-pinned-memory
 set -euo pipefail
 cd /opt/ComfyUI
-for d in diffusion_models text_encoders vae loras checkpoints upscale_models model_patches; do
+for d in diffusion_models text_encoders vae loras checkpoints upscale_models model_patches audio_encoders; do
     mkdir -p "models/$d"
 done
 # --disable-metadata: no prompt and workflow inside the pictures and sound files the Hub hands out (in an MP3 the

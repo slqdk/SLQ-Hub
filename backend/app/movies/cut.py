@@ -122,6 +122,73 @@ def cut_fps(episode: dict) -> int:
     return max(1, int((clip or {}).get("fps") or 24))
 
 
+def placed_lines(shot: dict) -> list[dict]:
+    """A shot's lines where they start in it - by itself 0.3 s in, the next 0.25 s after the one before, or where the
+    owner put it - and how long each is: its take's, or how long it would take to say."""
+    out = []
+    at = LINE_START
+    for i, ln in enumerate(shot.get("lines") or []):
+        audio = ln.get("audio") or {}
+        fixed = _at(ln)
+        start = fixed if fixed is not None else at
+        length = float(audio.get("seconds") or 0) or estimate(ln.get("text") or "")
+        out.append({"i": i, "line": ln, "start": start, "length": length, "fixed": fixed})
+        at = start + length + LINE_GAP
+    return out
+
+
+# ---------------------------------------------------------------- talking shots (0.112.0)
+
+def talker(series: dict, shot: dict) -> str:
+    """Who a talking shot's video makes speak: the first speaker of its lines who is in the picture ("" for none)."""
+    chars = set(shot.get("characters") or [])
+    return next((ln["who"] for ln in shot.get("lines") or []
+                 if ln.get("who") in chars and _by_id(series["cast"], ln["who"])), "")
+
+
+def talk_lines(series: dict, shot: dict) -> list[dict]:
+    """The speaker's lines, placed: the talking clip's voice. Others' lines are heard over it in the cut."""
+    who = talker(series, shot)
+    return [p for p in placed_lines(shot) if who and p["line"].get("who") == who]
+
+
+def talk_stamp(series: dict, shot: dict, env: dict) -> list:
+    """What a talking clip is made from besides its keyframe: the speech-to-video model, the speaker, and each of
+    their lines' take and place - a line spoken again, or moved, makes the clip out of date."""
+    return ["talk", env.get("s2v") or "", talker(series, shot),
+            [(p["line"].get("id"), (p["line"].get("audio") or {}).get("file"), round(p["start"], 2))
+             for p in talk_lines(series, shot)]]
+
+
+def talk_state(series: dict, shot: dict, env: dict) -> str:
+    """off; no_model (none downloaded: a clip without lip sync); no_speaker (no line of someone in the picture);
+    unspoken (its speaker's lines are not all spoken yet); ready."""
+    if not shot.get("talk"):
+        return "off"
+    if not env.get("s2v"):
+        return "no_model"
+    lines = talk_lines(series, shot)
+    if not lines:
+        return "no_speaker"
+    if any(not (p["line"].get("audio") or {}).get("file") for p in lines):
+        return "unspoken"
+    return "ready"
+
+
+def voice_command(lines: list[dict], seconds: float, out: str = "voice.flac") -> str:
+    """ffmpeg's command for a talking clip's voice: the speaker's lines (v<n>.mp3, as the job copies them) at their
+    times in the shot, silence between and after, as long as the shot - mono 16 kHz FLAC, which the speech model's
+    wav2vec2 hears (ComfyUI resamples anything else to it)."""
+    inputs = " ".join(f"-i v{n + 1}.mp3" for n in range(len(lines)))
+    chains = [f"[{n}:a]aresample=16000,aformat=sample_fmts=fltp:channel_layouts=mono,"
+              f"adelay=delays={round(p['start'] * 1000)}:all=1[a{n}]" for n, p in enumerate(lines)]
+    joined = "".join(f"[a{n}]" for n in range(len(lines)))
+    mixed = f"{joined}amix=inputs={len(lines)}:duration=longest:normalize=0" if len(lines) > 1 else f"{joined}anull"
+    graph = ";".join(chains) + f";{mixed},apad=whole_dur={seconds:.3f},atrim=duration={seconds:.3f}[out]"
+    return (f"ffmpeg -nostdin -v error -y {inputs} -filter_complex {shlex.quote(graph)} -map '[out]' -ac 1 -ar 16000 "
+            f"-c:a flac {shlex.quote(out)}")
+
+
 def timeline(series: dict, episode: dict) -> dict:
     """Where everything goes: each shot (as long as its clip, in whole frames of the cut's rate - so a clip of
     another rate does not move the lines after it), each line (by itself after the shot's start or the line before
@@ -137,19 +204,15 @@ def timeline(series: dict, episode: dict) -> dict:
         sound, sfx = (sh.get("sound") or "").strip(), (sh.get("sfx") or {}).get("file") or ""
         shots.append({"id": sh["id"], "start": round(t, 3), "seconds": round(dur, 4), "frames": n,
                       "clip": (sh.get("clip") or {}).get("file"), "sound": sound, "sfx": sfx})
-        at = LINE_START
-        for i, ln in enumerate(sh.get("lines") or []):
+        for p in placed_lines(sh):
+            ln, start, length, fixed = p["line"], p["start"], p["length"], p["fixed"]
             audio = ln.get("audio") or {}
-            fixed = _at(ln)
-            start = fixed if fixed is not None else at
-            length = float(audio.get("seconds") or 0) or estimate(ln.get("text") or "")
             c = _by_id(series["cast"], ln.get("who") or "")
-            lines.append({"shot": sh["id"], "i": i, "id": ln.get("id") or "", "start": round(t + start, 3),
+            lines.append({"shot": sh["id"], "i": p["i"], "id": ln.get("id") or "", "start": round(t + start, 3),
                           "at": round(start, 2), "fixed": fixed is not None, "seconds": round(length, 2),
                           "file": audio.get("file") or "", "estimated": not audio.get("seconds"),
                           "text": ln.get("text") or "", "name": c["name"] if c else (ln.get("who") or ""),
                           "narrator": c is None, "over": round(max(0.0, start + length - dur), 2)})
-            at = start + length + LINE_GAP
         if sfx and sound:
             effects.append({"shot": sh["id"], "start": round(t, 3), "seconds": round(dur, 4), "file": sfx})
         frame += n

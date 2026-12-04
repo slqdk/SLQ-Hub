@@ -115,3 +115,9 @@ def _given(value, what: str) -> float:
 
 def _by_id(items: list[dict], iid: str) -> dict | None:
     return next((x for x in items if x.get("id") == iid), None)
+
+
+def _and(items: list) -> str:
+    """2 / 2 and 5 / 2, 5 and 7."""
+    words = [str(x) for x in items]
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"

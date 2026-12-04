@@ -19,7 +19,8 @@ export interface CastMember { id: string; name: string; look: string; lora: stri
 export interface MovieSet { id: string; name: string; look: string; picture: string; picture_state: ResultState;
   variants: Variant[] }
 export interface Clip { file: string; seed: number; seconds: number; width: number; height: number; fps: number;
-  model: string; kept: boolean; made: number }
+  model: string; kept: boolean; made: number;
+  talk?: boolean }          // 0.112.0: made with lip sync (speech to video)
 export interface LineAudio { file: string; seconds: number; voice: string; made: number }
 export interface Line {
   id: string; who: string; name: string; text: string;
@@ -30,6 +31,9 @@ export interface Line {
   audio: LineAudio | null; state: ResultState;
   error?: string;           // why its last take failed
 }
+/** 0.112.0, a talking shot's state: off; no_model (no speech-to-video model downloaded); no_speaker (nobody in the
+ *  picture has a line); unspoken (the speaker's lines are not all spoken); ready. */
+export type TalkState = "off" | "no_model" | "no_speaker" | "unspoken" | "ready";
 export interface Shot {
   id: string; seconds: number; set: string; characters: string[]; method: string; picture: string; motion: string;
   sound: string; lines: Line[]; variants: Variant[]; keyframe: string; keyframe_state: ResultState;
@@ -40,6 +44,8 @@ export interface Shot {
   sfx_state: ResultState | "unwanted";                // unwanted: no sound written
   sfx_error?: string;
   seconds_used: number;                               // its clip's length, else its own
+  talk: boolean; talk_state: TalkState;               // 0.112.0: a talking shot - its clip moves the speaker's lips
+  speaker: string;                                    // who speaks in the picture ("" for nobody)
 }
 export type TextStyle = "bubbles" | "captions" | "none";
 export interface CutSettings { music: boolean; music_volume: number; effects_volume: number; speech_volume: number;
@@ -61,7 +67,8 @@ export interface AudioInfo {
   sound: string; music: string;
 }
 export interface MovieJob { what?: string; name?: string; shot?: string; number?: number; line?: number; done?: number;
-  total?: number; value?: number; max?: number; chars?: number; model?: string; seconds?: number; queued: string[] }
+  total?: number; value?: number; max?: number; chars?: number; model?: string; seconds?: number; queued: string[];
+  talk?: boolean }
 export interface Series {
   id: string; name: string; style: MovieStyle; cast: CastMember[]; sets: MovieSet[]; episodes: Episode[];
   theme: Theme; audio: AudioInfo;
@@ -76,6 +83,7 @@ export interface MovieOptions {
     slider: boolean; category: string }[];
   video_models: { id: string; name: string }[];
   default_video: string;
+  talk_model: string;       // 0.112.0: the speech-to-video model for talking shots ("" for none downloaded)
   writer: string;
   formats: string[];
   languages: string[];
@@ -195,12 +203,30 @@ export function jobText(job: MovieJob): string {
     case "set": return `Making the picture of ${job.name}${steps}`;
     case "storyboard": return `${job.model ?? "The chat model"} is writing the storyboard${job.chars ? ` (${job.chars.toLocaleString()} characters)` : ""}`;
     case "keyframes": return `Keyframes for shot ${job.number}${of}${steps}`;
-    case "clips": return `The clip for shot ${job.number}${of}${steps}`;
+    case "clips": return `The ${job.talk ? "talking clip" : "clip"} for shot ${job.number}${of}${steps}`;
     case "preview": return `Joining ${job.total} clip${job.total === 1 ? "" : "s"}`;
     case "voices": return `Speaking line ${job.line} of shot ${job.number}${of}`;
     case "sounds": return `The effect for shot ${job.number}${of}${steps}`;
     case "theme": return `Making a version of the theme${steps}`;
     case "cut": return `Cutting the episode - ${job.seconds} s of film`;
     default: return "Waiting for the graphics card";
+  }
+}
+
+/** 1 / 1 and 2 / 1, 2 and 3. */
+export function andList(items: (string | number)[]): string {
+  const words = items.map(String);
+  return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** What a talking shot's clip will be (0.112.0), for the line under its tick box. */
+export function talkText(sh: Shot): string {
+  switch (sh.talk_state) {
+    case "no_model": return "No speech-to-video model is downloaded (Settings -> Models): the clip is made without lip sync.";
+    case "no_speaker": return "Nobody in the picture has a line: the clip is made without lip sync.";
+    case "unspoken": return `Speak ${sh.speaker}'s lines first - the clip moves the lips with them.`;
+    case "ready": return `The clip moves ${sh.speaker}'s lips with their lines`
+      + (sh.lines.some((l) => l.name !== sh.speaker) ? "; the other lines are heard over it." : ".");
+    default: return "";
   }
 }

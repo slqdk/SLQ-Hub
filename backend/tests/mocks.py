@@ -470,6 +470,9 @@ def make_comfy(state: dict) -> FastAPI:
                  "SLQSeedVC", "SLQBeatCheck", "ModelSamplingSD3", "Wan22ImageToVideoLatent", "WanImageToVideo",
                  "WanFirstLastFrameToVideo", "EmptyHunyuanLatentVideo", "KSamplerAdvanced", "LoraLoaderModelOnly", "LoraLoader",
                  "CreateVideo", "SaveVideo", "TrimAudioDuration", "AudioConcat", "VAEDecodeTiled",
+                 # speech to video (0.112.0)
+                 "AudioEncoderLoader", "AudioEncoderEncode", "WanSoundImageToVideo", "WanSoundImageToVideoExtend",
+                 "LatentCut", "LatentConcat", "ImageFromBatch",
                  # picture to 3D (0.67.0)
                  "LoadBackgroundRemovalModel", "RemoveBackground", "ImageCropToMask", "CLIPVisionLoader",
                  "Trellis2Conditioning", "CFGOverride", "RescaleCFG", "EmptyTrellis2LatentStructure",

@@ -175,6 +175,7 @@ class ShotPatch(BaseModel):
     lines: list[dict[str, str]] | None = None
     move: int | None = None             # -1: earlier, 1: later
     toggle_character: str | None = None   # one character in or out, whatever else changes meanwhile
+    talk: bool | None = None            # 0.112.0: a talking shot - the clip moves the speaker's lips with the lines
 
 
 @router.patch("/{sid}/episodes/{eid}/shots/{hid}")

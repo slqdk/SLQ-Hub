@@ -1078,6 +1078,7 @@ div.tests-result-head { cursor: default; }
 .mv-shot-head { padding: 8px 12px; border-bottom: 1px solid var(--rule-2); gap: 8px; }
 .mv-shot-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 16px; padding: 12px; }
 .mv-shot-words { gap: 10px; min-width: 0; }
+.mv-talk { display: flex; flex-direction: column; gap: 4px; }
 .mv-shot-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .mv-shot-row .field { min-width: 140px; }
 .mv-shot-row .mv-seconds { width: 100px; min-width: 0; }

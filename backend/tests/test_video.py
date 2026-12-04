@@ -61,11 +61,13 @@ def catalog(app) -> dict:
 async def test_the_video_models_are_in_the_catalog_and_download(signed_in, app):
     r = await signed_in.get("/hub/api/models")
     video = {m["id"]: m for m in r.json()["video"]}
-    assert list(video) == ["wan2.2-5b-turbo", "wan2.2-5b", "wan2.2-i2v-14b", "wan2.2-t2v-14b"]   # the fast one first
+    assert list(video) == ["wan2.2-5b-turbo", "wan2.2-5b", "wan2.2-i2v-14b", "wan2.2-t2v-14b",    # the fast one first
+                           "wan2.2-s2v-14b"]                                   # 0.112.0: Movies' talking shots
     assert not any(m["installed"] for m in video.values())
     assert {m["engine"] for m in video.values()} == {"comfy"}
     assert video["wan2.2-5b"]["abilities"] == video["wan2.2-5b-turbo"]["abilities"] == ["t2v", "i2v"]
     assert video["wan2.2-i2v-14b"]["abilities"] == ["i2v", "flf2v"] and video["wan2.2-t2v-14b"]["abilities"] == ["t2v"]
+    assert video["wan2.2-s2v-14b"]["abilities"] == ["s2v"]
     for m in video.values():
         assert m["description"].endswith("Apache 2.0 licence." if m["id"] != "wan2.2-5b-turbo" else
                                           "Turbo: CC BY-NC-SA 4.0, not for commercial use; Wan 2.2: Apache 2.0.")
@@ -81,7 +83,12 @@ async def test_the_video_models_are_in_the_catalog_and_download(signed_in, app):
     r = await signed_in.post("/hub/api/models/wan2.2-t2v-14b/download")
     assert r.status_code == 200 and len(r.json()["queued"]) == 4
     assert not any(UMT5 in q or "vae" in q for q in r.json()["queued"])
-    for m in ("wan2.2-i2v-14b", "wan2.2-t2v-14b"):
+    # 0.112.0: speech to video - its model and wav2vec2; with the t2v pair there, its LoRA, umt5 and VAE come along
+    install(app, "wan2.2-t2v-14b")
+    r = await signed_in.post("/hub/api/models/wan2.2-s2v-14b/download")
+    assert sorted(r.json()["queued"]) == ["comfy/audio_encoders/wav2vec2_large_english_fp16.safetensors",
+                                          "comfy/diffusion_models/wan2.2_s2v_14B_fp8_scaled.safetensors"]
+    for m in ("wan2.2-i2v-14b", "wan2.2-t2v-14b", "wan2.2-s2v-14b"):
         app.state.hub.extras["downloads"].cancel(m)
     # the Turbo is the 5B's files and its LoRA: with the 5B there, only the LoRA downloads
     install(app, "wan2.2-5b")
@@ -452,7 +459,7 @@ async def test_the_hugging_face_dialog_points_to_the_hubs_own_models(signed_in, 
                                    "section": "Sound, music and speech", "installed": False}]
     r = await signed_in.get("/hub/api/models/hf/search", params={"q": "wan 2.2"})
     assert [m["id"] for m in r.json()["in_hub"]] == ["wan2.2-5b-turbo", "wan2.2-5b", "wan2.2-i2v-14b",
-                                                     "wan2.2-t2v-14b"]
+                                                     "wan2.2-t2v-14b", "wan2.2-s2v-14b"]
     assert {m["section"] for m in r.json()["in_hub"]} == {"Video models"}
     assert (await signed_in.get("/hub/api/models/hf/search", params={"q": "zz"})).json()["in_hub"] == []
 

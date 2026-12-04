@@ -3047,6 +3047,9 @@ sound, with ComfyUI's own nodes only (the image is unchanged):
     the 5B's 20 steps (`settings.full_model`), as `full` drops the 14B's
     LoRAs. FastWan's 5B LoRA (3 steps) was the other candidate; it was
     trained for text to video only.
+  - `wan2.2-s2v-14b` (0.112.0, ability `s2v`): speech to video for Movies'
+    talking shots - not the assistant's tool, not in Settings' choices for a
+    video from words or a picture. See Talking shots (0.112.0) below.
   - Why Wan: fp16 and fp8 weights, which ComfyUI computes in 16 bits on
     RDNA3 - the plain ROCm path. LTX-2.x and the newer MiniMax and Hunyuan
     templates ship nvfp4 or int8-convrot weights and 32B-class text encoders
@@ -4139,6 +4142,52 @@ Movies was the owner's alone (0.72.0). Since 0.111.0 a person's app has Movies i
   `Training.start(meta=...)`. The owner's Movies jobs count as before ("movies").
 - Not built: sharing a series, or the admin seeing people's series; a person's quota on the card.
 
+### Talking shots (0.112.0)
+
+The question that started Characters ended "... som jeg kan bruge til at lave en video, med tale?" A LoRA keeps a
+face from shot to shot; it does not move a mouth. Until now the storyboard rules kept speakers off-screen or seen from
+behind ("the video has no lip sync"). A talking shot's clip is made by Wan 2.2 S2V instead of the picture-to-video
+model: the keyframe moved by the speaker's voice - the mouth, the face and the body.
+- **The model** (`wan2.2-s2v-14b`, Settings -> Models -> Video models): Comfy-Org's repack - the 14B S2V model in 8-bit
+  fp8_scaled weights (16.4 GB) and wav2vec2 large English in fp16 (631 MB, ComfyUI's `audio_encoders` folder, made by
+  `start.sh`), with the umt5 text encoder, the Wan 2.1 VAE and the t2v high-noise lightx2v 4-step LoRA it shares with
+  the 14B pair - beside those only the two files download. Ability `s2v`: `VideoPipeline.installed()` without an
+  ability leaves a speech-only model out, so the assistant's video tool never sees it; Settings' video choices list
+  models by `t2v`/`i2v`.
+- **Why S2V**: it is in ComfyUI's own nodes (nothing to add to the image), its weights are the same family and format as
+  the 14B pair the Hub already runs, and it makes the clip from the keyframe with the voice rather than painting a
+  mouth onto a finished clip afterwards.
+- **The graph** (`workflows.wan_s2v`, from ComfyUI's template `video_wan2_2_14B_s2v.json`, workflow_templates 0.11.93):
+  `UNETLoader` -> (fast: `LoraLoaderModelOnly`, the LoRA at 1.0) -> `ModelSamplingSD3` shift 8; `CLIPLoader` (wan);
+  `LoadAudio` -> `AudioEncoderEncode` (`AudioEncoderLoader`); `WanSoundImageToVideo` with the keyframe as
+  `ref_image`, 77 frames -> `KSampler` (fast 4 steps cfg 1, full 20 steps cfg 6; uni_pc, simple). Each further chunk:
+  `WanSoundImageToVideoExtend` on the latent so far (its length tells the node where in the voice it is) ->
+  `KSampler` -> `LatentConcat` on t. The template's first-frame fix: the first latent frame doubled (`LatentCut` +
+  `LatentConcat`) and the first three decoded frames dropped (`ImageFromBatch` from 3). n chunks make 80n - 2 frames at
+  16 fps; a clip up to a quarter of a second short of its shot takes a chunk less (`s2v_chunks` - a chunk is minutes
+  on the card) and the cut holds its last frame; when the chunks make more, the graph keeps the shot's frames. Decoded
+  in tiles with the smaller-tile retry, as `generate()`; one progress bar over the chunks' samplers (`chunk_bar`).
+- **The voice** (`Studio._talking`, `cut.voice_command`): the speaker is the first one in the picture with a line
+  (`cut.talker`). Their lines' takes, each at its place in the shot (`cut.placed_lines` - the cut's timeline uses the
+  same), are mixed by ffmpeg in the sandbox (offline, in a folder of the job's own) into one mono 16 kHz FLAC as long
+  as the shot, silent where they do not speak; `VideoPipeline.speak` uploads it with the keyframe and both leave
+  ComfyUI's input folder afterwards. The talking clip has no sound of its own: the cut lays every line in at the same
+  times as before, so the lips meet the words; other characters' lines and the narrator's are heard over it.
+- **A talking shot** (`shot.talk`, the shot's tick box). `talk_state`: off; no_model and no_speaker - a plain clip from
+  the picture; unspoken - its speaker's lines are not all spoken; ready. A talking clip asked for before its lines are
+  spoken is refused with why; Make the missing leaves such shots and makes the others (the page says which wait). The
+  clip's stamp gains `talk_stamp` - the model, the speaker, each of their lines' id, take and place - only on a talking
+  shot, so other clips' stamps are unchanged: a line spoken again or moved makes the talking clip "before a change".
+- **The storyboard**: with an S2V model downloaded the prompt carries TALK_RULE (a speaker faces the camera, one
+  speaker per talking shot) and asks for `talking` on each shot; a shot talks when the model says so and someone in its
+  picture speaks. Without one, NO_TALK_RULE keeps speakers off-screen - the sentence that was in the default rules
+  (`OLD_RULES`), now the prompt's: `Studio.load` takes it out of a series' rules, the owner's other changes kept.
+- **Checked here**: the graph as the Hub builds it accepted at ComfyUI v0.42.3's `/prompt` with the real file names;
+  run on CPU with stand-ins (a one-block S2V DiT from ComfyUI's own class, a full-size random wav2vec2 large, a random
+  Wan 2.1 VAE, a rank-4 LoRA, a test node for umt5's conditioning): one, two and three chunks, fast and full, gave
+  MP4s of 78, 96 (two chunks kept to the shot's frames), 158 and 238 frames at 16 fps; the Hub's client showed the two
+  chunks as one bar and left nothing behind. Not with the real weights; see §13.
+
 ### Personas (0.74.0)
 
 Søren: "If i need a 'virtual personality' that i can chat with ... always
@@ -5072,11 +5121,18 @@ whether the work lives up to what is expected.
   wrong one right, a character training's time on klein 9B in 8 bit (4.4 s a step was measured on klein 4B), whether
   a LoRA from these pictures pulls pictures toward their plain grey and white backgrounds, and how two people's jobs
   share the card in practice (both at priority normal).
+- **Talking shots** (0.112.0, §8): not run on the card; the graph ran in a CPU ComfyUI with stand-ins only. Unknown:
+  the S2V model's time and memory on the 7900 XTX (16.4 GB of 8-bit weights; whether a 10 s clip of two chunks at 480p
+  fits beside the 6 GB ComfyUI keeps free, and whether the decode needs the smaller tiles), how well the English
+  wav2vec2 follows Danish speech, how cartoon keyframes from klein and a LoRA's character take to it (the template's
+  example is a photo), whether a chunk joins the next without a visible jump, and whether the storyboard model keeps
+  to one speaker per talking shot.
 - **Movies** (0.72.0, §8): not run on the card. Unknown: whether klein's
   combined shots keep the characters recognisable from their sheets (if not,
   a pass per character with its own LoRA over its part of the picture), how
   Wan's clips from cartoon keyframes look, the time per episode, and how well
-  Qwen3.8 keeps to the storyboard rules (no lip sync, 30 s). Seen on
+  Qwen3.8 keeps to the storyboard rules (no lip sync - since 0.112.0 only
+  without the speech-to-video model - and 30 s). Seen on
   2026-11-03: Søren's first clips from Movies came out as flat, saturated
   colours and as black - the picture-to-video failure of the second test run
   (HANDOFF item 57) - and right once ComfyUI ran without dynamic VRAM and

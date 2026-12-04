@@ -152,3 +152,90 @@ def wan_14b(*, prompt: str, negative_prompt: str = "", seconds: float, width: in
 
 def class_types(graph: dict) -> set[str]:
     return {n["class_type"] for n in graph.values()}
+
+
+# ---------------------------------------------------------------- speech to video (0.112.0)
+# Wan 2.2 S2V (video_wan2_2_14B_s2v.json, workflow_templates of 2026-12-04, read for ComfyUI v0.42.3's nodes): one 14B
+# model, through LoraLoaderModelOnly (the T2V 4-step lightx2v LoRA, high noise - "tested all wan2.2 lightning LoRAs; all
+# worked") when fast, ModelSamplingSD3 shift 8; the voice by LoadAudio -> AudioEncoderEncode (wav2vec2, AudioEncoderLoader);
+# WanSoundImageToVideo (the picture as reference, chunk 77 frames) -> KSampler (4 steps cfg 1, or 20 steps cfg 6,
+# uni_pc/simple). Each further chunk: WanSoundImageToVideoExtend on the latent so far (it finds its place in the voice
+# by the latent's length) -> KSampler -> LatentConcat on "t" (the template's "Video S2V Extend" subgraph). Then the
+# template's fix for an over-baked first frame: the first latent frame cut and put before the rest, decoded, and the
+# first three frames dropped (ImageFromBatch from 3) - which leaves 80 frames a chunk less two. The node reads the voice
+# at 16 frames a second (wan_sound_to_video's fps), so the clip is 16 fps.
+
+S2V_FPS = 16
+
+
+def s2v_chunk_frames(chunk: int = 77) -> int:
+    """The frames of voice a chunk takes (20 latent frames of 4)."""
+    return ((int(chunk) - 1) // 4 + 1) * 4
+
+
+def s2v_chunks(frames: int, chunk: int = 77) -> int:
+    """How many chunks a clip of `frames` needs: n chunks give 80n - 2 frames; up to 4 frames (a quarter of a second)
+    short is taken rather than a whole chunk more (minutes on the card)."""
+    per = s2v_chunk_frames(chunk)
+    return max(1, 1 + -(-max(0, int(frames) - (per - 2) - 4) // per))
+
+
+def s2v_made(chunks: int, chunk: int = 77) -> int:
+    return s2v_chunk_frames(chunk) * int(chunks) - 2
+
+
+def wan_s2v(*, prompt: str, negative_prompt: str = "", frames: int, width: int, height: int, seed: int, unet: str,
+            audio_encoder: str, text_encoder: str, vae: str, image: str, audio: str, lora: str | None = None,
+            steps: int = 4, cfg: float = 1.0, shift: float = 8.0, sampler: str = "uni_pc", scheduler: str = "simple",
+            chunk: int = 77, prefix: str = "video/hub", tile: int = TILE) -> dict:
+    """A talking clip of `frames` frames (16 a second) of the picture, moved by the voice: lora given, the 4-step
+    LoRA (fast)."""
+    chunks = s2v_chunks(frames, chunk)
+    keep = max(1, min(int(frames), s2v_made(chunks, chunk)))
+    graph: dict = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
+        "4": {"class_type": "CLIPLoader", "inputs": {"clip_name": text_encoder, "type": "wan", "device": "default"}},
+        "5": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": prompt}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": negative(negative_prompt)}},
+        "8": {"class_type": "LoadImage", "inputs": {"image": image}},
+        "9": {"class_type": "LoadAudio", "inputs": {"audio": audio}},
+        "10": {"class_type": "AudioEncoderLoader", "inputs": {"audio_encoder_name": audio_encoder}},
+        "11": {"class_type": "AudioEncoderEncode", "inputs": {"audio_encoder": ["10", 0], "audio": ["9", 0]}},
+    }
+    model = ["1", 0]
+    if lora:
+        graph["2"] = {"class_type": "LoraLoaderModelOnly",
+                      "inputs": {"model": ["1", 0], "lora_name": lora, "strength_model": 1.0}}
+        model = ["2", 0]
+    graph["3"] = {"class_type": "ModelSamplingSD3", "inputs": {"model": model, "shift": float(shift)}}
+    sampling = {"model": ["3", 0], "steps": int(steps), "cfg": float(cfg), "sampler_name": sampler,
+                "scheduler": scheduler, "denoise": 1.0}
+    graph["12"] = {"class_type": "WanSoundImageToVideo",
+                   "inputs": {"positive": ["6", 0], "negative": ["7", 0], "vae": ["5", 0], "width": int(width),
+                              "height": int(height), "length": int(chunk), "batch_size": 1,
+                              "audio_encoder_output": ["11", 0], "ref_image": ["8", 0]}}
+    graph["13"] = {"class_type": "KSampler", "inputs": {**sampling, "positive": ["12", 0], "negative": ["12", 1],
+                                                        "latent_image": ["12", 2], "seed": int(seed) % 2**63}}
+    latent = ["13", 0]
+    for n in range(1, chunks):
+        e, k, c = f"{30 + 3 * n}", f"{31 + 3 * n}", f"{32 + 3 * n}"
+        graph[e] = {"class_type": "WanSoundImageToVideoExtend",
+                    "inputs": {"positive": ["6", 0], "negative": ["7", 0], "vae": ["5", 0], "length": int(chunk),
+                               "video_latent": latent, "audio_encoder_output": ["11", 0], "ref_image": ["8", 0]}}
+        graph[k] = {"class_type": "KSampler", "inputs": {**sampling, "positive": [e, 0], "negative": [e, 1],
+                                                         "latent_image": [e, 2], "seed": (int(seed) + n) % 2**63}}
+        graph[c] = {"class_type": "LatentConcat", "inputs": {"samples1": latent, "samples2": [k, 0], "dim": "t"}}
+        latent = [c, 0]
+    graph["20"] = {"class_type": "LatentCut", "inputs": {"samples": latent, "dim": "t", "index": 0, "amount": 1}}
+    graph["21"] = {"class_type": "LatentConcat", "inputs": {"samples1": ["20", 0], "samples2": latent, "dim": "t"}}
+    graph["22"] = _decode(["21", 0], ["5", 0], tile)
+    graph["23"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["22", 0], "batch_index": 3, "length": keep}}
+    graph["24"] = {"class_type": "CreateVideo", "inputs": {"images": ["23", 0], "fps": float(S2V_FPS)}}
+    graph["25"] = _save(["24", 0], prefix)
+    return graph
+
+
+def s2v_samplers(graph: dict) -> list[str]:
+    """The KSamplers of a talking clip's graph, chunk by chunk (for one progress bar)."""
+    return sorted((k for k, n in graph.items() if n["class_type"] == "KSampler"), key=int)

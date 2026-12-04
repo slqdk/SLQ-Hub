@@ -40,8 +40,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from . import cut as C
-from .common import (ACTOR, NARRATOR, PRIORITY, MovieError, _by_id, _given, _id, _now, _number, _para, _stamp, _text,
-                     _whole, is_member, pipeline_pictures)
+from .common import (ACTOR, NARRATOR, PRIORITY, MovieError, _and, _by_id, _given, _id, _now, _number, _para, _stamp,
+                     _text, _whole, is_member, pipeline_pictures)
 from .sound import SoundJobs
 
 log = logging.getLogger(__name__)
@@ -62,10 +62,21 @@ SHOT_SECONDS = (1.0, 10.0)                 # what the video models make (5 s is 
 EPISODE_JOBS = ("storyboard", "keyframes", "clips", "preview", "voices", "sounds", "cut")
 QUEUED_JOBS = ("keyframes", "clips", "voices", "sounds")
 
-DEFAULT_RULES = (
+# 0.112.0: who may speak in the picture is no longer the rules' - it depends on whether a speech-to-video model is
+# downloaded (TALK_RULE / NO_TALK_RULE, put in the storyboard's prompt). NO_TALK_RULE is the sentence the default
+# rules had (OLD_RULES): Studio.load takes it out of a series' rules, its owner's own changes kept.
+OLD_RULES = (
     "One joke per episode: a setup in the first seconds, an escalation, a punchline near the end. Family-friendly. "
     "Mostly one or two characters in a shot, the whole family at most once. A character who speaks is off-screen or "
     "seen from behind, or only mumbles with a closed mouth - the video has no lip sync. Simple, small movements.")
+DEFAULT_RULES = (
+    "One joke per episode: a setup in the first seconds, an escalation, a punchline near the end. Family-friendly. "
+    "Mostly one or two characters in a shot, the whole family at most once. Simple, small movements.")
+TALK_RULE = ("A character who speaks in the picture faces the camera, and the shot is a talking shot (talking: true): "
+             "the video moves their lips with their lines. One speaker per talking shot; lines of anyone not in the "
+             "picture are heard over it.")
+NO_TALK_RULE = ("A character who speaks is off-screen or seen from behind, or only mumbles with a closed mouth - the "
+                "video has no lip sync.")
 DEFAULT_STYLE = {
     "model": "",                           # the picture model ("": Settings -> Images)
     "lora": "", "strength": 0.8,           # the style LoRA, on every picture
@@ -90,6 +101,7 @@ STORYBOARD = """You write the storyboard of one episode of a short cartoon serie
 The series: {series}. Its look: {words}.
 Rules for every episode:
 {rules}
+{talk_rule}
 
 The cast - use these names exactly:
 {cast}
@@ -113,9 +125,13 @@ For each shot:
   music: the series' theme plays under every episode. "" when nothing is heard but the lines.
 - lines: what is said, in {language}: [{{"who": a cast name or "{narrator}", "text": ...}}] - empty when nobody speaks.
   Short lines: each is shown in a speech bubble while it is heard, and a 5-second shot holds about ten words.
+- talking: {talking}
 
 Answer with JSON only: {{"shots": [{{"seconds": 5, "set": "...", "characters": ["..."], "picture": "...",
-"motion": "...", "sound": "...", "lines": [{{"who": "...", "text": "..."}}]}}]}}"""
+"motion": "...", "sound": "...", "lines": [{{"who": "...", "text": "..."}}], "talking": false}}]}}"""
+TALKING = {True: "true when a character in the picture says the shot's lines facing the camera, so the video moves "
+                 "their lips; false otherwise.",
+           False: "false - the video has no lip sync."}
 
 STORYBOARD_SCHEMA = {"type": "object", "properties": {"shots": {
     "type": "array", "minItems": 1, "maxItems": MAX_SHOTS, "items": {"type": "object", "properties": {
@@ -123,7 +139,8 @@ STORYBOARD_SCHEMA = {"type": "object", "properties": {"shots": {
         "characters": {"type": "array", "items": {"type": "string"}},
         "picture": {"type": "string"}, "motion": {"type": "string"}, "sound": {"type": "string"},
         "lines": {"type": "array", "items": {"type": "object", "properties": {
-            "who": {"type": "string"}, "text": {"type": "string"}}, "required": ["who", "text"]}}},
+            "who": {"type": "string"}, "text": {"type": "string"}}, "required": ["who", "text"]}},
+        "talking": {"type": "boolean"}},                     # 0.112.0: a talking shot (lip sync)
         "required": ["seconds", "set", "characters", "picture", "motion", "sound", "lines"]}}},
     "required": ["shots"]}
 
@@ -144,7 +161,7 @@ def env_of(series: dict, env: dict | None = None) -> dict:
     says."""
     st = series["style"]
     return env or {"model": st.get("model") or "", "combine": True, "video": st.get("video_model") or "",
-                   "speech": "", "sound": "", "music": ""}
+                   "speech": "", "sound": "", "music": "", "s2v": ""}
 
 
 def method_of(series: dict, shot: dict) -> str:
@@ -226,8 +243,12 @@ def set_plan(series: dict, k: dict, env: dict | None = None) -> dict:
 
 def clip_stamp(series: dict, shot: dict, env: dict | None = None) -> str:
     st = series["style"]
-    return _stamp("clip", shot.get("keyframe"), shot.get("motion"), shot.get("seconds"), st.get("words"),
-                  env_of(series, env)["video"], st.get("quality"))
+    env = env_of(series, env)
+    parts = ["clip", shot.get("keyframe"), shot.get("motion"), shot.get("seconds"), st.get("words"), env["video"],
+             st.get("quality")]
+    if shot.get("talk"):                     # 0.112.0: a talking clip - its voice too (a shot that does not talk:
+        parts.append(C.talk_stamp(series, shot, env))    # the stamp it always had)
+    return _stamp(*parts)
 
 
 def motion_prompt(series: dict, shot: dict) -> str:
@@ -340,6 +361,9 @@ def view(series: dict, env: dict | None = None) -> dict:
             sh["lines"] = lines_view(series, o, placed, env)
             sh["sfx_state"] = C.sfx_state(o, env)
             sh["seconds_used"] = C.shot_seconds(o)
+            sh["talk"] = bool(o.get("talk"))                 # 0.112.0
+            sh["talk_state"] = C.talk_state(series, o, env)
+            sh["speaker"] = (_by_id(series["cast"], C.talker(series, o)) or {}).get("name", "")
             fresh += sh["keyframe_state"] == "fresh"
             made += sh["clip_state"] == "fresh"
             kept += sh["clip_state"] == "fresh" and bool((sh.get("clip") or {}).get("kept"))
@@ -359,19 +383,22 @@ def view(series: dict, env: dict | None = None) -> dict:
 
 # ---------------------------------------------------------------- the storyboard
 
-def storyboard_prompt(series: dict, episode: dict) -> str:
+def storyboard_prompt(series: dict, episode: dict, talk: bool = False) -> str:
+    """talk (0.112.0): a speech-to-video model is downloaded - characters may speak facing the camera."""
     st = series["style"]
     cast = "\n".join(f"- {c['name']}: {c.get('look') or '(no description)'}" for c in series["cast"]) or "- (none yet)"
     sets = "\n".join(f"- {k['name']}: {k.get('look') or '(no description)'}" for k in series["sets"]) or "- (none)"
     return STORYBOARD.format(series=series["name"], words=st.get("words") or "", rules=st.get("rules") or DEFAULT_RULES,
+                             talk_rule=TALK_RULE if talk else NO_TALK_RULE, talking=TALKING[bool(talk)],
                              cast=cast, sets=sets, title=episode.get("title") or "", premise=episode.get("premise") or "",
                              max_seconds=st.get("max_seconds") or 30, language=st.get("language") or "English",
                              narrator=NARRATOR)
 
 
-def parse_storyboard(text: str, series: dict) -> tuple[list[dict], list[str]]:
+def parse_storyboard(text: str, series: dict, talk: bool = False) -> tuple[list[dict], list[str]]:
     """The chat model's shots, held to the series: names to the cast's and sets' ids (one not in the series is left
-    out, and said), lengths of 1-10 s. -> (shots, notes)."""
+    out, and said), lengths of 1-10 s. talk (0.112.0): written for talking shots - a shot talks when the model says so
+    and a character in the picture speaks. -> (shots, notes)."""
     raw = text or ""
     start, end = raw.find("{"), raw.rfind("}")
     try:
@@ -403,9 +430,10 @@ def parse_storyboard(text: str, series: dict) -> tuple[list[dict], list[str]]:
                 who = _text(ln.get("who"), NAME_MAX)
                 lines.append({"id": _id("l"), "who": cast.get(who.lower(), who or NARRATOR),
                               "text": _text(ln.get("text"), LINE_MAX)})
-        shots.append(new_shot(seconds=item.get("seconds"), set=kid, characters=chars,
-                              picture=item.get("picture"), motion=item.get("motion"), sound=item.get("sound"),
-                              lines=lines[:MAX_LINES]))
+        shot = new_shot(seconds=item.get("seconds"), set=kid, characters=chars, picture=item.get("picture"),
+                        motion=item.get("motion"), sound=item.get("sound"), lines=lines[:MAX_LINES])
+        shot["talk"] = talk and item.get("talking") is True and bool(C.talker(series, shot))      # 0.112.0
+        shots.append(shot)
     return shots, list(dict.fromkeys(notes))
 
 
@@ -414,7 +442,7 @@ def new_shot(**fields) -> dict:
             "characters": list(fields.get("characters") or []), "method": "auto",
             "picture": _text(fields.get("picture"), TEXT_MAX), "motion": _text(fields.get("motion"), TEXT_MAX),
             "sound": _text(fields.get("sound"), TEXT_MAX), "lines": list(fields.get("lines") or []),
-            "variants": [], "keyframe": "", "keyframe_stamp": "", "clip": None, "takes": []}
+            "variants": [], "keyframe": "", "keyframe_stamp": "", "clip": None, "takes": [], "talk": False}
 
 
 # ---------------------------------------------------------------- the studio
@@ -439,13 +467,16 @@ class Studio(SoundJobs):
         st = series["style"]
         model = pipe.chosen(st.get("model") or None) if pipe else (st.get("model") or "")
         vid = st.get("video_model") or ""
+        talk = ""                                   # 0.112.0: the speech-to-video model, for talking shots
         if video is not None:
             try:
                 vid = video.chosen("i2v", vid or None)["id"]
             except VideoError:
                 pass
+            if video.available("s2v"):
+                talk = video.chosen("s2v")["id"]
         return {"model": model, "combine": bool(pipe) and "edit" in abilities(pipe.entry(model)), "video": vid,
-                **self.audio_env(series)}
+                "s2v": talk, **self.audio_env(series)}
 
     def sweep(self) -> None:
         """At start-up: what a job that a restart cut off left - a preview's or a cut's folder in the workspace, a
@@ -493,6 +524,11 @@ class Studio(SoundJobs):
                 for i, ln in enumerate(sh.get("lines") or []):
                     if not ln.get("id"):
                         ln["id"] = "l" + _stamp(sh.get("id"), i, ln.get("who"), ln.get("text"))[:6]
+        st = data.get("style") or {}
+        rules = st.get("rules")                   # 0.112.0: who speaks in the picture is the prompt's now
+        if isinstance(rules, str) and NO_TALK_RULE in rules:
+            st["rules"] = (rules.replace(" " + NO_TALK_RULE, "").replace(NO_TALK_RULE + " ", "")
+                           .replace(NO_TALK_RULE, "").strip())
         lib = self.hub.extras.get("characters")
         for c in data.get("cast") or []:          # 0.111.0: a character from Characters - its LoRA and looks follow it
             ch = lib.peek(c["character"]) if lib is not None and c.get("character") else None
@@ -660,11 +696,12 @@ class Studio(SoundJobs):
                                         "category")} for x in (store.list() if store else [])
                  if allowed is None or x["id"] in allowed]
         videos = [{"id": e["id"], "name": e["name"]} for e in (video.installed("i2v") if video else [])]
+        talk = video.chosen("s2v")["name"] if video and video.available("s2v") else ""     # 0.112.0
         from ..audio.pipeline import LANGUAGE_NAMES
         writer = self.writer()
         return {"models": models, "default_model": {"id": default, "name": (default_entry or {}).get("name") or default,
                                                     "family": family(default_entry)},
-                "loras": loras, "video_models": videos,
+                "loras": loras, "video_models": videos, "talk_model": talk,
                 "default_video": video.chosen("i2v")["name"] if video and video.available("i2v") else "",
                 "writer": (writer.get("name") or writer["id"]) if writer else "", "formats": list(FORMATS),
                 "languages": list(LANGUAGE_NAMES.values()), "defaults": DEFAULT_STYLE}
@@ -1086,6 +1123,8 @@ class Studio(SoundJobs):
                 if fields["method"] not in METHODS:
                     raise MovieError("The method is auto, new or combine.")
                 sh["method"] = fields["method"]
+            if fields.get("talk") is not None:                 # 0.112.0: a talking shot (lip sync)
+                sh["talk"] = bool(fields["talk"])
             if fields.get("lines") is not None:
                 sh["lines"] = self._edited_lines(s, sh.get("lines") or [], fields["lines"])
             if fields.get("move") in (-1, 1):
@@ -1212,7 +1251,9 @@ class Studio(SoundJobs):
             raise MovieError("No chat model is downloaded to write it (Settings -> Models).")
         self.live[key] = {"what": "storyboard", "model": entry.get("name") or entry["id"]}
         before = [sh["id"] for sh in e["shots"]]
-        pl = P.build(entry, [{"role": "user", "content": storyboard_prompt(s, e)}], thinking=False,
+        talk = bool(self.env(s)["s2v"])                 # 0.112.0: talking shots when a speech-to-video model is there
+        pl = P.build(entry, [{"role": "user", "content": storyboard_prompt(s, e, talk)}],
+                     thinking=False,
                      sampling={"max_tokens": 4000},
                      response_format={"type": "json_schema", "json_schema": {"name": "storyboard",
                                                                              "schema": STORYBOARD_SCHEMA}})
@@ -1239,7 +1280,7 @@ class Studio(SoundJobs):
                 return
             if not replace and [sh["id"] for sh in e["shots"]] != before:
                 raise MovieError("Shots were added while it wrote - write it again to replace them.")
-            shots, notes = parse_storyboard(text, s)
+            shots, notes = parse_storyboard(text, s, talk)
             if not shots:
                 raise MovieError("The chat model gave no storyboard - try again, or write the shots yourself.")
             e["shots"], e["notes"], e["approved"], e["preview"] = shots, notes, False, None
@@ -1279,6 +1320,16 @@ class Studio(SoundJobs):
         else:
             todo = [sh["id"] for sh in e["shots"]
                     if keyframe_state(s, sh, env) == "fresh" and clip_state(s, sh, env) != "fresh"]
+        # 0.112.0: a talking clip moves the lips with the lines - its shot waits for them (the missing ones: the others
+        # are made; one asked for: it says so)
+        unspoken = [n + 1 for n, sh in enumerate(e["shots"])
+                    if sh["id"] in todo and C.talk_state(s, sh, env) == "unspoken"]
+        if unspoken and not shots:
+            todo = [hid for hid in todo if C.talk_state(s, self._shot(e, hid), env) != "unspoken"]
+        if unspoken and (shots or not todo):
+            many = len(unspoken) > 1
+            raise MovieError(f"Speak the lines of shot{'s' if many else ''} {_and(unspoken)} first - "
+                             f"{'their talking clips move' if many else 'its talking clip moves'} the lips with them.")
         if not todo:
             raise MovieError("No shot has a chosen, up-to-date keyframe without a clip.")
         for hid in todo:
@@ -1353,15 +1404,19 @@ class Studio(SoundJobs):
             if sh is None or keyframe_state(s, sh, env) != "fresh":
                 continue
             done += 1
+            talking = C.talk_state(s, sh, env) == "ready"          # 0.112.0: lip sync with the speaker's lines
             self.live[key] = {"what": "clips", "shot": hid, "number": e["shots"].index(sh) + 1, "done": done - 1,
-                              "total": done + len(queue)}
+                              "total": done + len(queue), "talk": talking}
             st = s["style"]
             stamp, made_from = clip_stamp(s, sh, env), sh["keyframe"]
             try:
-                out = await self.hub.extras["video"].generate(
-                    prompt=motion_prompt(s, sh), image=self.file(sid, sh["keyframe"]).read_bytes(),
-                    seconds=sh["seconds"], quality=st["quality"], model=st["video_model"] or None, owner="movies",
-                    priority=PRIORITY, on_progress=self._progress(key))
+                if talking:
+                    out = await self._talking(sid, s, sh, key)
+                else:
+                    out = await self.hub.extras["video"].generate(
+                        prompt=motion_prompt(s, sh), image=self.file(sid, sh["keyframe"]).read_bytes(),
+                        seconds=sh["seconds"], quality=st["quality"], model=st["video_model"] or None, owner="movies",
+                        priority=PRIORITY, on_progress=self._progress(key))
             except (VideoError, MovieError, OSError) as exc:
                 log.warning("clip for %s/%s: %s", sid, hid, exc)
                 async with self.edit(sid) as s2:
@@ -1378,11 +1433,33 @@ class Studio(SoundJobs):
                 clip = {"file": self._put(sid, f"{eid}/{hid}-{out['seed']}.mp4", out["data"]), "seed": out["seed"],
                         "seconds": out["seconds"], "width": out["width"], "height": out["height"], "fps": out["fps"],
                         "model": out["model"].get("name") or out["model"].get("id"), "stamp": stamp,
-                        "keyframe": made_from, "kept": False, "made": _now()}
+                        "keyframe": made_from, "kept": False, "made": _now(), **({"talk": True} if talking else {})}
                 if sh2.get("clip"):
                     sh2["takes"] = [sh2["clip"], *(sh2.get("takes") or [])][:MAX_TAKES - 1]
                 sh2["clip"] = clip
                 sh2.pop("clip_error", None)
+
+    async def _talking(self, sid: str, series: dict, shot: dict, key: tuple[str, str]) -> dict:
+        """A talking clip (0.112.0): the speaker's lines, each at its time in the shot, made into one voice as long as
+        the shot by ffmpeg in the sandbox (the series' folder is out of its reach: copies in a folder of the job's
+        own), then the keyframe moved by that voice (Wan 2.2 S2V). Others' lines are heard over it in the cut."""
+        from ..projects import store as projects
+        lines = C.talk_lines(series, shot)
+        seconds = float(shot["seconds"])
+        folder = self._tmp_folder()
+        try:
+            for n, p in enumerate(lines):
+                projects.safe_write(folder, folder / f"v{n + 1}.mp3",
+                                    self.file(sid, p["line"]["audio"]["file"]).read_bytes())
+            voice = await self._sandbox(folder, C.voice_command(lines, seconds), 120, "voice.flac",
+                                        "The voice for the talking clip failed")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        st = series["style"]
+        return await self.hub.extras["video"].speak(
+            prompt=motion_prompt(series, shot), image=self.file(sid, shot["keyframe"]).read_bytes(), audio=voice,
+            seconds=seconds, quality=st["quality"], owner="movies", priority=PRIORITY,
+            on_progress=self._progress(key))
 
     # ------------------------------------------------------------ the preview
     def make_preview(self, sid: str, eid: str) -> None:

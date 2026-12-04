@@ -28,6 +28,7 @@ LOADER_FOLDERS = {
     ("DiffControlNetLoader", "control_net_name"): "controlnet", ("StyleModelLoader", "style_model_name"): "style_models",
     ("LoadBackgroundRemovalModel", "bg_removal_name"): "background_removal",
     ("LoadMoGeModel", "model_name"): "geometry_estimation", ("ModelPatchLoader", "name"): "model_patches",
+    ("AudioEncoderLoader", "audio_encoder_name"): "audio_encoders",
 }
 UPLOAD_KINDS = {"image_upload": "image", "audio_upload": "audio", "video_upload": "video"}
 SIZE_NAMES = {"width", "height", "length", "seconds", "duration", "frames", "num_frames"}

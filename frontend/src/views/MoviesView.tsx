@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Check, ChevronLeft, CircleStop, Clapperboard, Download, Menu, Mic, Music, Plus,
   RefreshCw, Scissors, Trash2, Upload, WandSparkles } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, textToLines, type CastMember, type CharacterItem,
+import { andList, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkText, textToLines, type CastMember,
+  type CharacterItem,
   type CharacterList, type CutSettings, type Episode, type MovieJob, type MovieOptions, type MovieSet, type MovieStyle,
   type Series, type SeriesItem, type Shot, type Variant } from "../lib/movies";
 import { linkProps, navigate } from "../lib/router";
@@ -480,7 +481,9 @@ function LookTab({ series, options, act }: { series: Series; options: MovieOptio
           <select className="select" value={st.quality} onChange={(e) => save({ quality: e.target.value })}>
             <option value="fast">Fast</option>
             <option value="full">Full - several times slower</option>
-          </select></label>
+          </select>
+          <small>{options.talk_model ? `${options.talk_model} makes the talking shots (lip sync).`
+            : "Talking shots (lip sync) need a speech-to-video model: Settings -> Models."}</small></label>
         <label className="field"><span>Longest episode (seconds)</span>
           <NumberDraft value={st.max_seconds} min={5} max={120} step={1} onSave={(v) => save({ max_seconds: v })} /></label>
         <label className="field"><span>Language of the lines</span>
@@ -581,6 +584,8 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
   const staleLines = e.shots.some((sh) => sh.lines.some((ln) => ln.state === "stale"));
   const staleEffects = e.shots.some((sh) => sh.sfx_state === "stale");
   const keep = (what: "lines" | "effects") => act(() => api(`${base}/keep`, { body: { what } }));
+  // 0.112.0: talking shots whose clips wait for their speaker's lines to be spoken
+  const waiting = e.shots.flatMap((sh, n) => sh.talk_state === "unspoken" ? [n + 1] : []);
   return (
     <>
       <div className="row mv-head">
@@ -613,7 +618,8 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
             title={p.approved ? undefined : "Approve the storyboard first"}
             onClick={() => act(() => api(`${base}/keyframes`, { body: {} }))}><WandSparkles size={14} /> Make the missing</button>
         </Stage>
-        <Stage n={3} title="Clips" done={p.shots > 0 && p.kept === p.shots} detail={`${p.kept} of ${p.shots} kept`}>
+        <Stage n={3} title="Clips" done={p.shots > 0 && p.kept === p.shots}
+          detail={`${p.kept} of ${p.shots} kept` + (waiting.length ? ` · talking shot${waiting.length > 1 ? "s" : ""} ${andList(waiting)} ${waiting.length > 1 ? "wait" : "waits"} for the lines (Sound)` : "")}>
           <button className="btn small" disabled={!p.keyframes || writing || p.clips >= p.keyframes || !!job("clips")}
             title={p.keyframes ? undefined : "Choose keyframes first"}
             onClick={() => act(() => api(`${base}/clips`, { body: {} }))}><Clapperboard size={14} /> Make the missing</button>
@@ -780,6 +786,12 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
           <label className="field"><span>Lines</span>
             <Draft multiline rows={2} value={linesToText(sh.lines)} onSave={(v) => patch({ lines: textToLines(v) })}
               placeholder="Name: what is said - one a line; empty when nobody speaks" /></label>
+          <div className="mv-talk">
+            <label className="check small"><input type="checkbox" checked={sh.talk} disabled={clipping}
+              onChange={(ev) => patch({ talk: ev.target.checked })} />
+              <span>Talking shot - the clip moves the speaker's lips with the lines</span></label>
+            {sh.talk && <div className={`small ${sh.talk_state === "ready" ? "faint" : "warn-text"}`}>{talkText(sh)}</div>}
+          </div>
         </div>
         <div className="stack mv-shot-media">
           <div className="mv-media">
@@ -806,7 +818,7 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
               onPick={(file) => act(() => api(`${sbase}/pick`, { body: { file } }))} />}
           </div>
           <div className="mv-media">
-            <div className="row small"><b>Clip</b><span className="grow" />
+            <div className="row small"><b>Clip</b>{sh.clip?.talk && <span className="tag">Lip sync</span>}<span className="grow" />
               <StateTag state={sh.clip_state} kept={sh.clip ? sh.clip.kept : undefined} /></div>
             {sh.clip
               ? <video className="mv-clip" src={movieFile(sid, sh.clip.file)} controls playsInline preload="metadata" loop />
@@ -819,8 +831,10 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
               {sh.clip && sh.clip_state === "fresh" && (sh.clip.kept
                 ? <button className="btn small" onClick={() => act(() => api(`${sbase}/clip`, { body: { kept: false } }))}><Check size={14} /> Kept</button>
                 : <button className="btn small primary" onClick={() => act(() => api(`${sbase}/clip`, { body: { kept: true } }))}>Keep</button>)}
-              <button className="btn small" disabled={sh.keyframe_state !== "fresh" || writing || clipping || clipWait}
-                title={sh.keyframe_state === "fresh" ? undefined : "Choose its keyframe first"}
+              <button className="btn small" disabled={sh.keyframe_state !== "fresh" || writing || clipping || clipWait
+                || sh.talk_state === "unspoken"}
+                title={sh.keyframe_state !== "fresh" ? "Choose its keyframe first"
+                  : sh.talk_state === "unspoken" ? `Speak ${sh.speaker}'s lines first` : undefined}
                 onClick={() => act(() => api(`${base}/clips`, { body: { shots: [sh.id] } }))}>
                 <Clapperboard size={14} /> {sh.clip ? "Again" : "Make the clip"}</button>
               {clipWait && <span className="small faint">Waiting its turn</span>}

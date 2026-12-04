@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.112.0 - 2026-12-04
+
+- Movies: talking shots. Tick Talking shot on a shot and its clip moves the
+  speaker's lips with their lines - Wan 2.2 14B speech to video (a new
+  video model under Settings, Models; about 17 GB, sharing its text
+  encoder, VAE and 4-step LoRA with the other 14B models). The speaker is
+  the first one in the picture with a line; their lines, each at its time
+  in the shot, become the voice the video follows. Other lines are heard
+  over it in the cut as before.
+- Speak a talking shot's lines before its clip: Make the missing leaves it
+  until then and makes the others. A line spoken again or moved marks the
+  talking clip as made before a change.
+- With the speech-to-video model downloaded, the storyboard lets a speaker
+  face the camera and marks those shots as talking. Without it speakers
+  stay off-screen, as before. The sentence about that has left the series'
+  storyboard rules (the storyboard's prompt says it now); your own changes
+  to the rules stay.
+
 ## 0.111.0 - 2026-12-04
 
 - Movies -> Characters: a figure made once and used in any series, with a

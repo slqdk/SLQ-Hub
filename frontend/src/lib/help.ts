@@ -876,13 +876,17 @@ export const SECTIONS: HelpSection[] = [
           "Make the keyframes: pictures to choose from for each shot. A shot with one character gets that character's "
             + "LoRA; a shot with several is combined from the set's picture and their sheets.",
           "Make the clips from the chosen keyframes and keep the good ones; speak the lines and make the effects.",
+          "A talking shot moves the speaker's lips with their lines (it needs Wan 2.2 14B speech to video, Settings -> "
+            + "Models): tick Talking shot on the shot, speak its lines, then make its clip.",
           "Cut it: the film with each line at its time, speech bubbles or captions, the theme under it and an end "
             + "card - then download it.",
         ],
         tips: ["A change marks only what depends on it as made before a change - make it again, or keep it as it is.",
           "You can leave while it works: it goes on, and the page shows where it is when you come back.",
           "A line starts by itself just after the one before; set its time on the shot when it should wait.",
-          "The theme gets quieter by itself while someone speaks."],
+          "The theme gets quieter by itself while someone speaks.",
+          "With the speech-to-video model downloaded the storyboard marks the shots where someone speaks facing the "
+            + "camera. A talking clip is made at 16 frames a second, in pieces of about five seconds that follow on."],
         needs: ["images.generate"],
       },
       {
