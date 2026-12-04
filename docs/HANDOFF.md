@@ -4,7 +4,33 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.115.5)
+## Next session - start here (written 2026-12-04, at 0.116.0)
+
+**0.116.0 (2026-12-04): Movies' episode page - shots as tabs, grey buttons say why, The cut - pushed, not yet
+installed.** Søren, 19:45-19:48: "det fremgår hvis en knap er grå, inden man trykker på den" (a screenshot of the
+six steps: Make the missing x2, Speak the lines grey, Cut it half-blue), "faner, så jeg ikke skal scrolle så meget
+... hvilken scene jeg er ved", and "How it is cut" folded away - "jeg ved ikke helt hvad det er". Built
+(MoviesView.tsx): `reasonOf(...[when, why])` gives each button its first reason; `Stage` takes `why` and shows them
+under its buttons (also as title); ShotCard's buttons (pictures, clip, effect, a line's Speak, Delete) show theirs
+beside them (`Why`); the old "Waiting its turn" texts are those reasons now. The shots are `.tabs.sub` pills
+(`mv-shot-tabs`) with `shotLamp` (wait+pulse while a keyframes/clips/voices/sounds job is on the shot, fault on an
+error, run when keyframe fresh + clip kept and fresh + lines spoken + effect made or unwanted); the selection is by
+shot id (state; a new shot is selected once it is there; EpisodePage keyed by episode). The cut is the last tab:
+the film and its Download, `CutPanel` (no longer a `<details>`) with a line under each field, and the preview;
+step 6's detail sums the settings (`cutSummary`) and links to it, step 4 has Watch it. `.btn:disabled` everywhere:
+dashed, not-allowed, grey even for `.primary`. Seen in headless Chrome (dev server, talk_seed.py): the reasons
+("First: shot 1 has no clip, ..." under Cut it; "Speak Lille Bo's lines first (Sound, below)" under shot 4's Make
+the clip), the tabs at 1280 and 390 px, The cut. Not seen on his phone.
+
+**Speech: his "Hvor er mon Alberte og Johanne?" came out "Hvor mon Alberth og Joh" (19:59).** The series speaks
+with Røst v3 Turbo (Settings -> Models -> Sound: "The first downloaded (Røst v3 Turbo)"), which ends with three
+silence tokens and is not cut by the Hub (Multilingual's last-token cut, 40 ms, is not it): Turbo stopped early
+and skipped "er". The speech service runs chatterbox at a commit without 0.1.7's alignment analyser (it failed on
+texts of a word or two, services/speech/Dockerfile), and Turbo has none upstream. Proposed to him (waiting for a
+yes): each piece checked by Danish recognition (CoRal-project/roest-v3-wav2vec2-315m on the CPU), spoken again with
+another seed when words are missing (3 tries, the best kept); and for gender, age and mood a test of VoxCPM2
+(OpenBMB, 2B, Apache 2.0, Danish among its 30 languages, voices from a description in parentheses, cloning with a
+style) against Røst on the same lines before building anything - not run on AMD or in Danish here.
 
 **0.115.5 (2026-12-04): downloads say how far they are and why they stand still - pushed, not yet installed.**
 Søren, 19:38: Qwen4's row stood at "0 B of 11.6 GB" with Stop download ("Jeg kan ikke downloade den"). Measured

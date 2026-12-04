@@ -880,9 +880,12 @@ export const SECTIONS: HelpSection[] = [
           "A talking shot moves the speaker's lips with their lines (it needs Wan 2.2 14B speech to video, Settings -> "
             + "Models): tick Talking shot on the shot, speak its lines, then make its clip.",
           "Cut it: the film with each line at its time, speech bubbles or captions, the theme under it and an end "
-            + "card - then download it.",
+            + "card - then download it. How it is cut, and the film, are on the tab The cut.",
         ],
-        tips: ["A change marks only what depends on it as made before a change - make it again, or keep it as it is.",
+        tips: ["The shots are tabs under the six steps, one shot at a time; each tab's lamp is green when its "
+            + "keyframe, kept clip and sound are all there, and blinks while it is being worked on.",
+          "A grey button says why under it - what has to come first, or that it is being made now.",
+          "A change marks only what depends on it as made before a change - make it again, or keep it as it is.",
           "You can leave while it works: it goes on, and the page shows where it is when you come back.",
           "A line starts by itself just after the one before; set its time on the shot when it should wait.",
           "The theme gets quieter by itself while someone speaks.",

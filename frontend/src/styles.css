@@ -188,9 +188,13 @@ a.btn { text-decoration: none; }
   box-shadow: var(--shadow);
 }
 .btn:hover { background: var(--rule-2); }
-.btn:disabled { opacity: 0.5; cursor: default; }
 .btn.primary { background: var(--act); border-color: var(--act); color: var(--act-ink); }
 .btn.primary:hover { background: var(--act-hover); }
+/* 0.116.0: a button that cannot be pressed looks it - grey, a dashed edge, no lift, and no blue even when it is the
+   main one (Søren took a half-blue "Cut it" for one he could press). Where it matters, a line under it says why. */
+.btn:disabled, .btn:disabled:hover, .btn.primary:disabled, .btn.primary:disabled:hover {
+  opacity: 0.6; cursor: not-allowed; border-style: dashed; border-color: var(--rule); box-shadow: none;
+  background: var(--paper); color: var(--ink-3); }
 .btn.danger { color: var(--fault); }
 .btn.danger:hover { background: var(--fault-wash); }
 .btn.quiet { border-color: transparent; background: transparent; box-shadow: none; }
@@ -1098,9 +1102,16 @@ div.tests-result-head { cursor: default; }
 .mv-line-tools { gap: 6px; flex-wrap: wrap; }
 .mv-at { display: inline-flex; align-items: center; gap: 4px; }
 .mv-at .input { width: 66px; height: 28px; padding: 2px 6px; }
-.mv-cut { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; background: var(--sheet); }
-.mv-cut summary { cursor: pointer; color: var(--ink-2); }
-.mv-cut[open] summary { margin-bottom: 12px; }
+.mv-cut { border: 1px solid var(--rule); border-radius: 8px; padding: 12px; background: var(--sheet); gap: 12px; }
+.mv-cut .form-grid { gap: 14px 18px; }
+.mv-cut-tab { gap: 14px; }
+/* 0.116.0: why a button is grey, under it (or beside it in a shot) */
+.mv-why { color: var(--ink-3); line-height: 1.35; }
+.mv-stage .mv-why { margin-top: -2px; }
+.mv-tools { gap: 6px 10px; flex-wrap: wrap; align-items: center; }
+/* the shots as tabs: wrapping pills with each shot's lamp, the cut last, Add a shot after them */
+.mv-shot-tabs { margin: 6px 0 2px; align-items: center; }
+.mv-shot-tabs .tab .faint { font-weight: 500; font-size: 12.5px; }
 .mv-checks { gap: 18px; flex-wrap: wrap; margin-top: 12px; }
 .mv-theme { gap: 10px; }
 .mv-theme h3 { margin: 10px 0 0; }

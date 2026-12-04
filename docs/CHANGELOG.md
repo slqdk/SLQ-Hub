@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.116.0 - 2026-12-04
+
+- Movies: an episode's shots are tabs, one shot at a time, each with a
+  lamp (green when its keyframe, kept clip and sound are there, blinking
+  while it is worked on), and Add a shot after them.
+- Movies: a grey button says why under it - what has to come first, that
+  it is being made now, or that nothing is missing.
+- Movies: How it is cut, the film and the preview have a tab of their own,
+  The cut, with what each setting does; step 6 links to it.
+- Buttons that cannot be pressed look it everywhere: grey, a dashed edge,
+  no blue even on a main button.
+- A shot's Earlier, Later and Delete buttons have words.
+
 ## 0.115.5 - 2026-12-04
 
 - Settings -> Models: a download shows at once what it has on disk
