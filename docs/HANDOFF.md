@@ -6,6 +6,18 @@ has been checked, and - honestly - what has not.
 
 ## Next session - start here (written 2026-12-04, at 0.116.0)
 
+**Seen on the card (2026-12-04 20:01-20:07, his chat export, Hub 0.115.4): Qwen4-35B-A3B UD-IQ4_XS runs on llama.cpp
+b12973 with ROCm.** 128K, q8_0 cache, 2 slots, mmproj F16 ("Qwen4 Fable"). llama-server: loading began 0.00.26,
+warnings for every `blk.40.*` tensor ("unused ... ignoring" - the MTP/nextn layer, as the KV count assumed), threads
+at 0.51.2, the mmproj at 0.52.0, listening at 0.52.1: about 51 s for the 20.5 GB part (≈ 400 MB/s from the VM's
+disk; whether the second load comes from the page cache now that ComfyUI pins no RAM, not seen). The chat's job
+waited 144 s in all (queue.json: enqueued 19:01:41 UTC, started 19:04:06) - about 92 s before llama-server started;
+what for is not in the export (a Movies talking clip was running at 19:47 local). Prompt 16,256 tokens (system
+prompt and tools of a new chat) at 2,742 tokens/s, 184 tokens at 61 tokens/s; a later answer 2,300+ tokens at
+53-62 tokens/s. No `per_layer_token_embd` or buffer-size lines at the default verbosity: VRAM in use not seen yet
+(asked for `/sys/class/drm/card*/device/mem_info_vram_used`). llama.cpp also says Qwen-VL grounding wants
+`--image-min-tokens 1024`.
+
 **0.116.0 (2026-12-04): Movies' episode page - shots as tabs, grey buttons say why, The cut - pushed, not yet
 installed.** Søren, 19:45-19:48: "det fremgår hvis en knap er grå, inden man trykker på den" (a screenshot of the
 six steps: Make the missing x2, Speak the lines grey, Cut it half-blue), "faner, så jeg ikke skal scrolle så meget
