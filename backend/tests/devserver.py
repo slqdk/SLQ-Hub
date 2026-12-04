@@ -665,6 +665,33 @@ def _gguf_table_part() -> bytes:
     return b"GGUF" + struct.pack("<IQQ", 3, 1, 2) + kv + tensor + b"\0" * 64
 
 
+def _gguf_qwen4_first() -> bytes:
+    """A first part's header with Qwen4-35B-A3B's numbers (its model card) and its tensor list - what the dialog reads
+    for the KV cache per token and the experts' share."""
+    def s(text: str) -> bytes:
+        return struct.pack("<Q", len(text)) + text.encode()
+
+    def u32(key: str, n: int) -> bytes:
+        return s(key) + struct.pack("<II", 4, n)
+    ratios = [4 if (i + 1) % 4 == 0 else 0 for i in range(41)]
+    kv = [s("general.architecture") + struct.pack("<I", 8) + s("qwen4exp")] + [u32(f"qwen4exp.{k}", n) for k, n in (
+        ("block_count", 41), ("nextn_predict_layers", 1), ("embedding_length", 2048), ("attention.head_count", 16),
+        ("attention.head_count_kv", 2), ("attention.key_length", 256), ("attention.value_length", 256),
+        ("full_attention_interval", 4), ("attention.indexer.key_length", 128), ("expert_count", 256))] + [
+        s("qwen4exp.attention.compress_ratios") + struct.pack("<IIQ", 9, 4, 41) + struct.pack("<41I", *ratios)]
+    expert = 256 * 512 * 2048
+    tensors = [("token_embd.weight", 248_320 * 2048), ("output.weight", 248_320 * 2048)] + [
+        (f"blk.{i}.{n}", c) for i in range(41) for n, c in (("attn_qkv.weight", 2048 * 8192),
+                                                            ("ffn_gate_exps.weight", expert),
+                                                            ("ffn_up_exps.weight", expert),
+                                                            ("ffn_down_exps.weight", expert))]
+    out = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kv)) + b"".join(kv)
+    for name, count in tensors:
+        out += s(name) + struct.pack("<IQQIQ", 2, count // 2048, 2048, 20, 0)
+    return out + b"\0" * 64
+
+
+_QWEN4_FIRST = _gguf_qwen4_first()
 _QWEN4 = {"tree": [], "files": {},
           "gguf": {"architecture": "qwen4exp", "context_length": 1_048_576, "total": 56_400_000_000,
                    "chat_template": "{% if tools %}<tools>{% endif %}{% if enable_thinking %}<think>{% endif %}"}}
@@ -676,6 +703,7 @@ for _q, _gb in (("UD-IQ1_S", 21.3), ("UD-IQ1_M", 22.3), ("UD-IQ2_XXS", 23.4), ("
     _QWEN4["tree"] += [{"type": "file", "oid": "x", "size": int((_gb - _table) * 1e9), "path": _one},
                        {"type": "file", "oid": "x", "size": int(_table * 1e9), "path": _two}]
     _QWEN4["files"][_two] = _gguf_table_part()
+    _QWEN4["files"][_one] = _QWEN4_FIRST
 _QWEN4["tree"] += [{"type": "file", "oid": "x", "size": 858_000_000, "path": "mmproj-F16.gguf"},
                    {"type": "file", "oid": "x", "size": 2_010_000_000, "path": "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"}]
 HF_DEMO["repos"]["unsloth/Qwen4-35B-A3B-GGUF"] = _QWEN4
@@ -891,6 +919,8 @@ def main() -> None:
     ap.add_argument("--object-info", default="", help="a real ComfyUI's /object_info saved as JSON, for the fake "
                                                       "ComfyUI to answer with (Settings -> Models -> Workflows)")
     a = ap.parse_args()
+    from app.ui import system_routes                     # 0.113.0: this machine's memory says nothing of the VM's
+    system_routes._memory_total = lambda: 64 * 1024**3
     base = Path(a.data or tempfile.mkdtemp(prefix="hub-dev-"))
     data, models = base / "data", base / "models"
     _install_fake_models(models, {"qwen3.8-27b", "qwen3.6-35b-a3b", "embed-text", "rerank", "embed-vl",

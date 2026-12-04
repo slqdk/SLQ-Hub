@@ -458,10 +458,11 @@ function ModelSettings({ model, thinkingInChats, onClose, onSaved }: { model: Mo
   const [perChat, setPerChat] = useState(String(server.per_request ?? ""));
   const [parallel, setParallel] = useState(String(server.parallel ?? ""));
   const [cache, setCache] = useState(String(server.cache_type ?? "q8_0"));
+  const [cpuMoe, setCpuMoe] = useState(String(server.cpu_moe ?? "0"));
   const firstExtra = ((server.extra as string[] | undefined) ?? []).join(" ");
   const [extra, setExtra] = useState(firstExtra);
   const serverChanged = ctx !== String(server.ctx ?? "") || perChat !== String(server.per_request ?? "")
-    || parallel !== String(server.parallel ?? "")
+    || parallel !== String(server.parallel ?? "") || cpuMoe !== String(server.cpu_moe ?? "0")
     || cache !== String(server.cache_type ?? "q8_0") || extra !== firstExtra;
   const samplingChanged = JSON.stringify(sampling) !== JSON.stringify(firstSampling);
   const setValue = (mode: "instruct" | "thinking", key: string, v: string) =>
@@ -486,7 +487,8 @@ function ModelSettings({ model, thinkingInChats, onClose, onSaved }: { model: Mo
         : { instruct: clean(sampling.instruct) };
     }
     if (serverChanged) body.server = { ctx: Number(ctx), parallel: Number(parallel), cache_type: cache,
-      per_request: perChat.trim() ? Number(perChat) : 0, extra: extra.trim() ? extra.trim().split(/\s+/) : [] };
+      per_request: perChat.trim() ? Number(perChat) : 0, cpu_moe: Number(cpuMoe) || 0,
+      extra: extra.trim() ? extra.trim().split(/\s+/) : [] };
     if (!Object.keys(body).length) {
       onClose();
       return;
@@ -543,6 +545,10 @@ function ModelSettings({ model, thinkingInChats, onClose, onSaved }: { model: Mo
         <label className="field"><span>Slots (parallel requests)</span><input className="input" type="number" min={1} max={8} value={parallel} onChange={(e) => setParallel(e.target.value)} /></label>
         <label className="field"><span>KV cache type</span><select className="select" value={cache} onChange={(e) => setCache(e.target.value)}>
           {["f16", "q8_0", "q4_0"].map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+        <label className="field"><span>Experts in RAM (layers)</span><input className="input" type="number" min={0} max={256}
+          value={cpuMoe} onChange={(e) => setCpuMoe(e.target.value)} />
+          <small>A mixture of experts only: the first layers' experts stay in RAM, which leaves room on the card for
+            a longer context. Slower answers, the more there are. 0: all on the card.</small></label>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
         {model.context_per_chat ? <>One chat may use {model.context_per_chat.toLocaleString("en")} tokens now. </> : null}
@@ -592,7 +598,12 @@ function RenameModel({ model, onClose, onSaved }: { model: ModelEntry; onClose: 
 // ------------------------------------------------------------ add from Hugging Face
 
 const GiB = 1024 ** 3;
-const CONTEXTS = [8192, 16384, 32768, 65536, 131072, 262144];
+const CONTEXTS = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576];
+const ctxLabel = (n: number) => n >= 1048576 ? `${n / 1048576}M` : `${n / 1024}K`;
+// 0.113.0: bytes per KV cache element (q8_0 and q4_0: blocks of 32 with a 16-bit scale)
+const CACHE_BYTES: Record<string, number> = { f16: 2, q8_0: 34 / 32, q4_0: 18 / 32 };
+const CACHE_TYPES = ["f16", "q8_0", "q4_0"];
+const MARGIN = GiB / 2;
 
 /** What a choice puts on the card: its weights without what llama.cpp reads from the disk (0.113.0: Qwen4's n-gram
  *  table), and the vision projector, which goes on the card too. */
@@ -600,7 +611,42 @@ function onCard(c: HFChoice, projector: number): number {
   return c.size - (c.disk ?? 0) + projector;
 }
 
-/** Whether the weights leave room on the card for the context and compute buffers. */
+/** 0.113.0: how a choice runs with a context - on the card, or with some layers' experts in RAM for room - when the
+ *  model's numbers say what a token adds to the KV cache. The buffers (compute, the runtime, the attention mask that
+ *  grows with the context) are a rule of thumb; the rest is counted. */
+interface Plan { lamp: LampState; text: string; cpuMoe: number; weights: number; context: number; buffers: number;
+  inRam: number; total: number }
+
+function planOf(c: HFChoice, projector: number, ctx: number, cache: string, r: HFLookup): Plan {
+  const weights = onCard(c, projector);
+  const per = r.meta.kv_per_token;
+  if (!per) {
+    const f = fitOf(weights, r.vram);
+    return { ...f, cpuMoe: 0, weights, context: 0, buffers: 0, inRam: 0, total: weights };
+  }
+  const context = per * ctx * (CACHE_BYTES[cache] ?? CACHE_BYTES.q8_0);
+  const buffers = GiB + ctx * 1024;
+  const total = weights + context + buffers;
+  const base = { weights, context, buffers, inRam: 0, total, cpuMoe: 0 };
+  const k = ctxLabel(ctx);
+  if (!r.vram) return { ...base, lamp: "off", text: "" };
+  const room = r.vram - MARGIN;
+  if (total <= room) return { ...base, lamp: "run", text: `Fits with ${k} of context` };
+  const moe = r.meta.moe;
+  if (moe) {
+    const perLayer = (c.size - (c.disk ?? 0)) * moe.share / moe.layers;
+    const n = Math.ceil((total - room) / perLayer);
+    const inRam = n * perLayer;
+    if (n <= moe.layers && (!r.ram || inRam <= r.ram - 8 * GiB)) {
+      return { ...base, lamp: "wait", cpuMoe: moe.first + n, inRam, total: total - inRam,
+        text: `${k}: ${n} of ${moe.layers} layers' experts in RAM - slower` };
+    }
+  }
+  return { ...base, lamp: "fault", text: `Too big with ${k} of context` };
+}
+
+/** Whether the weights leave room on the card for the context and compute buffers (a model whose cache the Hub
+ *  cannot count). */
 function fitOf(size: number, vram: number): { lamp: LampState; text: string } {
   if (!vram) return { lamp: "off", text: "" };
   const left = vram - size;
@@ -631,6 +677,7 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const [ctx, setCtx] = useState(32768);
+  const [cache, setCache] = useState("q8_0");
   const [tools, setTools] = useState(true);
   const [thinking, setThinking] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -666,18 +713,36 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
       const r = await api<HFLookup>("/hub/api/models/hf", { query: { repo: which.trim() } });
       setHits(null);
       const proj = r.mmproj.find((m) => /^F16$/i.test(m.label)) ?? r.mmproj[0];
-      // Q8_0 when it fits with room (nearly the answers of 16-bit at half the size and faster), else Q4_K_M.
-      const roomy = r.choices.filter((c) => fitOf(onCard(c, proj?.size ?? 0), r.vram).lamp === "run");
-      const fitting = r.choices.filter((c) => fitOf(onCard(c, proj?.size ?? 0), r.vram).lamp !== "fault");
-      const pick = roomy.find((c) => /^Q8_0$/i.test(c.label)) ?? fitting.find((c) => /(^|-)Q4_K_M\b/i.test(c.label))
-        ?? fitting[fitting.length - 1] ?? r.choices[0];
+      const limit = r.meta.context_length ?? 262144;
+      const most = CONTEXTS.filter((c) => c <= limit).pop() ?? 8192;
+      let pick: HFChoice | undefined;
+      let start = Math.min(32768, most);
+      if (r.meta.kv_per_token) {
+        // 0.113.0: the cache can be counted - 128K when a quant fits with it on the card (else 32K): Q8_0, else
+        // Q4_K_M, else the largest that fits; then one with experts in RAM
+        for (const want of [Math.min(131072, most), Math.min(32768, most)]) {
+          const plans = r.choices.map((c) => ({ c, plan: planOf(c, proj?.size ?? 0, want, "q8_0", r) }));
+          const green = plans.filter((x) => x.plan.lamp === "run").map((x) => x.c);
+          pick = green.find((c) => /^Q8_0$/i.test(c.label)) ?? green.find((c) => /(^|-)Q4_K_M\b/i.test(c.label))
+            ?? green[green.length - 1];
+          if (pick) { start = want; break; }
+        }
+        pick = pick ?? r.choices.find((c) => planOf(c, proj?.size ?? 0, start, "q8_0", r).lamp === "wait");
+      } else {
+        // Q8_0 when it fits with room (nearly the answers of 16-bit at half the size and faster), else Q4_K_M.
+        const roomy = r.choices.filter((c) => fitOf(onCard(c, proj?.size ?? 0), r.vram).lamp === "run");
+        const fitting = r.choices.filter((c) => fitOf(onCard(c, proj?.size ?? 0), r.vram).lamp !== "fault");
+        pick = roomy.find((c) => /^Q8_0$/i.test(c.label)) ?? fitting.find((c) => /(^|-)Q4_K_M\b/i.test(c.label))
+          ?? fitting[fitting.length - 1];
+      }
+      pick = pick ?? r.choices[0];
       setFound(r);
       setFile(pick?.key ?? "");
       setMmproj(proj?.path ?? "");
       setName(r.suggested.name);
       setId(r.suggested.id);
-      const limit = r.meta.context_length ?? 262144;
-      setCtx(Math.min(32768, CONTEXTS.filter((c) => c <= limit).pop() ?? 8192));
+      setCache("q8_0");
+      setCtx(start);
       setTools(r.meta.tools ?? true);
       setThinking(r.meta.thinking ?? false);
     } catch (e) {
@@ -690,13 +755,14 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
   const choice = found?.choices.find((c) => c.key === file);
   const mm = found?.mmproj.find((m) => m.path === mmproj);
   const total = (choice?.size ?? 0) + (mm?.size ?? 0);
+  const plan = found && choice ? planOf(choice, mm?.size ?? 0, ctx, cache, found) : null;
   const idOk = /^[a-z0-9][a-z0-9._-]{0,62}$/.test(id);
   const add = async () => {
     if (!found || !choice) return;
     setAdding(true);
     try {
       await api("/hub/api/models/hf", { method: "POST", body: { repo: found.repo, file: choice.key, mmproj: mm?.path ?? null,
-        id, name, ctx, tools, thinking } });
+        id, name, ctx, tools, thinking, cache_type: cache, cpu_moe: plan?.cpuMoe ?? 0 } });
       toast(`Downloading ${name || id}. It appears under Language models when it is ready.`, "run");
       onAdded();
     } catch (e) {
@@ -755,7 +821,7 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
             VM - until then the model does not load.</div>)}
         <div className="list" role="radiogroup" aria-label="Size" style={{ maxHeight: 260, overflow: "auto" }}>
           {found.choices.map((c) => {
-            const fit = fitOf(onCard(c, mm?.size ?? 0), found.vram);
+            const fit = planOf(c, mm?.size ?? 0, ctx, cache, found);
             return (
               <label key={c.key} className="list-row choice-row">
                 <input type="radio" name="hf-file" checked={file === c.key} onChange={() => setFile(c.key)} />
@@ -763,7 +829,7 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
                   {!!c.disk && <span className="meta"> · {bytes(c.size - c.disk)} on the card, its n-gram table ({bytes(c.disk)}) read from the disk</span>}
                   {/^(BF16|F16|F32)$/i.test(c.label) && <span className="meta"> · twice the size of Q8_0 and slower, for nearly the same answers</span>}</span>
                 <span className="meta num">{bytes(c.size)}</span>
-                <span className="row choice-state" style={{ minWidth: 210 }}><Lamp state={fit.lamp} size="sm" /><span className="meta">{fit.text}</span></span>
+                <span className="row choice-state" style={{ minWidth: 230 }}><Lamp state={fit.lamp} size="sm" /><span className="meta">{fit.text}</span></span>
               </label>
             );
           })}
@@ -773,8 +839,11 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
           <label className="field"><span>Name for apps</span><input className="input mono" value={id} onChange={(e) => setId(e.target.value.toLowerCase())} />
             <small style={idOk ? undefined : { color: "var(--fault)" }}>{idOk ? "Apps ask for the model by this name." : "a-z, 0-9, dots, dashes; starts with a letter or digit."}</small></label>
           <label className="field"><span>Context (tokens)</span><select className="select" value={ctx} onChange={(e) => setCtx(Number(e.target.value))}>
-            {CONTEXTS.filter((c) => c <= (meta.context_length ?? 262144)).map((c) => <option key={c} value={c}>{c / 1024}K</option>)}</select>
+            {CONTEXTS.filter((c) => c <= (meta.context_length ?? 262144)).map((c) => <option key={c} value={c}>{ctxLabel(c)}</option>)}</select>
             <small>More context needs more VRAM. Changeable later under Server settings.</small></label>
+          <label className="field"><span>KV cache</span><select className="select" value={cache} onChange={(e) => setCache(e.target.value)}>
+            {CACHE_TYPES.map((c) => <option key={c} value={c}>{c === "q8_0" ? "q8_0 (the default)" : c === "q4_0" ? "q4_0 - half the room of q8_0" : "f16 - twice the room of q8_0"}</option>)}</select>
+            <small>What the context is kept in on the card.</small></label>
           {found.mmproj.length > 0 && <label className="field"><span>Pictures (vision)</span>
             <select className="select" value={mmproj} onChange={(e) => setMmproj(e.target.value)}>
               <option value="">No vision</option>
@@ -784,6 +853,11 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
           {meta.tools == null ? "Unknown for this model." : meta.tools ? "Its chat template supports tools." : "Its chat template mentions no tools; the assistant may not manage files, web or code with it."}</SwitchRow>
         <SwitchRow checked={thinking} onChange={setThinking} title="Thinking">
           {meta.thinking ? "Its chat template can switch thinking on and off." : "Shows the Think button for this model. Only for models that support it."}</SwitchRow>
+        {plan && !!meta.kv_per_token && <div className="muted small" aria-label="On the card">On the card: {bytes(plan.weights)}
+          {" "}weights{mm ? " and vision" : ""} + {bytes(plan.context)} for {ctxLabel(ctx)} of context ({cache}; {meta.kv_layers} of
+          {" "}{meta.layers} layers keep a cache) + about {bytes(plan.buffers)} of buffers
+          {plan.inRam > 0 ? <>, less {bytes(plan.inRam)} of experts kept in RAM ({plan.cpuMoe} layers, slower answers)</> : null}
+          {" "}= {bytes(plan.total)} of the card's {bytes(found.vram)}.</div>}
         <div className="muted small">Download {bytes(total)} · {bytes(found.freeDisk)} free on the disk</div>
       </>)}
     </Modal>

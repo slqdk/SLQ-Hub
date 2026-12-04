@@ -321,7 +321,19 @@ async def hf_lookup(repo: str, request: Request):
     res["freeDisk"] = shutil.disk_usage(hub.env.models_dir).free
     gpu = await hub.runner.gpu()
     res["vram"] = gpu.get("vram_total") or 0
+    res["ram"] = _memory_total()                    # 0.113.0: room for experts kept in RAM
     return res
+
+
+def _memory_total() -> int:
+    """The VM's memory in bytes (the containers share its /proc/meminfo); 0 when unknown."""
+    try:
+        for line in open("/proc/meminfo", encoding="ascii"):
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
 
 
 SECTIONS = {"llm": "Language models", "aux": "Helpers for libraries", "comfy": "Image models (ComfyUI)",
@@ -368,6 +380,8 @@ class HFAdd(BaseModel):
     ctx: int = 32768
     tools: bool = True
     thinking: bool = False
+    cache_type: str = "q8_0"       # 0.113.0: the KV cache's type (f16, q8_0, q4_0)
+    cpu_moe: int = 0               # 0.113.0: the first N layers' experts kept in RAM, for room for the context
 
 
 @router.post("/hub/api/models/hf")
@@ -387,8 +401,15 @@ async def hf_add(body: HFAdd, request: Request):
                 raise hf.HFError(f"{body.mmproj} is not a vision projector in {repo}.")
         limit = int(res["meta"].get("context_length") or 262144)
         ctx = max(2048, min(int(body.ctx), limit))
+        if body.cache_type not in hf.CACHE_TYPES:
+            raise hf.HFError(f"The KV cache is one of {', '.join(hf.CACHE_TYPES)}.")
+        moe = res["meta"].get("moe") or {}
+        most = int(moe.get("layers") or 0) + int(moe.get("first") or 0)
+        if body.cpu_moe < 0 or body.cpu_moe > most:
+            raise hf.HFError(f"Experts in RAM: from 0 to {most} layers." if most else "This model has no experts to "
+                             "keep in RAM.")
         entry = hf.make_entry(repo, choice, mm, body.id.strip(), body.name, ctx, body.tools, body.thinking,
-                              res["meta"])
+                              res["meta"], body.cache_type, body.cpu_moe)
     except hf.HFError as exc:
         raise HTTPException(exc.status, str(exc))
     _disk_check(hub, entry)

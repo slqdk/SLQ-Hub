@@ -34,6 +34,10 @@ DISK_TABLE_ARCHS = {"qwen4exp": "per_layer_token_embd"}
 # the llama.cpp build an architecture needs at least (Qwen4: ggml-org/llama.cpp#33626, 3 December 2026 - b12973 runs it)
 LLAMA_NEEDS = {"qwen4exp": 12973}
 HEADER_BYTES = 256 * 1024                 # a part holding one table: its header is well under a kilobyte
+# 0.113.0: a model's own numbers (the KV cache per token) come before its tokenizer, in the first 256 KB; a mixture of
+# experts' tensor list comes after the tokenizer - some 10 MB in for Qwen's 248K-token vocabulary - read up to 48 MB
+HEADER_MARKS = (256 * 1024, 4 << 20, 16 << 20, 48 << 20)
+CACHE_TYPES = ("f16", "q8_0", "q4_0")
 
 
 def llama_build(image: str | None = None) -> int | None:
@@ -223,6 +227,54 @@ def suggest(repo: str) -> dict:
     return {"id": mid, "name": re.sub(r"[-_]+", " ", name).strip()}
 
 
+def _has_experts(kv: dict) -> bool:
+    arch = kv.get("general.architecture")
+    n = kv.get(f"{arch}.expert_count")
+    return isinstance(n, int) and not isinstance(n, bool) and n > 0
+
+
+async def _model_header(c: httpx.AsyncClient, repo: str, path: str) -> dict | None:
+    """A model file's header (gguf.header): read on as far as it is needed - its numbers, and for a mixture of
+    experts its tensor list. None when it cannot be read."""
+    data = bytearray()
+    head = None
+    marks = list(HEADER_MARKS)
+    try:
+        async with c.stream("GET", f"{HF}/{repo}/resolve/main/{path}",
+                            headers={**_headers(), "Range": f"bytes=0-{HEADER_MARKS[-1] - 1}"}) as r:
+            if r.status_code not in (200, 206):
+                return None
+            async for chunk in r.aiter_bytes():
+                data += chunk
+                while marks and len(data) >= marks[0]:
+                    marks.pop(0)
+                    head = await asyncio.to_thread(gguf.header, bytes(data))
+                    if head is None or head["tensors"] is not None or not _has_experts(head["kv"]):
+                        return head
+                if not marks:
+                    return head
+    except httpx.HTTPError:
+        return head
+    return await asyncio.to_thread(gguf.header, bytes(data)) or head      # a file shorter than the marks
+
+
+async def _shape(c: httpx.AsyncClient, repo: str, choices: list[dict]) -> dict:
+    """What the dialog needs to say what a context costs on the card (0.113.0): the KV cache's elements per token, and
+    for a mixture of experts how its weights split - from one quant's first file (every quant has the same numbers).
+    {} when the Hub cannot work it out."""
+    head = await _model_header(c, repo, choices[0]["files"][0]["path"])
+    if not head:
+        return {}
+    out: dict = {}
+    kv = gguf.kv_shape(head["kv"])
+    if kv:
+        out.update({"kv_per_token": kv["elements"], "kv_layers": kv["attention"], "layers": kv["layers"]})
+    moe = gguf.moe_shape(head)
+    if moe:
+        out["moe"] = moe
+    return out
+
+
 async def _table_only(c: httpx.AsyncClient, repo: str, path: str, table: str) -> bool:
     """Whether a part of a split model holds nothing but the table - by the tensor names in its header, the start of
     the file (a range; a server that sends the whole file anyway is read no further)."""
@@ -267,6 +319,7 @@ async def lookup(repo: str, transport: httpx.AsyncBaseTransport | None = None) -
             table = DISK_TABLE_ARCHS.get(str(meta.get("architecture") or ""))
             if table and choices:
                 await _disk_parts(c, repo, choices, table)
+            shape = await _shape(c, repo, choices) if choices else {}
         except httpx.HTTPError as exc:
             raise HFError(f"Could not reach Hugging Face ({exc.__class__.__name__}).", 502)
     if not choices:
@@ -279,6 +332,8 @@ async def lookup(repo: str, transport: httpx.AsyncBaseTransport | None = None) -
     needs = LLAMA_NEEDS.get(str(meta.get("architecture") or ""))
     if needs:                                  # 0.113.0: an architecture newer than an older Hub's llama.cpp
         meta = {**meta, "llama_needs": needs, "llama_build": llama_build()}
+    if shape:                                  # 0.113.0: the KV cache per token, the experts' share
+        meta = {**meta, **shape}
     return {"repo": repo, "url": f"{HF}/{repo}", "choices": choices, "mmproj": mmproj, "meta": meta,
             "suggested": suggest(repo)}
 
@@ -333,7 +388,7 @@ async def search(query: str, transport: httpx.AsyncBaseTransport | None = None, 
 
 
 def make_entry(repo: str, choice: dict, mmproj: dict | None, model_id: str, name: str, ctx: int,
-               tools: bool, thinking: bool, meta: dict) -> dict:
+               tools: bool, thinking: bool, meta: dict, cache_type: str = "q8_0", cpu_moe: int = 0) -> dict:
     """A catalog entry like the bundled ones: files under llm/hf/<owner>--<name>/."""
     if not ID_RE.match(model_id):
         raise HFError("The name for apps may use a-z, 0-9, dots, dashes and underscores (up to 63).")
@@ -361,8 +416,10 @@ def make_entry(repo: str, choice: dict, mmproj: dict | None, model_id: str, name
         "source": {"repo": repo, "url": f"{HF}/{repo}", "file": choice["key"],
                    "added": dt.date.today().isoformat()},
         "files": files,
-        "server": {"ctx": int(ctx), "parallel": 2, "kv_unified": True, "cache_type": "q8_0", "gpu_layers": "all",
-                   "flash_attn": "on", "cache_ram_mib": 2048, "extra": []},
+        "server": {"ctx": int(ctx), "parallel": 2, "kv_unified": True,
+                   "cache_type": cache_type if cache_type in CACHE_TYPES else "q8_0", "gpu_layers": "all",
+                   "flash_attn": "on", "cache_ram_mib": 2048, "extra": [],
+                   **({"cpu_moe": int(cpu_moe)} if cpu_moe and int(cpu_moe) > 0 else {})},
         "context_per_request": int(ctx),
         "capabilities": caps,
         "aliases": [],

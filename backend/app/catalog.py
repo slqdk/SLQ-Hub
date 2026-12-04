@@ -80,10 +80,12 @@ RENAMABLE = ("llm", "comfy")             # what chats show by name: the chat mod
 ORDERABLE = RENAMABLE                    # ... and in the owner's order (0.17.0)
 MAX_NAME = 60
 EDITABLE_SERVER_KEYS = {"ctx", "parallel", "kv_unified", "cache_type", "gpu_layers", "flash_attn",
-                        "cache_ram_mib", "extra", "per_request"}
+                        "cache_ram_mib", "extra", "per_request", "cpu_moe"}
 # per_request (0.26.0): the most one chat's request may use - the model card's context_per_request until the owner
 # sets it. Raising the context alone gave a chat no more room (chat 74 ran with 128,000 and was cut at 65,536).
-SIZED_SERVER_KEYS = ("ctx", "parallel", "per_request", "cache_ram_mib")
+SIZED_SERVER_KEYS = ("ctx", "parallel", "per_request", "cache_ram_mib", "cpu_moe")
+# cpu_moe (0.113.0): the first N layers' routed experts kept in RAM (--n-cpu-moe), so a long context has room on the
+# card - slower answers, the more of them there are
 MIN_CONTEXT = 4096
 
 
@@ -449,6 +451,9 @@ class Catalog:
         table = DISK_TABLES.get(str(m.get("architecture") or "").lower())
         if table and not DISK_TABLE_FLAGS & set(extra):
             args += table
+        n_moe = int(s.get("cpu_moe") or 0)
+        if n_moe > 0 and not {"--n-cpu-moe", "-ncmoe", "--cpu-moe", "-cmoe"} & set(extra):
+            args += ["--n-cpu-moe", str(n_moe)]
         return args + extra
 
     def aux_args(self, aux_id: str, container_models_dir: str = "/models") -> list[str]:

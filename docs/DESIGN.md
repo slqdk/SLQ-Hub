@@ -528,6 +528,41 @@ in Q8_K_XL), so a 4-bit Qwen4 needs about 20.5 GB on the card, not 32.
   for a Qwen4 model (`meta.llama_needs`, `meta.llama_build` from the Hub's own
   environment). Not built: MTP drafting (Qwen4's built-in head), and the
   larger table some people swap in (`--ple`, Q8_0, 20 GB on the disk).
+- **The context, counted (0.114.0).** Søren: "32k context er jo aaalt for
+  lidt.. Qwen 4 understøtter op til 1 mill" - and, against my "you do not need
+  that trick" (experts in RAM): "det har jeg jo hvis jeg vil have en stor
+  context". He was right: the trick is how a long context gets room on the
+  card. The lookup reads one quant's first file further (`hf._model_header`:
+  the first 256 KB carry the model's numbers; a mixture of experts' tensor
+  list comes after the tokenizer, read on to 48 MB, parsed in a thread) and
+  says what one token adds to the KV cache (`gguf.kv_shape`: each attention
+  layer's KV heads times K and V length; the hybrids' Gated DeltaNet layers
+  keep a fixed state - every `full_attention_interval`-th layer or the
+  `recurrent_layers` list, 4 for qwen4exp as llama.cpp defaults; an MTP head
+  is left out; Qwen4's QSA indexer adds one key head per attention layer,
+  twice when it pools) - for the families the Hub can count (`KV_PLAIN`,
+  `KV_HYBRID`; sliding windows, MLA and state-space models are not counted
+  and keep the old rule of thumb) - and how a mixture of experts' weights
+  split (`gguf.moe_shape`: the routed experts' share by element counts, the
+  same for every quant; in bytes a little less, as quants keep the rest at
+  more bits). Qwen4-35B-A3B: 12,800 elements a token (10 of 40 layers), so 32K
+  in q8_0 is the 340 + 85 MiB the 3-tier post measured on b12973.
+  The dialog (`planOf`) then puts each quant's weights on the card without
+  table parts, with the projector, the context in the chosen cache
+  (f16 2 bytes, q8_0 34/32, q4_0 18/32) and buffers of 1 GiB plus 1 KiB a
+  token (compute, the runtime, the attention mask that grows with the
+  context - a rule of thumb, not measured on the card), against the card
+  less 0.5 GiB. A mixture of experts that does not fit keeps the first N
+  layers' experts in RAM (N: what is missing over the experts' bytes a layer,
+  rounded up; refused when they would leave the VM under 8 GB), the model
+  then starting with `--n-cpu-moe N` (`server.cpu_moe`, editable in Server
+  settings as Experts in RAM; the owner's own `--n-cpu-moe`/`--cpu-moe`
+  wins). llama.cpp's own `--fit` cannot do this here: it gives up when tensor
+  overrides are set, and the table's `-ot` is one. The dialog starts at 128K
+  when a quant fits on the card with it (Q8_0, else Q4_K_M, else the
+  largest), else 32K as before. Not built: the expert cache in VRAM
+  (`--moe-cache-mib`, `--moe-cache-cpu-share`, which the post and unsloth
+  measured as faster than a plain split) - Extra flags can carry it for now.
 
 **Aliases.** Ollama-style names (`qwen3.8:27b`, `qwen3.8:latest`, …) and a
 configurable fallback map onto catalog ids, so an app with an old model name
@@ -5165,6 +5200,9 @@ whether the work lives up to what is expected.
   27B, Qwen3.6 35B-A3B, gemma, the helpers), Qwen4-35B-A3B's speed and memory with the table on the disk (the VM's
   disk and page cache serve its rows), whether its tool calls and thinking parse as the Hub expects, and whether
   UD-IQ4_NL leaves enough room at 32K with the projector. If b12973 is worse on the card: LLAMA_IMAGE back to b11783.
+  0.114.0's context plans are counted but the buffers are a rule of thumb: whether 256K in q4_0 and 1M with 13 layers'
+  experts in RAM start on the card, how much slower the experts in RAM make it on the VM's CPU and memory, and how
+  long a 1M prompt takes to read in - none measured.
 - **Talking shots** (0.112.0, §8): not run on the card; the graph ran in a CPU ComfyUI with stand-ins only. Unknown:
   the S2V model's time and memory on the 7900 XTX (16.4 GB of 8-bit weights; whether a 10 s clip of two chunks at 480p
   fits beside the 6 GB ComfyUI keeps free, and whether the decode needs the smaller tiles), how well the English

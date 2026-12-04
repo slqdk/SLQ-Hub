@@ -6,6 +6,7 @@ on anything unexpected."""
 from __future__ import annotations
 
 import functools
+import re
 import struct
 from pathlib import Path
 
@@ -234,6 +235,163 @@ def tensor_names(data: bytes) -> list[str] | None:
         return names
     except (_Short, struct.error, ValueError, UnicodeDecodeError):
         return None
+
+
+def _kept(f, vtype: int, limit: int):
+    """One value, arrays of scalars kept up to `limit` entries (a layer list, the experts' sizes); longer arrays and
+    arrays of strings (the tokenizer's) are skipped - None for them."""
+    if vtype != _ARRAY:
+        return _value(f, vtype)
+    at = f.tell()
+    (etype,) = struct.unpack("<I", _read(f, 4))
+    (count,) = struct.unpack("<Q", _read(f, 8))
+    if etype in _SCALAR and count <= limit:
+        fmt = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}[etype]
+        return list(struct.unpack(f"<{count}{fmt}", _read(f, _SCALAR[etype] * count)))
+    f.seek(at)
+    return _value(f, vtype)
+
+
+def header(data: bytes, limit: int = 4096) -> dict | None:
+    """A GGUF header from the start of a file (0.113.0): {"kv": its keys - scalars, strings, short arrays of
+    scalars -, "tensors": [(name, elements), ...] or None when `data` ends before the tensor list does}. The keys read
+    before the end are kept: llama.cpp writes the model's numbers before the tokenizer's long lists. None when it is
+    not a GGUF."""
+    import io
+    f = io.BytesIO(data)
+    kv: dict = {}
+    try:
+        if _read(f, 4) != b"GGUF":
+            return None
+        (version,) = struct.unpack("<I", _read(f, 4))
+        if version < 2:
+            return None
+        tensors, kvs = struct.unpack("<QQ", _read(f, 16))
+        if tensors > 1_000_000 or kvs > 100_000:
+            return None
+        for _ in range(kvs):
+            (n,) = struct.unpack("<Q", _read(f, 8))
+            if n > 4096:
+                return None
+            key = _read(f, n).decode("utf-8", "replace")
+            (vtype,) = struct.unpack("<I", _read(f, 4))
+            v = _kept(f, vtype, limit)
+            if f.tell() > len(data):
+                raise _Short()
+            if v is not None:
+                kv[key] = v
+        out = []
+        for _ in range(tensors):                         # name, dimensions, type, offset
+            (n,) = struct.unpack("<Q", _read(f, 8))
+            if n > 4096:
+                return None
+            name = _read(f, n).decode("utf-8", "replace")
+            (dims,) = struct.unpack("<I", _read(f, 4))
+            if dims > 8:
+                return None
+            count = 1
+            for d in struct.unpack(f"<{dims}Q", _read(f, 8 * dims)):
+                count *= d
+            _read(f, 12)
+            out.append((name, count))
+        return {"kv": kv, "tensors": out}
+    except _Short:
+        return {"kv": kv, "tensors": None}
+    except (struct.error, ValueError, UnicodeDecodeError):
+        return {"kv": kv, "tensors": None} if kv else None
+
+
+# How a model's KV cache grows (0.113.0): the families whose cache is one K and one V row of each KV head of each
+# attention layer, per token - the hybrids' linear-attention layers (Gated DeltaNet) keep a fixed state instead. Others
+# (sliding windows, MLA, state-space models) are not counted: the Hub does not say what it cannot work out.
+KV_PLAIN = {"llama", "qwen2", "qwen2moe", "qwen3", "qwen3moe"}
+KV_HYBRID = {"qwen3next", "qwen35", "qwen35moe", "qwen4exp"}       # full attention every few layers
+HYBRID_INTERVAL = {"qwen4exp": 4}       # llama.cpp's own default where the file names no interval
+
+
+def kv_shape(kv: dict) -> dict | None:
+    """What one token adds to the KV cache, in elements of the cache's type ({"elements", "layers", "attention"}), from
+    the model's numbers in its header: each attention layer's KV heads times the K and V lengths, and Qwen4's indexer
+    keys (one head; the raw and the pooled key when QSA pools them). None for a family the Hub does not count."""
+    arch = str(kv.get("general.architecture") or "")
+    if arch not in KV_PLAIN | KV_HYBRID:
+        return None
+
+    def num(key: str):
+        v = kv.get(f"{arch}.{key}")
+        return v if isinstance(v, (int, list)) and not isinstance(v, bool) else None
+    blocks, heads = num("block_count"), num("attention.head_count")
+    if not isinstance(blocks, int) or blocks <= 0:
+        return None
+    nextn = num("nextn_predict_layers")
+    layers = blocks - (nextn if isinstance(nextn, int) and 0 <= nextn < blocks else 0)    # an MTP head keeps none
+    heads_kv = num("attention.head_count_kv")
+    heads_kv = heads if heads_kv is None else heads_kv
+    head = heads[0] if isinstance(heads, list) and heads else heads
+    k_len, v_len, embd = num("attention.key_length"), num("attention.value_length"), num("embedding_length")
+    if not isinstance(k_len, int):
+        k_len = embd // head if isinstance(embd, int) and isinstance(head, int) and head > 0 else None
+    v_len = v_len if isinstance(v_len, int) else k_len
+    if not isinstance(k_len, int) or k_len <= 0:
+        return None
+    recurrent = num("attention.recurrent_layers")
+    interval = num("full_attention_interval")
+    if isinstance(recurrent, list):
+        attn = [i for i in range(layers) if i < len(recurrent) and not recurrent[i]]
+    elif arch in KV_HYBRID:
+        interval = interval if isinstance(interval, int) else HYBRID_INTERVAL.get(arch)
+        if not isinstance(interval, int) or interval <= 0:
+            return None                                  # a hybrid without its layout: not guessed
+        attn = [i for i in range(layers) if (i + 1) % interval == 0]
+    else:
+        attn = list(range(layers))
+
+    def kv_heads(i: int) -> int:
+        if isinstance(heads_kv, list):
+            return int(heads_kv[i]) if i < len(heads_kv) else 0
+        return int(heads_kv or 0)
+    elements = sum(kv_heads(i) * (k_len + v_len) for i in attn)
+    idx = num("attention.indexer.key_length")
+    if isinstance(idx, int) and idx > 0:                 # Qwen4's QSA: one indexer key head per attention layer
+        ratios = num("attention.compress_ratios")
+        pooled = isinstance(ratios, list) and any(r > 1 for r in ratios) or isinstance(ratios, int) and ratios > 1
+        elements += len(attn) * idx * (2 if pooled else 1)
+    if elements <= 0:
+        return None
+    return {"elements": elements, "layers": layers, "attention": len(attn)}
+
+
+EXPERTS_RE = re.compile(r"^blk\.(\d+)\.ffn_(?:gate_up|gate|up|down)_(?:ch)?exps\.weight$")
+TABLES = ("per_layer_token_embd",)                       # read from the disk, not put on the card (Qwen4)
+
+
+def moe_shape(head: dict) -> dict | None:
+    """How a mixture of experts' weights split (0.113.0): the layers with routed experts, which llama.cpp can keep in
+    RAM (--n-cpu-moe N: the first N layers'), and the experts' share of what goes on the card, by element counts from
+    the tensor list - the same for every quant of a model (in bytes a little less: quants keep the rest at more bits).
+    None for a model without experts, or a header read short."""
+    tensors = head.get("tensors") if head else None
+    if not tensors:
+        return None
+    kv = head.get("kv") or {}
+    arch = str(kv.get("general.architecture") or "")
+    blocks = kv.get(f"{arch}.block_count")
+    nextn = kv.get(f"{arch}.nextn_predict_layers")
+    main = blocks - nextn if isinstance(blocks, int) and isinstance(nextn, int) and 0 <= nextn < blocks else blocks
+    experts, rest, layers = 0, 0, set()
+    for name, count in tensors:
+        if name.startswith(TABLES):
+            continue
+        m = EXPERTS_RE.match(name)
+        if m and (not isinstance(main, int) or int(m.group(1)) < main):
+            experts += count
+            layers.add(int(m.group(1)))
+        else:
+            rest += count
+    if not experts or not layers:
+        return None
+    # --n-cpu-moe N moves the first N layers' experts: "first" counts the layers before them that have none
+    return {"layers": len(layers), "first": min(layers), "share": round(experts / (experts + rest), 4)}
 
 
 def is_projector(facts: dict | None) -> bool:

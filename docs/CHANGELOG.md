@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.114.0 - 2026-12-04
+
+- Add from Hugging Face goes up to 512K and 1M of context, as far as the
+  model goes, and has a KV cache choice (f16, q8_0, q4_0).
+- It counts the context: for models whose cache the Hub can work out
+  (Qwen 2-4, Llama) each quant's lamp is for the chosen context and cache,
+  and a line says what goes on the card - weights, context, buffers.
+- When a mixture of experts does not fit with that context, it says how
+  many layers' experts have to stay in RAM to make room, and the model then
+  starts that way (llama.cpp's --n-cpu-moe) - slower answers, the more
+  there are. Qwen4-35B-A3B at UD-IQ4_XS: 256K on the card with a q4_0
+  cache; 1M with 13 of its 40 layers' experts in RAM.
+- Server settings: Experts in RAM (layers), to change it later.
+- It starts at 128K when a quant fits with it, instead of 32K.
+
 ## 0.113.0 - 2026-12-04
 
 - Qwen4 (Qwen4-35B-A3B from Hugging Face): llama-server keeps its 20.5B

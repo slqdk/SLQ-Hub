@@ -391,8 +391,14 @@ export interface HFLookup { repo: string; url: string; choices: HFChoice[];
   meta: { architecture?: string | null; context_length?: number | null; parameters?: number | null;
     tools?: boolean | null; thinking?: boolean | null;
     /** 0.113.0: the llama.cpp build the architecture needs, and the one the Hub's .env names (null: unknown) */
-    llama_needs?: number; llama_build?: number | null };
-  suggested: { id: string; name: string }; freeDisk: number; vram: number }
+    llama_needs?: number; llama_build?: number | null;
+    /** 0.113.0: what one token adds to the KV cache (elements of its type), in how many of the layers */
+    kv_per_token?: number; kv_layers?: number; layers?: number;
+    /** 0.113.0: a mixture of experts - the layers with routed experts, the first of them, their share of the weights */
+    moe?: { layers: number; first: number; share: number } };
+  suggested: { id: string; name: string }; freeDisk: number; vram: number;
+  /** 0.113.0: the VM's memory, for experts kept in RAM (0: unknown) */
+  ram?: number }
 export interface ModelsData { llm: ModelEntry[]; aux: ModelEntry[]; comfy: ModelEntry[]; audio?: ModelEntry[];
   video?: ModelEntry[]; /** 3D models from a picture (0.67.0) */ model3d?: ModelEntry[]; current: string | null;
   defaults: { default: string; fallback_alias: string; preload: boolean }; sdxl?: SdxlChoices }

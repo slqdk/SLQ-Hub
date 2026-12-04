@@ -924,6 +924,13 @@ def make_hf(state: dict) -> FastAPI:
             state.setdefault("ranges", []).append((f"{owner}/{name}/{path}", rng))
             return _ranged(r["files"][path], request)
         size = 1024 if state.get("tiny_downloads") else int(f.get("size") or 0)
+        m = re.match(r"bytes=(\d+)-(\d+)$", rng)
+        if m:                                               # a part (0.113.0: a header read) - not the whole file
+            start, end = int(m[1]), min(int(m[2]), size - 1)
+            if start >= size:
+                return Response(status_code=416)
+            return Response(b"g" * (end - start + 1), status_code=206, media_type="application/octet-stream",
+                            headers={"Content-Range": f"bytes {start}-{end}/{size}"})
         return _ranged(b"g" * size, request)
 
     return app

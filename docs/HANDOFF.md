@@ -4,7 +4,28 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.113.0)
+## Next session - start here (written 2026-12-04, at 0.114.0)
+
+**0.114.0 (2026-12-04): the context counted, experts in RAM for a long one - pushed, not yet installed.** Søren,
+12:08: "32k context er jo aaalt for lidt.. Qwen 4 understøtter op til 1 mill"; told him what fits (256K in q4_0 at
+UD-IQ4_XS; 1M only at 2-bit or with experts in RAM) and offered the dialog. 12:15 "Ja gør det"; 12:17, with a
+screenshot of my "Du har ikke brug for det trick": "det har jeg jo hvis jeg vil have en stor context" - right, and said
+so. Built (DESIGN §4 "The context, counted"): `gguf.header` (keys and the tensor list from a file's start),
+`gguf.kv_shape`, `gguf.moe_shape`, `hf._model_header`/`_shape` (one quant's first file, read as far as needed),
+`meta.kv_per_token`/`kv_layers`/`layers`/`moe`, the route's `ram` (/proc/meminfo), the dialog's 512K/1M, KV cache
+choice, `planOf` per quant (fits / N layers' experts in RAM / too big), the "On the card" line, the start at 128K,
+`cache_type` and `cpu_moe` sent and checked (`HFAdd`), `server.cpu_moe` -> `--n-cpu-moe N`, Server settings' Experts in
+RAM. Tests: `tests/test_qwen4.py` - Qwen4's 12,800 elements a token (32K in q8_0 = 425 MiB, the post's 340 + 85),
+Qwen3.5's hybrid, a plain llama, gemma and a hybrid without its layout not counted, a header read short; the experts'
+share; the lookup's numbers from a first part whose tensor list lies past 256 KB (only that quant's first part read
+further); 1M with a q4_0 cache and 12 layers in RAM through the dialog's POST, Server settings' changes, the owner's
+`--cpu-moe` winning, bad values refused. The fake Hugging Face now serves a range of a big file without making all of
+it. b12973 started here with all the flags together (`-c 1048576 ... -ot ... --n-cpu-moe 12`). Seen in headless Chrome
+(dev server; its machine's memory replaced by 64 GB): the first pick UD-IQ4_XS at 128K (22.7 of 24.0 GB), 256K in q4_0
+fitting (22.9), 1M in q4_0 with 13 of 40 layers' experts in RAM (5.8 GB; 23.2 on the card), the 2-bit quants fitting
+1M on the card. Not verified on the card: the buffers rule of thumb (1 GiB + 1 KiB a token), anything at 256K or 1M,
+the speed with experts in RAM on his VM, the VM's memory (the dialog refuses a plan that leaves it under 8 GB), the
+expert cache in VRAM (not built: `--moe-cache-mib` under Extra flags).
 
 **0.113.0 (2026-12-04): Qwen4 - its n-gram table off the card, llama.cpp b12973 - pushed, not yet installed.**
 Søren, 11:31, a screenshot of Add from Hugging Face with unsloth/Qwen4-35B-A3B-GGUF (released that day; "qwen4exp ·
