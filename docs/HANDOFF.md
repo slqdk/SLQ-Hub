@@ -42,8 +42,24 @@ built here), its RAM (about 1.3 GB more in float32, under `SPEECH_MEM` 12g), the
 Turbo cuts his lines, and false alarms: a name or word the recognition does not know at the end of a sentence
 could cost two needless takes and a "may be cut short". To see it: download the check under Settings -> Models,
 `selftest --speech`, then speak lines in Movies.
-**Part 2 (in progress)**: VoxCPM2 listening samples in Danish (voices from a description: gender, age, mood) next
-to Røst v3 Turbo on the same lines, made here on the CPU for Søren to hear before anything is built.
+**Part 2 (2026-12-04): VoxCPM2 listening test - 18 takes made, waiting for Søren's ears.** VoxCPM2 (openbmb/VoxCPM2:
+model.safetensors 4,580,080,592 bytes, audiovae.pth 376,951,122; pip `voxcpm`; bf16) on 2 Xeon cores here (AMX,
+avx512_bf16). The stock `from_local` builds the model in float32 before casting (about 9 GB) and was killed at 8
+GB; built with the default dtype set to bf16 and filled tensor by tensor from the safetensors (KV caches cut to
+2048 positions): 5.47 GiB loaded, 5.91-5.96 GiB peak per take with the streaming (chunked) VAE decode - the
+one-shot decode was killed at 6.3 GiB. Speed: 5.6-6.5 s per second of speech for a voice from a description,
+7.9-8.3 cloning Røst's Mic voice file with a mood, plus 24-45 s loading. Five lines (reading aloud, a heartfelt
+Christmas greeting from a grandfather, sad young woman, excited girl of seven, his "Hvor er mon ...") x Røst v3
+Turbo (Mic/Nic, first take with the check), VoxCPM2 with an English description, with a Danish one, and for three
+lines Mic cloned with a mood; seed 11, nothing picked. Published as the artifact "Lytteprøve: danske stemmer"
+(https://claude.ai/artifact/4BMfwfVeouG9o5AMn4y8SN; waveforms, players, what the recognition heard). Røst v3
+wav2vec2 heard VoxCPM2 (English descriptions) more exactly than Røst v3 Turbo in 4 of 5 lines (whole 0.94-1.0
+against 0.84-0.98) and equally in the fifth; the Danish description made "Hvor er mon ..." unclear (0.62).
+Accent, naturalness and whether gender, age and mood land: not judged - his ears. Not run: VoxCPM2 on his 5950X
+(no bf16 there; float32 would be about 9 GB RAM, speed unknown) or on ROCm. The scripts are scratch, outside the
+repo (`work/listen/scripts/vox.py` loader, `hear.py`, `build.py`). If he wants it: a speech family for VoxCPM2
+in the speech service (bf16 build as above or float32), a voice description or clip per character and a mood per
+line in Movies, measured on the VM first.
 
 **0.117.0 (2026-12-04): Run a page from a folder in a new tab; the updater waits 10 s - pushed, not yet installed.**
 Søren, 20:17: Qwen4 made a Wolfenstein clone (`wolfenstein/index.html`, 24 KB, raycasting, WebAudio, pointer lock)
