@@ -322,7 +322,21 @@ async def hf_lookup(repo: str, request: Request):
     gpu = await hub.runner.gpu()
     res["vram"] = gpu.get("vram_total") or 0
     res["ram"] = _memory_total()                    # 0.113.0: room for experts kept in RAM
+    if res["meta"].get("llama_needs"):
+        res["meta"] = {**res["meta"], **await _llama_running(hub)}
     return res
+
+
+async def _llama_running(hub) -> dict:
+    """The llama.cpp build the llm container runs, by the image its supervisor says it is built from (0.115.2).
+    The Hub's own LLAMA_IMAGE is .env as it was when the Hub started: after .env changes and only llm is rebuilt,
+    it still names the old build (Søren, 2026-12-04). An older llm image, or none answering: the Hub's own."""
+    try:
+        image = (await hub.runner.status(timeout=5)).get("image")
+    except Exception:  # noqa: BLE001 - the supervisor down or rebuilding: fall back to .env
+        image = None
+    build = hf.llama_build(image) if isinstance(image, str) and image else None
+    return {"llama_build": build, "llama_from": "llm"} if build else {"llama_from": "env"}
 
 
 def _memory_total() -> int:

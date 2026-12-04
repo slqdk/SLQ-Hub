@@ -392,6 +392,8 @@ export interface HFLookup { repo: string; url: string; choices: HFChoice[];
     tools?: boolean | null; thinking?: boolean | null;
     /** 0.113.0: the llama.cpp build the architecture needs, and the one the Hub's .env names (null: unknown) */
     llama_needs?: number; llama_build?: number | null;
+    /** where llama_build comes from (0.115.2): the running llm container, or the Hub's .env as it was when it started */
+    llama_from?: "llm" | "env";
     /** 0.113.0: what one token adds to the KV cache (elements of its type), in how many of the layers */
     kv_per_token?: number; kv_layers?: number; layers?: number;
     /** 0.113.0: a mixture of experts - the layers with routed experts, the first of them, their share of the weights */

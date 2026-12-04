@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.115.2 - 2026-12-04
+
+- Add from Hugging Face: for a model that needs a newer llama.cpp, the Hub
+  asks the llm container which build it runs (the image it was built from).
+  Before, it went by .env as the Hub saw it when it started, so after .env
+  was changed and only llm rebuilt, the warning stayed up. The warning's
+  first command now sets LLAMA_IMAGE with one `sed` line instead of an
+  editor, so pasting it cannot join the lines of .env.
+
 ## 0.115.1 - 2026-12-04
 
 - Add from Hugging Face: the warning for a model that needs a newer

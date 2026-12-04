@@ -101,7 +101,8 @@ def make_supervisor(state: dict) -> FastAPI:
     @app.get("/status")
     async def status():
         return {"processes": state["procs"], "gpu": {"vram_total": 24 * 1024**3,
-                                                     "vram_used": state.get("vram_used", 1024**3)}}
+                                                     "vram_used": state.get("vram_used", 1024**3)},
+                **({"image": state["image"]} if "image" in state else {})}   # 0.115.2: as the real one since then
 
     @app.get("/gpu")
     async def gpu():

@@ -43,8 +43,8 @@ class Runner:
             raise RunnerError(f"supervisor {path}: {r.status_code} {msg}")
         return r
 
-    async def status(self) -> dict:
-        return (await self._call("GET", "/status")).json()
+    async def status(self, timeout: float = 30) -> dict:
+        return (await self._call("GET", "/status", timeout=timeout)).json()
 
     async def gpu(self) -> dict:
         try:

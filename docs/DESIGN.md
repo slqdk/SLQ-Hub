@@ -525,8 +525,14 @@ in Q8_K_XL), so a 4-bit Qwen4 needs about 20.5 GB on the card, not 32.
   `/metrics` and `/v1/embeddings` as before. `.env` pins the image
   (`LLAMA_IMAGE`) and install.sh wrote b11783 there, so a Hub installed before
   0.113.0 keeps b11783 until its owner changes that line - the dialog says so
-  for a Qwen4 model (`meta.llama_needs`, `meta.llama_build` from the Hub's own
-  environment). Not built: MTP drafting (Qwen4's built-in head), and the
+  for a Qwen4 model (`meta.llama_needs`, `meta.llama_build`). Since 0.115.2
+  the build is the llm container's own: its Dockerfile keeps the image it was
+  built from (`HUB_LLAMA_IMAGE`), the supervisor's `/status` gives it, and the
+  Hub's own `LLAMA_IMAGE` is only the fallback - that one is `.env` as it was
+  when the Hub's container was made, and rebuilding only llm leaves it old
+  (Søren, 4 December). The warning sets the line with one `sed` command, not
+  an editor: his terminal's multi-line paste joined `.env`'s lines in nano.
+  Not built: MTP drafting (Qwen4's built-in head), and the
   larger table some people swap in (`--ple`, Q8_0, 20 GB on the disk).
 - **The context, counted (0.114.0).** Søren: "32k context er jo aaalt for
   lidt.. Qwen 4 understøtter op til 1 mill" - and, against my "you do not need

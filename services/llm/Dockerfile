@@ -4,6 +4,12 @@
 ARG LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b12973
 FROM ${LLAMA_IMAGE}
 
+# The image this one is built from, which the supervisor reports in /status: the Hub checks a model's
+# llama.cpp needs against the build that really runs, not against .env as the Hub saw it when it
+# started (0.115.2). ARG again without a value: the stage gets the value from above or from compose.
+ARG LLAMA_IMAGE
+ENV HUB_LLAMA_IMAGE=${LLAMA_IMAGE}
+
 # Upstream sets LLAMA_ARG_HOST/LLAMA_ARG_PORT for its single-server
 # entrypoint; the supervisor drops every LLAMA_ARG_* from a child's
 # environment and passes --host/--port itself.

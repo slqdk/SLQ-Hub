@@ -815,10 +815,11 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
           {facts.length > 0 && <> · {facts.join(" · ")}</>}</div>
         {!!meta.llama_needs && !!meta.llama_build && meta.llama_build < meta.llama_needs && (
           <div className="callout small" style={{ color: "var(--fault)" }}>{meta.architecture} needs llama.cpp
-            b{meta.llama_needs} or newer, and the Hub's .env names b{meta.llama_build}. Set{" "}
-            <code className="mono">LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b{meta.llama_needs}</code> in
-            /srv/slq-hub/.env, then <code className="mono">sudo bash /opt/slq-hub/update.sh compose up -d --build llm</code> on the
-            VM - until then the model does not load.</div>)}
+            b{meta.llama_needs} or newer, and {meta.llama_from === "llm" ? <>the Hub's llm container runs b{meta.llama_build}</>
+              : <>the Hub's .env named b{meta.llama_build} when the Hub started</>}. Until it runs a newer one the model
+            does not load. On the VM, one line at a time:
+            <div className="code-line">sudo sed -i 's|^LLAMA_IMAGE=.*|LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b{meta.llama_needs}|' /srv/slq-hub/.env</div>
+            <div className="code-line">sudo bash /opt/slq-hub/update.sh compose up -d --build llm</div></div>)}
         <div className="list" role="radiogroup" aria-label="Size" style={{ maxHeight: 260, overflow: "auto" }}>
           {found.choices.map((c) => {
             const fit = planOf(c, mm?.size ?? 0, ctx, cache, found);

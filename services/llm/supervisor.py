@@ -8,7 +8,7 @@ port. Internal network only; every call except /health needs the shared
 token in X-Internal-Token.
 
     GET  /health                      -> {"ok": true}
-    GET  /status                      -> {"processes": {...}, "gpu": {...}}
+    GET  /status                      -> {"processes": {...}, "gpu": {...}, "image": "...:server-rocm-b12973"}
     POST /start {name, port, args}    -> starts (or keeps an identical one)
     POST /stop  {name} | {all: true}  -> SIGTERM, then SIGKILL after a grace
     GET  /logs?name=main&tail=200     -> text
@@ -39,6 +39,7 @@ FORBIDDEN_ARGS = {"--host", "--port", "--api-key", "--api-key-file"}
 LOG_FILE_MAX = 20 * 1024 * 1024
 STOP_GRACE = float(os.environ.get("SUPERVISOR_STOP_GRACE", "15"))
 DRM = os.environ.get("SUPERVISOR_DRM", "/sys/class/drm")
+IMAGE = os.environ.get("HUB_LLAMA_IMAGE", "")   # the llama.cpp image this container is built from (0.115.2)
 
 
 class Proc:
@@ -217,7 +218,7 @@ def gpu(root: str | None = None) -> dict:
 def status() -> dict:
     with _lock:
         return {"processes": {n: p.info() for n, p in _procs.items()}, "gpu": gpu(),
-                "kfd": os.path.exists("/dev/kfd"), "bin": BIN}
+                "kfd": os.path.exists("/dev/kfd"), "bin": BIN, "image": IMAGE or None}
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -5,12 +5,16 @@ llama-server is told to keep it off the card. Qwen4 needs llama.cpp from 3 Decem
 from __future__ import annotations
 
 import struct
+from pathlib import Path
 
 from app import gguf, hf
 from app.catalog import QWEN3_SAMPLING, QWEN4_SAMPLING, family_sampling
+from app.gpu.runner import RunnerError
 
 from .test_loras import ORIGIN
 from .test_models_hf import TEMPLATE, _f
+
+ROOT = Path(__file__).resolve().parents[2]
 
 TABLE = "per_layer_token_embd.weight"
 FLAGS = ["--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU"]
@@ -132,6 +136,7 @@ async def test_the_dialog_leaves_the_table_out_of_the_size_on_the_card(signed_in
     assert not fakes.hf.get("downloaded")
     meta = res["meta"]
     assert (meta["architecture"], meta["llama_needs"], meta["llama_build"]) == ("qwen4exp", 12973, 11783)
+    assert meta["llama_from"] == "env"           # the fake supervisor, like one before 0.115.2, names no image
     # what a token adds to the cache, and how the experts split (from the tensor list past the tokenizer)
     assert (meta["kv_per_token"], meta["kv_layers"], meta["layers"]) == (12_800, 10, 40)
     assert meta["moe"]["layers"] == 40 and meta["moe"]["first"] == 0 and 0.85 < meta["moe"]["share"] < 0.95
@@ -144,6 +149,39 @@ async def test_the_dialog_leaves_the_table_out_of_the_size_on_the_card(signed_in
         "gguf": {"architecture": "qwen35", "context_length": 262144, "total": 27_000_000_000}}
     res = (await signed_in.get("/hub/api/models/hf", params={"repo": "acme/Split-GGUF"})).json()
     assert "disk" not in res["choices"][0] and "llama_needs" not in res["meta"] and not fakes.hf["ranges"]
+
+
+def test_the_llm_image_says_which_llama_cpp_it_is_built_from(monkeypatch):
+    from .test_usage import supervisor
+    monkeypatch.setenv("HUB_LLAMA_IMAGE", "ghcr.io/ggml-org/llama.cpp:server-rocm-b12973")   # the Dockerfile's ENV
+    assert supervisor().status()["image"] == "ghcr.io/ggml-org/llama.cpp:server-rocm-b12973"
+    monkeypatch.delenv("HUB_LLAMA_IMAGE")
+    assert supervisor().status()["image"] is None
+    # the Dockerfile hands the build argument on to the stage, where the supervisor reads it
+    lines = (ROOT / "services" / "llm" / "Dockerfile").read_text().splitlines()
+    stage = lines[next(i for i, s in enumerate(lines) if s.startswith("FROM ")):]
+    assert "ARG LLAMA_IMAGE" in stage and "ENV HUB_LLAMA_IMAGE=${LLAMA_IMAGE}" in stage
+
+
+async def test_the_dialog_asks_the_llm_container_which_build_it_runs(signed_in, app, fakes, monkeypatch):
+    # Søren, 2026-12-04: LLAMA_IMAGE changed in .env and llm rebuilt with b12973 - the Hub, started with the old
+    # .env, still said b11783 and kept the red warning up
+    monkeypatch.setenv("LLAMA_IMAGE", "ghcr.io/ggml-org/llama.cpp:server-rocm-b11783")
+    qwen4_repo(fakes)
+    fakes.sup["image"] = "ghcr.io/ggml-org/llama.cpp:server-rocm-b12973"
+    look = {"repo": "unsloth/Qwen4-35B-A3B-GGUF"}
+    meta = (await signed_in.get("/hub/api/models/hf", params=look)).json()["meta"]
+    assert (meta["llama_needs"], meta["llama_build"], meta["llama_from"]) == (12973, 12973, "llm")
+    # an image without a build tag tells nothing: the Hub's own .env, as before
+    fakes.sup["image"] = "ghcr.io/ggml-org/llama.cpp:server-rocm"
+    meta = (await signed_in.get("/hub/api/models/hf", params=look)).json()["meta"]
+    assert (meta["llama_build"], meta["llama_from"]) == (11783, "env")
+    # the llm container away (being rebuilt): the dialog still opens, on the Hub's own .env
+    async def away(timeout=30):
+        raise RunnerError("the model supervisor at http://supervisor is not answering (ConnectError)")
+    monkeypatch.setattr(app.state.hub.runner, "status", away)
+    r = await signed_in.get("/hub/api/models/hf", params=look)
+    assert r.status_code == 200 and (r.json()["meta"]["llama_build"], r.json()["meta"]["llama_from"]) == (11783, "env")
 
 
 async def test_llama_server_keeps_the_table_off_the_card(signed_in, app, fakes):
