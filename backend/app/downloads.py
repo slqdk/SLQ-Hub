@@ -34,6 +34,19 @@ def hf_login(repo: str, status: int = 403) -> str:
             "account the token belongs to (it is granted at once) and download again.")
 
 
+async def _pause(seconds: float) -> None:
+    """Between two tries of a file (a test makes it nothing)."""
+    await asyncio.sleep(seconds)
+
+
+def _part_size(path: Path) -> int:
+    """What a download begun before has on disk already (<file>.part)."""
+    try:
+        return path.with_name(path.name + ".part").stat().st_size
+    except OSError:
+        return 0
+
+
 class _UserCancelled(Exception):
     """Cancel in Settings -> Models: this file stops, the queue goes on (not the task's own CancelledError, which
     ended the queue and left the other models' files waiting for ever)."""
@@ -96,7 +109,8 @@ class Downloads:
                         self.state.get(dest, {}).get("status") == "downloading":
                     continue
                 self.queue.append((e["id"], f))
-                self.state[dest] = {"model": e["id"], "dest": dest, "status": "queued", "done": 0,
+                self.state[dest] = {"model": e["id"], "dest": dest, "status": "queued",
+                                    "done": _part_size(self.catalog.path(f)),      # 0.115.5: a .part counts
                                     "total": f.get("size") or 0, "rate": 0, "error": None}
                 added.append(dest)
         if added and (self._task is None or self._task.done()):
@@ -116,7 +130,8 @@ class Downloads:
                     self.state.get(dest, {}).get("status") == "downloading":
                 continue
             self.queue.append((owner, f))
-            self.state[dest] = {"model": owner, "dest": dest, "status": "queued", "done": 0,
+            self.state[dest] = {"model": owner, "dest": dest, "status": "queued",
+                                "done": _part_size(self.catalog.path(f)),
                                 "total": f.get("size") or 0, "rate": 0, "error": None}
             added.append(dest)
         if added and (self._task is None or self._task.done()):
@@ -194,8 +209,14 @@ class Downloads:
         part = dest.with_name(dest.name + ".part")
         url, headers, site = _source(f)
         st["status"] = "downloading"
-        for attempt in range(1, 9):
+        # 0.115.5: tries in a row that brought no byte - eight of them end it. Before, eight interruptions in all did,
+        # even when each had fetched hundreds of MB: on a slow line an 11 GB file (Qwen4's table, 1.4 MB/s on
+        # 2026-12-04) easily sees more.
+        empty = 0
+        while True:
             have = part.stat().st_size if part.exists() else 0
+            st["done"] = have                                   # what is on disk counts at once
+            got = 0
             h = dict(headers)
             if have:
                 h["Range"] = f"bytes={have}-"
@@ -214,6 +235,7 @@ class Downloads:
                             raise RuntimeError(f"{site} answered {r.status_code}")
                         if have and r.status_code != 206:
                             have = 0
+                            st["done"] = 0
                         total = have + int(r.headers.get("content-length") or 0)
                         st["total"] = total or st["total"]
                         mode = "ab" if have else "wb"
@@ -224,14 +246,21 @@ class Downloads:
                                     raise _UserCancelled()
                                 out.write(chunk)
                                 have += len(chunk)
+                                got += len(chunk)
                                 st["done"] = have
                                 st["rate"] = int((have - done0) / max(0.001, time.monotonic() - t0))
                 if not st["total"] or have >= st["total"]:
                     break
+                why = f"the connection ended at {have} of {st['total']} bytes"     # short without an error
             except (httpx.HTTPError, OSError) as exc:
-                st["error"] = f"{exc.__class__.__name__} - retrying ({attempt}/8)"
-                await asyncio.sleep(min(60, 5 * attempt))
-        else:
-            raise RuntimeError("gave up after 8 attempts")
+                # what went wrong as well as its class (a full disk is an OSError too), shown in the row
+                text = str(exc).strip()
+                why = exc.__class__.__name__ + (": " + text.splitlines()[0][:160] if text else "")
+            st["rate"] = 0
+            empty = 0 if got else empty + 1
+            if empty >= 8:
+                raise RuntimeError(f"gave up: 8 tries in a row brought nothing ({why})")
+            st["error"] = f"{why} - trying again" + (f" ({empty} of 8 without a byte)" if empty else "")
+            await _pause(min(60, 5 * max(1, empty)))
         os.replace(part, dest)
         st["error"] = None

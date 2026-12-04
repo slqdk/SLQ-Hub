@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.115.5 - 2026-12-04
+
+- Settings -> Models: a download shows at once what it has on disk
+  already (it showed 0 B until new bytes came), says while it tries again
+  what went wrong, and says when it waits for another file (one download
+  at a time).
+- A long download no longer gives up after eight interruptions in all,
+  even when each try brought data: only eight tries in a row without a
+  byte end it.
+
 ## 0.115.4 - 2026-12-04
 
 - The GPU containers (ComfyUI, llama.cpp, the trainer) leave no core

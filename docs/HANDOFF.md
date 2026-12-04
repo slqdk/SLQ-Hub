@@ -4,7 +4,24 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.115.4)
+## Next session - start here (written 2026-12-04, at 0.115.5)
+
+**0.115.5 (2026-12-04): downloads say how far they are and why they stand still - pushed, not yet installed.**
+Søren, 19:38: Qwen4's row stood at "0 B of 11.6 GB" with Stop download ("Jeg kan ikke downloade den"). Measured
+(19:41): part 1 `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` 20,516,282,464 bytes, done 17:38 (begun 15:39 - about
+2.9 MB/s); part 2 `.part` 10,317,987,840 bytes, written that minute; the Hub's log: the resolve `302` at 19:34:39
+and `us.aws.cdn.hf.co/xet-bridge-us/...` `206 Partial Content` at 19:34:42 - a resumed download, working. Disk: 63 GB
+free of 715 (96 GB at 17:42). The row's faults: a file's `done` stayed 0 until the first new 4 MiB came (a .part
+did not count), retry errors were never shown while active, and "queued behind another file" looked the same as
+stuck. And `for attempt in range(1, 9)` counted every interruption of a file, even tries that fetched hundreds of
+MB - on his line an 11 GB file can see more than eight. Built: `_part_size` counts a .part when queued and at each
+try; a try that brings no byte counts toward 8 in a row (`gave up: 8 tries in a row brought nothing (<why>)`), one
+that brings any resets it; `st.error` says the class and the message (`RemoteProtocolError: peer closed ... - trying
+again`, `(n of 8 without a byte)`); the row shows it under the bar and "waiting: one download at a time, another
+file is first" when none of the model's files is downloading. `_pause` between tries (tests make it nothing).
+Tests (`tests/test_downloads.py`): twelve tries with drops completing a 48 MiB file, eight empty tries ending
+one, a .part counted queued and while asking. Not seen: why his download stopped before 19:34 (the old Hub gave up
+after 8 interruptions, or the update) - the old log is gone with the container.
 
 **0.115.4 (2026-12-04): no core dumps from the GPU containers - pushed, not yet installed.** Søren, 17:42, his
 `journalctl` after 16:56:02 (without amdgpu lines, last 30) and `ls -la /var/lib/apport/coredump /var/crash; df -h /`:

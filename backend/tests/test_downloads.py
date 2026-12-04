@@ -153,3 +153,108 @@ async def test_a_cached_file_in_hugging_faces_own_layout_is_linked_to_its_data(t
     dest = cat.path(cat.entries["big"]["files"][0])
     assert d.state["llm/big.gguf"]["status"] == "done" and not dest.is_symlink()
     assert dest.stat().st_ino == (repo / "blobs" / "9f8e").stat().st_ino
+
+
+
+class Record(dict):
+    """A file's state that remembers every error it was given."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.errors: list[str] = []
+
+    def __setitem__(self, key, value):
+        if key == "error" and value:
+            self.errors.append(value)
+        super().__setitem__(key, value)
+
+
+class Drops(httpx.AsyncByteStream):
+    """`chunks` pieces, then the connection drops (as a long download over a slow line does now and then)."""
+    def __init__(self, chunks: int, drop: bool):
+        self.chunks, self.drop = chunks, drop
+
+    async def __aiter__(self):
+        for _ in range(self.chunks):
+            yield b"g" * CHUNK
+        if self.drop:
+            raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+
+def _state(cat, m="big") -> Record:
+    f = cat.entries[m]["files"][0]
+    return Record({"model": m, "dest": f["dest"], "status": "queued", "done": 0, "total": f["size"], "rate": 0,
+                   "error": None})
+
+
+async def test_a_long_download_with_many_drops_goes_on_while_bytes_come(tmp_path, monkeypatch):
+    """0.115.5: Søren's Qwen4 table (11.5 GB at 1.4 MB/s). Eight interruptions in all used to end a download even
+    when every try had fetched something; now only eight tries in a row without a byte do. And each error is shown
+    with what went wrong."""
+    import app.downloads as downloads
+
+    async def no_pause(_s):
+        return None
+    monkeypatch.setattr(downloads, "_pause", no_pause)
+    size = 96 * CHUNK                                      # 48 MiB: twelve tries of 4 MiB each
+    asked = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        start = int((request.headers.get("range") or "bytes=0-")[6:].rstrip("-"))
+        asked.append(start)
+        left = (size - start) // CHUNK
+        take = min(8, left)
+        return httpx.Response(206 if start else 200, headers={"content-length": str(left * CHUNK)},
+                              stream=Drops(take, drop=take < left))
+    cat = Catalog(tmp_path)
+    cat.entries["big"]["files"][0]["size"] = size
+    d = Downloads(cat, transport=httpx.MockTransport(handler))
+    st = _state(cat)
+    await d._download("big", cat.entries["big"]["files"][0], st)
+    assert len(asked) == 12 and asked[:3] == [0, 8 * CHUNK, 16 * CHUNK]       # each try goes on where it was
+    assert cat.path(cat.entries["big"]["files"][0]).stat().st_size == size and st["error"] is None
+    assert st.errors[0] == ("RemoteProtocolError: peer closed connection without sending complete message body - "
+                            "trying again")
+
+
+async def test_eight_tries_in_a_row_without_a_byte_end_it(tmp_path, monkeypatch):
+    import app.downloads as downloads
+
+    async def no_pause(_s):
+        return None
+    monkeypatch.setattr(downloads, "_pause", no_pause)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("The read operation timed out", request=request)
+    cat = Catalog(tmp_path)
+    d = Downloads(cat, transport=httpx.MockTransport(handler))
+    st = _state(cat)
+    try:
+        await d._download("big", cat.entries["big"]["files"][0], st)
+    except RuntimeError as exc:
+        assert str(exc) == "gave up: 8 tries in a row brought nothing (ReadTimeout: The read operation timed out)"
+    else:
+        raise AssertionError("it should have given up")
+    assert st.errors[0] == "ReadTimeout: The read operation timed out - trying again (1 of 8 without a byte)"
+    assert st.errors[-1].endswith("(7 of 8 without a byte)")
+
+
+async def test_what_is_on_disk_counts_before_the_first_new_byte(tmp_path):
+    """0.115.5: a download begun before (a .part) showed "0 B of 11.6 GB" until new bytes came."""
+    cat = Catalog(tmp_path)
+    part = cat.path(cat.entries["big"]["files"][0])
+    part.parent.mkdir(parents=True)
+    part.with_name(part.name + ".part").write_bytes(b"g" * (5 * CHUNK))
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(500)
+    d = Downloads(cat, transport=httpx.MockTransport(handler))
+    d.enqueue("big")
+    assert d.state["llm/big.gguf"]["done"] == 5 * CHUNK        # queued: already counted
+    for _ in range(100):
+        if d.state["llm/big.gguf"]["status"] == "downloading":
+            break
+        await asyncio.sleep(0.01)
+    assert d.state["llm/big.gguf"]["done"] == 5 * CHUNK        # asking Hugging Face: still counted
+    d.cancel("big")
+    d._task.cancel()

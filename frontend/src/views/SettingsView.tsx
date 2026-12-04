@@ -388,6 +388,10 @@ function ModelGroup({ title, items, busy, onDownload, onCancel, onUpload, extra,
           const done = active.reduce((a, d) => a + d.done, 0);
           const total = active.reduce((a, d) => a + (d.total || 0), 0);
           const rate = active.reduce((a, d) => a + (d.rate || 0), 0);
+          // 0.115.5: why it stands still - a retry's error, or one file at a time and another model's file first
+          // (Søren's Qwen4, 2026-12-04: "0 B of 11.6 GB" and nothing else)
+          const retrying = active.find((d) => d.error)?.error;
+          const waiting = active.length > 0 && !active.some((d) => d.status === "downloading");
           return (
             <div className="list-row" key={m.id} style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
               <Lamp state={m.installed ? (m.loaded ? "run" : "off") : active.length ? "wait" : "off"} pulse={!!active.length} />
@@ -402,7 +406,9 @@ function ModelGroup({ title, items, busy, onDownload, onCancel, onUpload, extra,
                 <div className="meta">{m.description}{size ? ` ${bytes(size)}.` : ""}</div>
                 {active.length > 0 && <div style={{ marginTop: 6 }}>
                   <div className="bar wait"><span style={{ width: `${total ? (done / total) * 100 : 2}%` }} /></div>
-                  <div className="meta num">{bytes(done)} of {bytes(total)}{rate ? `, ${bytes(rate)}/s` : ""}</div></div>}
+                  <div className="meta num">{bytes(done)} of {bytes(total)}{rate ? `, ${bytes(rate)}/s` : ""}
+                    {waiting ? " - waiting: one download at a time, another file is first" : ""}</div>
+                  {retrying && <div className="meta" style={{ color: "var(--wait)" }}>{retrying}</div>}</div>}
                 {failed && !active.length && <div className="meta" style={{ color: "var(--fault)" }}>Download failed: {failed.error}</div>}
               </div>
               <div className="row">
