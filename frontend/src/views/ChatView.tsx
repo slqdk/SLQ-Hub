@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Archive, ArchiveRestore, Box, Cloud, Copy, Download, FileText, FolderInput, FolderOpen, Menu, MessageSquarePlus, MoreHorizontal, NotebookPen, Pencil, RotateCcw, ShieldCheck, Sparkles, Square, Trash2, Volume2 } from "lucide-react";
 import { archiveWithUndo, unarchive } from "../lib/archive";
-import { api, mediaUrl, type ArtifactRef, type Block, type ChatData, type ChatSettings, type Library, type Message, type ModelEntry, type ProducedFile, type RunEvent, type RunRecord, type Settings, type Lora, type LoraList, type Skill, type Upload, type AnswersBlock, answeredIn } from "../lib/api";
+import { api, mediaUrl, runInTab, type ArtifactRef, type Block, type ChatData, type ChatSettings, type Library, type Message, type ModelEntry, type ProducedFile, type RunEvent, type RunRecord, type Settings, type Lora, type LoraList, type Skill, type Upload, type AnswersBlock, answeredIn } from "../lib/api";
 import { clearDraftSkills, peekDraftSkills, setDraft as setMessageDraft } from "../lib/draft";
 import { levelOf } from "../lib/effort";
 import { energy, money, seconds, tokens } from "../lib/format";
@@ -488,6 +488,7 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
         .join("&")).catch((e) => toast((e as Error).message, "fault"));
     },
     open: (f) => (OPENS_IN_3D.test(f.path) ? open3d(f.path) : showFiles(f.path)),
+    run: folder ? (f) => { runInTab(folder, f.path).catch((e) => toast((e as Error).message, "fault")); } : undefined,
     add: (f) => onRefs((r) => (r.includes(f.path) ? r.filter((x) => x !== f.path) : [...r, f.path])),
     added: (f) => refs.includes(f.path),
   };

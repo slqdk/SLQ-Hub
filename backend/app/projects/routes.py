@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import os
 import re
 import tempfile
@@ -138,6 +140,69 @@ async def raw_file(kind: str, fid: int, path: str, request: Request, download: b
     if mime != "application/pdf":       # a page made in the folder must not run as the Hub; the PDF viewer needs it off
         headers["Content-Security-Policy"] = "sandbox"
     return FileResponse(p, media_type=mime, filename=p.name if download else None, headers=headers)
+
+
+# ---------------------------------------------------------------- a folder as a site (0.117.0)
+# Søren: a game the assistant made (wolfenstein/index.html) could be read and downloaded, not played - the raw
+# route sends every file with a bare `sandbox`, which stops scripts. A signed link serves the folder as a site, so
+# relative links (style.css, js/game.js) work too, with scripts on but in an opaque origin: no `allow-same-origin`,
+# so the page has no cookie, no storage and no Hub API of the person who opened it - code the model wrote runs as
+# nobody. The link needs no sign-in (an opaque page sends no cookie with its own requests) and lasts SITE_TTL; its
+# Referer is never sent on.
+SITE_TTL = 12 * 3600
+SITE_MAX = 200 * 1024 * 1024
+SITE_POLICY = "sandbox allow-scripts allow-pointer-lock allow-forms allow-modals allow-popups allow-downloads"
+WEB_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
+             ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+             ".css": "text/css; charset=utf-8", ".json": "application/json", ".map": "application/json",
+             ".wasm": "application/wasm", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8",
+             ".md": "text/plain; charset=utf-8"}
+
+
+def _site_sig(secret: str, kind: str, fid: int, exp: int) -> str:
+    return hmac.new(secret.encode(), f"site:{kind}:{fid}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def site_base(secret: str, kind: str, fid: int, now: float | None = None) -> str:
+    """The signed link to a folder as a site, ending in "/": a file's path goes after it."""
+    exp = int((time.time() if now is None else now) + SITE_TTL)
+    return f"/hub/media/site/{kind}/{fid}/{exp}/{_site_sig(secret, kind, fid, exp)}/"
+
+
+@router.get("/hub/api/folders/{kind}/{fid}/site")
+async def site_link(kind: str, fid: int, request: Request):
+    hub = get_hub(request)
+    workdir(hub, kind, fid)                              # there, and the caller's (the folder routes are the owner's)
+    return {"base": site_base(hub.env.secret_key, kind, fid), "hours": SITE_TTL // 3600}
+
+
+@router.get("/hub/media/site/{kind}/{fid}/{exp}/{sig}/{path:path}")
+async def site_file(kind: str, fid: int, exp: int, sig: str, path: str, request: Request):
+    hub = get_hub(request)
+    want = _site_sig(hub.env.secret_key, kind, fid, exp)
+    if not hmac.compare_digest(want.encode(), sig.encode()):
+        raise HTTPException(403, "Not a link the Hub made.")
+    if exp < time.time():
+        raise HTTPException(403, "This link has run out: run the file again from the Hub.")
+    wd = workdir(hub, kind, fid)
+    rel = path.strip("/")
+    if not rel or _safe(wd.resolve, rel).is_dir():       # a folder: its index.html
+        rel = f"{rel}/index.html".lstrip("/")
+    try:
+        fd = wd.open_inside(rel)                         # no link followed on the way
+    except (OSError, ValueError):
+        raise HTTPException(404, "No such file.")
+    with os.fdopen(fd, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if size > SITE_MAX:
+            raise HTTPException(413, "Too big to serve from the folder - download it instead.")
+        data = f.read(SITE_MAX + 1)
+    mime = WEB_TYPES.get(Path(rel).suffix.lower()) or store.mime_of(rel)
+    return Response(data, media_type=mime, headers={
+        "Content-Security-Policy": SITE_POLICY, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",              # the page's own modules and fetches come from origin "null"
+    })
 
 
 def _zip_name(kind: str, fid: int, wd: store.Workdir, asked: str) -> str:

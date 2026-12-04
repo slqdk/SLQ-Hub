@@ -93,7 +93,9 @@ TIMEOUT = 300
 MIN_FREE = 6 * 1024 ** 3   # of the disk, for a user who is not root, when the Hub is stopped: a backup, and room to run
 WATCH = float(os.environ.get("HUB_UPDATE_WATCH", "2"))    # seconds between looks at the disk while building (0.83.1)
 POLL = float(os.environ.get("HUB_UPDATE_POLL", "3"))
-QUIET = 60                # seconds the Hub must have had nothing to do before an update stops it (0.26.0)
+QUIET = 10                # seconds the Hub must have had nothing to do before an update stops it (0.26.0: 60;
+                          # 0.117.0: 10 - Søren: "10 sekunder er nok". The busy question already names every
+                          # job, chat, upload, download and training, so the wait only bridges the gaps between)
 CHECK = float(os.environ.get("HUB_UPDATE_CHECK", "5"))
 BUSY_PERCENT = 10         # a Hub older than 0.26.0 cannot say what it does: the card's own load decides
 # Left out of the backups: logs, and what is downloaded or built again by itself - the sandbox's NuGet packages
@@ -1038,7 +1040,7 @@ def cmd_update(args) -> int:
     if not args.yes:
         if not sys.stdin.isatty():
             raise Stop("not asking without a terminal - add --yes to update unattended.")
-        when = "right after the build" if args.now else "once nobody has used it for a minute"
+        when = "right after the build" if args.now else f"once nobody has used it for {int(args.quiet)} s"
         if input(f"\n  Update? The new version is built while the Hub runs; it is stopped for the backup {when}. "
                  "[y/N] ").strip().lower() not in ("y", "yes", "j", "ja"):
             out.info("Nothing changed.")

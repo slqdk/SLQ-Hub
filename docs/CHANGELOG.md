@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.117.0 - 2026-12-04
+
+- A web page in a chat's or a project's folder - a game, a small app - has
+  Run (under the answer) and Run in a new tab (in Files): it opens with its
+  scripts on and the files it links to beside it, in a tab of its own that
+  cannot reach the Hub or keep anything in the browser. The link lasts 12
+  hours.
+- An update stops the Hub once it has had nothing to do for 10 seconds (it
+  was a minute).
+
 ## 0.116.0 - 2026-12-04
 
 - Movies: an episode's shots are tabs, one shot at a time, each with a

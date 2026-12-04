@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Download, ExternalLink, File as FileIcon, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet,
   FileText, FileVideo, FolderOpen, MessageSquarePlus, Play } from "lucide-react";
-import type { ProducedFile, RunRecord } from "../lib/api";
+import { RUNS_IN_TAB, type ProducedFile, type RunRecord } from "../lib/api";
 import { bytes } from "../lib/format";
 import type { Unfinished } from "../lib/turns";
 import { Lamp } from "./ui";
@@ -16,6 +16,7 @@ export interface FileHandlers {
   download: (f: ProducedFile) => void;
   downloadAll?: (fs: ProducedFile[]) => void;                   // as one ZIP (0.29.0: a game is several files)
   open?: (f: ProducedFile) => void;                             // in the side panel
+  run?: (f: ProducedFile) => void;                              // 0.117.0: a page, run in a new tab
   add?: (f: ProducedFile) => void;                              // put it in the next message
   added?: (f: ProducedFile) => boolean;
   missing?: string;                                             // what a file that is not there is called
@@ -147,6 +148,10 @@ function FileRow({ file, handlers }: { file: ProducedFile; handlers: FileHandler
             <button className="btn small" onClick={openTab}><ExternalLink size={14} /> Open</button>
           ) : handlers.open && (
             <button className="btn small" onClick={() => handlers.open?.(file)}><FolderOpen size={14} /> Open</button>
+          )}
+          {handlers.run && RUNS_IN_TAB.test(file.path) && (
+            <button className="btn small" onClick={() => handlers.run?.(file)}
+              title="Run the page with its scripts, in a tab of its own (it cannot reach the Hub)"><Play size={14} /> Run</button>
           )}
           <button className="btn small" onClick={() => handlers.download(file)} aria-label={`Download ${name}`}>
             <Download size={14} /> Download</button>

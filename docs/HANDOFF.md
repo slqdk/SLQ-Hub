@@ -4,7 +4,28 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.116.0)
+## Next session - start here (written 2026-12-04, at 0.117.0)
+
+**0.117.0 (2026-12-04): Run a page from a folder in a new tab; the updater waits 10 s - pushed, not yet installed.**
+Søren, 20:17: Qwen4 made a Wolfenstein clone (`wolfenstein/index.html`, 24 KB, raycasting, WebAudio, pointer lock)
+- "Jeg mangler en måde at kunne starte spillet på i browseren". The raw route serves every file with a bare
+`Content-Security-Policy: sandbox`, which stops scripts, and its `?path=` breaks relative links. Built
+(projects/routes.py): `GET /hub/api/folders/{kind}/{fid}/site` (owner's, like every folder route) gives a signed
+base `/hub/media/site/{kind}/{fid}/{exp}/{sig}/` (HMAC of the secret key over kind, id and expiry, 12 h); the
+`/hub/media/` class needs no session, as an opaque page sends no cookie with its own requests. A file: through
+`open_inside` (no link followed), a folder is its index.html, at most 200 MB, web MIME types (`WEB_TYPES`), and
+`sandbox allow-scripts allow-pointer-lock allow-forms allow-modals allow-popups allow-downloads` - no
+`allow-same-origin`, no top navigation - with `Referrer-Policy: no-referrer`, `no-store`, `nosniff` and
+`Access-Control-Allow-Origin: *` (an opaque page's module scripts and fetches come from origin null). UI:
+`runInTab` (api.ts) opens the tab on the click (no pop-up blocker), cuts its opener, then sends it on; Files has
+Run in a new tab for .html (saving first), the answer's card has Run (ChatView's handlers). Tests
+(`tests/test_site.py`): the page and its JS/CSS without a session, the policy's tokens, a folder's index, a forged
+or other folder's or expired link refused, a symlink and `..` refused, the link route needs sign-in. Seen in
+headless Chrome on the dev server: a test page's classic script and ES module ran, `localStorage` and
+`document.cookie` threw SecurityError, `self.origin` was null and a fetch of the Hub's API failed; **his own
+game ran** (start, walk, a shot; no page errors). Known limit: a page that saves in localStorage fails there.
+And `tools/hub_update.py` QUIET 60 -> 10 s (Søren: "10 sekunder er nok"); the busy question already names
+every job, chat, upload, download and training.
 
 **Seen on the card (2026-12-04 20:01-20:07, his chat export, Hub 0.115.4): Qwen4-35B-A3B UD-IQ4_XS runs on llama.cpp
 b12973 with ROCm.** 128K, q8_0 cache, 2 slots, mmproj F16 ("Qwen4 Fable"). llama-server: loading began 0.00.26,

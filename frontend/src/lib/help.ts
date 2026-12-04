@@ -269,7 +269,8 @@ export const SECTIONS: HelpSection[] = [
     intro: "Each chat has its own folder, and a project has one for all its chats. The assistant reads, writes and "
       + "changes files there. Every file it makes or changes is listed under its answer, to open or download - or "
       + "all of them as one ZIP with Download all - and Files at the top of the chat shows the whole folder, which "
-      + "its ZIP button downloads.",
+      + "its ZIP button downloads. A web page - a game, a small app - has Run: it opens in a new tab with its "
+      + "scripts on, and the files it links to beside it; it cannot reach the Hub or keep anything in the browser.",
     items: [
       {
         id: "read",

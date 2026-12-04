@@ -473,3 +473,22 @@ export function answeredIn(messages: { role: string; content: Block[] }[]): Reco
   }
   return out;
 }
+
+/** 0.117.0: a page from a chat's or a project's folder, run in a new tab with its scripts on - through a signed link
+ * that serves the folder as a site in an opaque origin (no cookie, no storage, no Hub API: code a model wrote runs as
+ * nobody). The tab opens on the click itself, so no pop-up blocker stops it, and is sent on once the link is there. */
+export const RUNS_IN_TAB = /\.html?$/i;
+export async function runInTab(folder: { kind: string; id: number }, path: string, before?: () => Promise<unknown>) {
+  const w = window.open("", "_blank");
+  if (w) w.opener = null;
+  try {
+    if (before) await before();
+    const { base } = await api<{ base: string }>(`/hub/api/folders/${folder.kind}/${folder.id}/site`);
+    const url = base + path.split("/").map(encodeURIComponent).join("/");
+    if (w) w.location.href = url;
+    else window.open(url, "_blank", "noopener");
+  } catch (e) {
+    w?.close();
+    throw e;
+  }
+}

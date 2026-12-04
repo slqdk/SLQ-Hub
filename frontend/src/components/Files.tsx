@@ -3,8 +3,8 @@
 // the next message (picked/onPick).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownAZ, Box, Check, ChevronDown, ChevronRight, Clock, Download, File as FileIcon, FileArchive, FilePlus, Folder,
-  FolderPlus, History, MessageSquarePlus, Pencil, Plus, RefreshCw, Search, Trash2, Upload as UploadIcon } from "lucide-react";
-import { api, type FileData, type TreeData, type TreeEntry } from "../lib/api";
+  FolderPlus, History, MessageSquarePlus, Pencil, Play, Plus, RefreshCw, Search, Trash2, Upload as UploadIcon } from "lucide-react";
+import { api, RUNS_IN_TAB, runInTab, type FileData, type TreeData, type TreeEntry } from "../lib/api";
 import { downloadZip } from "../lib/download";
 import { OPENS_IN_3D } from "../model3d/files";
 import { ago, bytes } from "../lib/format";
@@ -394,6 +394,11 @@ function FileView({ folder, entry, projectId, picked, onPick, onOpen3d, onChange
             title={picked ? "In your next message. Click to take it out." : "Put this file in your next message"}>
             {picked ? <><Check size={14} /> In the message</> : <><MessageSquarePlus size={14} /> Add to chat</>}
           </button>
+        )}
+        {RUNS_IN_TAB.test(entry.path) && (
+          <button className="btn small" title="Run the page with its scripts, in a tab of its own (it cannot reach the Hub)"
+            onClick={() => runInTab(folder, entry.path, dirty ? save : undefined).catch((e) => toast((e as Error).message, "fault"))}>
+            <Play size={14} /> Run in a new tab</button>
         )}
         {onOpen3d && OPENS_IN_3D.test(entry.path) && (
           <button className="btn small" onClick={async () => { if (dirty) await save(); onOpen3d(entry.path); }}

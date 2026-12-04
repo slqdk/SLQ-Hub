@@ -5193,7 +5193,9 @@ whether the work lives up to what is expected.
   between the two tries), so the second graph - the same but for the
   decode's tile size - runs only the decode, with the card to itself. Twice
   short, or the sampling short, is an error as before. ComfyUI's log says the flag "will be removed soon": a ComfyUI
-  update has to be checked with a video from a picture. 0.116.0: the episode page shows one shot at a time (tabs
+  update has to be checked with a video from a picture. 0.117.0 (files, not video): a page in a folder runs from
+  a signed link in an opaque origin (CSP sandbox with scripts, without same-origin), so code a model wrote never
+  runs as the Hub. 0.116.0: the episode page shows one shot at a time (tabs
   with a lamp each) and a grey button's reason under it; How it is cut lives on The cut tab with the film. 0.115.3: ComfyUI 0.42.3 also turns on pinned memory and two
   side streams for weight copies on AMD; twice it aborted while weights moved ("Memory access fault by GPU", the
   VM's kernel naming SDMA0, the copy engine, reading unmapped pages - 2026-11-07, 2026-12-04), so start.sh passes
