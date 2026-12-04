@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.115.1 - 2026-12-04
+
+- Add from Hugging Face: the warning for a model that needs a newer
+  llama.cpp gives the rebuild command with update.sh's full path -
+  `sudo bash /opt/slq-hub/update.sh compose up -d --build llm` - so it works
+  from any folder.
+
 ## 0.115.0 - 2026-12-04
 
 - Movies: a new series asks for its style - Cartoon or Photo-real - and its

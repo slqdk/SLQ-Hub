@@ -4,7 +4,15 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.115.0)
+## Next session - start here (written 2026-12-04, at 0.115.1)
+
+**0.115.1 (2026-12-04): the rebuild command with update.sh's full path - pushed.** Søren, 15:17, a terminal screenshot:
+`sudo bash update.sh compose up -d --build llm` from his home folder - "No such file or directory": the repository
+is /opt/slq-hub, and my instructions and the Qwen4 dialog's warning (0.113.0) gave the command without the path. Also,
+he had pasted the whole block at once, so the lines after `sudo nano /srv/slq-hub/.env` went into nano - into the .env
+if saved. Told him (one line at a time): a backup, `grep` for lines that are not settings and for LLAMA_IMAGE (no
+secrets shown), `sed` to drop non-settings lines and set every LLAMA_IMAGE to b12973, then the rebuild with the full
+path and the version check. Not yet seen: whether his .env had the stray lines, and the rebuild's result.
 
 **0.115.0 (2026-12-04): a new series asks for its style and format - pushed, not yet installed.** Søren, 12:35, with a
 screenshot of Julenissen's set "Julestuen" ("A nice an cozy real Danish Livingroom ...") drawn as a cartoon: "Hvorfor
@@ -51,8 +59,8 @@ projector (`onCard`), its warning when the .env's llama.cpp is older than the ar
 on -ot per_layer_token_embd=CPU` for qwen4exp unless the owner's extra flags set one), `QWEN4_SAMPLING`, and
 `LLAMA_IMAGE` b12973 in the Dockerfile, compose, env.example and install.sh. **His .env still names b11783** (install.sh
 wrote it): he was told to change that line before update.sh - the llm image is rebuilt with the update anyway
-(services/llm changed), from whatever the .env names; afterwards it takes `sudo bash update.sh compose up -d --build
-llm`. Back: the same line with b11783. Tests: `tests/test_qwen4.py` - a part's tensor names (and a header cut short,
+(services/llm changed), from whatever the .env names; afterwards it takes `sudo bash /opt/slq-hub/update.sh compose up
+-d --build llm`. Back: the same line with b11783. Tests: `tests/test_qwen4.py` - a part's tensor names (and a header cut short,
 not a GGUF), the lookup of unsloth's tree shape (table parts found in every quant, BF16's middle part not, only later
 parts' first 256 KB read, never a download; another architecture reads nothing), the warning's numbers, the added
 model's sampling and llama-server flags, the owner's own flags winning. Checked with b12973 built from source on the

@@ -817,7 +817,7 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
           <div className="callout small" style={{ color: "var(--fault)" }}>{meta.architecture} needs llama.cpp
             b{meta.llama_needs} or newer, and the Hub's .env names b{meta.llama_build}. Set{" "}
             <code className="mono">LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b{meta.llama_needs}</code> in
-            /srv/slq-hub/.env, then <code className="mono">sudo bash update.sh compose up -d --build llm</code> on the
+            /srv/slq-hub/.env, then <code className="mono">sudo bash /opt/slq-hub/update.sh compose up -d --build llm</code> on the
             VM - until then the model does not load.</div>)}
         <div className="list" role="radiogroup" aria-label="Size" style={{ maxHeight: 260, overflow: "auto" }}>
           {found.choices.map((c) => {
