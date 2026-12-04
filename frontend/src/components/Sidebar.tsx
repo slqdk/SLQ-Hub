@@ -91,7 +91,7 @@ export function Sidebar({ route }: { route: Route }) {
               <a className="side-item" {...linkProps("/skills")} onClickCapture={close}
                 aria-current={route.name === "skills" ? "page" : undefined}><Sparkles size={15} /> Skills</a>
               <a className="side-item" {...linkProps({ name: "movies" })} onClickCapture={close}
-                aria-current={route.name === "movies" ? "page" : undefined}><Clapperboard size={15} /> Movies</a>
+                aria-current={route.name === "movies" || route.name === "characters" ? "page" : undefined}><Clapperboard size={15} /> Movies</a>
               <a className="side-item" {...linkProps({ name: "personas" })} onClickCapture={close}
                 aria-current={route.name === "personas" ? "page" : undefined}><Drama size={15} /> Personas</a>
               <a className="side-item" {...linkProps({ name: "archived" })} onClickCapture={close}

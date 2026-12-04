@@ -16,6 +16,7 @@ const KINDS: Record<string, { label: string; hint: string }> = {
   thing: { label: "A thing", hint: "An object or a product - a controller, a machine part, a logo on a box." },
   person: { label: "A person", hint: "Someone's face and look. Only with their consent." },
   style: { label: "A style", hint: "A look or a way of drawing, put on any subject." },
+  character: { label: "A character", hint: "A figure from Movies, Characters - its pictures made from one anchor picture." },
 };
 const UPLOAD_BATCH = 6;
 
@@ -269,6 +270,8 @@ const PICTURES: Record<string, ReactNode> = {
     hands over the face.</>,
   thing: <>For a thing: from all sides and angles, close-ups of the details and the whole of it, on different
     backgrounds and in different light. It should be the main subject - crop away what is always around it.</>,
+  character: <>For a character from Movies, Characters: the 24 pictures its recipe made from the anchor - turned round,
+    close up with expressions, in poses, places and light. Drop those that are not the same character.</>,
   style: <>For a style: many different subjects in that style - people, animals, places, things - so it learns the
     style and not a subject. Leave out pictures that are only a little like it.</>,
 };
@@ -277,17 +280,21 @@ const CAPTIONS: Record<string, string> = {
     "build, and the hair only when it changes (then it can be asked for).",
   thing: "describe where it is, the background, the light and the angle - not the thing itself, its colour or brand.",
   style: "describe what each picture shows - not the style, the colours or the technique.",
+  character: "describe the pose, the expression, the framing, the angle, the place and the light - not the character's "
+    + "face, hair, body or clothes (Characters writes them from its recipe).",
 };
 const PICTURE_HINT: Record<string, string> = {
   person: "15-40 sharp pictures, 1024 px or more: about half close-ups of the face, a third head and shoulders, the " +
     "rest full body - in different places, light and clothes. No other people, no beauty filters.",
   thing: "15-40 sharp pictures, 1024 px or more, from all sides, close and further away, on different backgrounds.",
   style: "15-40 pictures in the style, 1024 px or more, of many different subjects.",
+  character: "The pictures Characters made from the anchor - 10 at least, 20 or more is better.",
 };
 
 /** The advice for a training (Søren: "write it into the interface, or I cannot remember it"). */
 function GuideText({ guide, kind, sdxl }: { guide: Guide; kind: string; sdxl?: boolean }) {
-  const likeness = kind === "style" ? "has the style" : kind === "person" ? "looks like the person" : "looks like the thing";
+  const likeness = kind === "style" ? "has the style" : kind === "person" ? "looks like the person"
+    : kind === "character" ? "looks like the character" : "looks like the thing";
   if (guide === "steps") return <>
     <b>Steps</b> are how long it trains. 1500 is a good start for 15-40 pictures; more pictures want more steps.
     A checkpoint with sample pictures is saved every 250 steps, so too many steps only cost time - you can choose an

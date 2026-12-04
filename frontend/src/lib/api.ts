@@ -287,6 +287,8 @@ export interface Lora { id: string; name: string; base: string; base_label: stri
   note?: string; size: number; added: string; source?: { kind: string; file?: string; run?: string };
   /** 0.70.0: the heading it is listed under in a chat's picture menu ("" for none). */
   category?: string;
+  /** 0.111.0: people may use it in Movies (a style for their series) */
+  movies?: boolean;
   fits: { id: string; name: string }[] }
 export interface LoraList { loras: Lora[]; families: Record<string, string> }
 

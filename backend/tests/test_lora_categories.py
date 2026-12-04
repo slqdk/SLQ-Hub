@@ -94,7 +94,8 @@ async def test_loras_trained_before_get_a_category_at_start_up(app):
     assert {x["id"]: x["category"] for x in store.list()} == {"gear": "Things", "anna": "People",
                                                               "mystery": "Trained", "file": "", "cleared": ""}
     assert t.categorize_loras() == 0                                         # once
-    assert R.KIND_CATEGORY == {"person": "People", "thing": "Things", "style": "Styles"}
+    assert R.KIND_CATEGORY == {"person": "People", "thing": "Things", "style": "Styles",
+                               "character": "Characters"}                     # 0.111.0: Movies' characters
 
 
 async def test_the_assistant_reads_the_category(signed_in, app, fakes):

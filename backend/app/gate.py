@@ -15,7 +15,8 @@ straight through).
 
 People (accounts the owner added, role "member") reach only what their chat
 needs (MEMBER_ROUTES): the models, a few settings, the queue, the help page's
-facts, their own device turns - not the model API (apps use keys). A person limited to the
+facts, their own device turns - not the model API (apps use keys) - and since
+0.111.0 Movies and its Characters. A person limited to the
 home network is not signed in at all when the request comes from elsewhere.
 """
 from __future__ import annotations
@@ -42,6 +43,9 @@ MEMBER_ROUTES = [
     ({"POST"}, re.compile(r"^/hub/api/auth/password$")),
     ({"POST"}, re.compile(r"^/hub/api/device/turns$")),
     ({"GET", "POST"}, re.compile(r"^/hub/api/device/turns/[A-Za-z0-9_]+(/[A-Za-z0-9_./-]*)?$")),
+    # 0.111.0: Movies and its Characters are everyone's - the routes keep a person to their own series, and to the
+    # characters that are theirs or shared
+    ({"GET", "POST", "PATCH", "DELETE"}, re.compile(r"^/hub/api/(movies|characters)(/[A-Za-z0-9_./:-]*)?$")),
 ]
 
 

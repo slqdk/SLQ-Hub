@@ -39,6 +39,7 @@ Admission (re-run whenever something changes):
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import itertools
 import logging
 import time
@@ -49,6 +50,12 @@ log = logging.getLogger("hub.scheduler")
 
 PRIORITY = {"interactive": 0, "normal": 1, "background": 2}
 PRIORITY_NAME = {v: k for k, v in PRIORITY.items()}
+
+# 0.111.0: what every job asked for in this context carries in its meta unless the call says otherwise - a person's
+# Movies and Characters jobs set {"user_id": ...}, so their time on the card is theirs in Settings -> Usage and the
+# queue shows them their own jobs (ui/system_routes.queue_for). Jobs started from that context (asyncio tasks copy it)
+# carry it too.
+JOB_META: contextvars.ContextVar[dict | None] = contextvars.ContextVar("job_meta", default=None)
 
 
 class SchedulerError(RuntimeError):
@@ -185,8 +192,9 @@ class Scheduler:
         self._ensure_pump()
         prio = PRIORITY[priority] if isinstance(priority, str) else int(priority)
         loop = asyncio.get_running_loop()
+        meta = {**(JOB_META.get() or {}), **(meta or {})}
         job = Job(id=next(self._ids), owner=owner, kind=kind, need=need, priority=prio, label=label,
-                  lease=lease, enqueued_at=self.clock(), meta=dict(meta or {}), admitted=loop.create_future())
+                  lease=lease, enqueued_at=self.clock(), meta=meta, admitted=loop.create_future())
         self.pending.append(job)
         if on_job is not None:
             on_job(job)

@@ -4,7 +4,38 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-11-30, at 0.110.1)
+## Next session - start here (written 2026-12-04, at 0.111.0)
+
+**0.111.0 (2026-12-04): Movies -> Characters, and Movies for everyone - pushed, not yet installed.** Søren, 09:51,
+with a screenshot of nine nisse pictures from a chat (FLUX.2 [klein] 9B (U), nine seeds) and of Movies: "Er det muligt
+at lave en lora ud fra det, som jeg kan bruge til at lave en video, med tale? ... Måske vi kan indkorporere at vi i
+movies sektionen kan bygge lora´er (som alle brugere har adgang til) ... Skal der være en sektion i movies, hvor man
+kan oprette karaktere måske med et enkelt prøvebillede først, og så hvis figur/personen/dyret er godkendt, så kan den
+lave billeder nok til at lave en Lora?" Told him (claude.ai chat): the nine are nine nisser in one costume, so a LoRA
+would learn an average and the room; pick one (#2) as the anchor and make the rest from it; a LoRA gives keyframes,
+not speech - lip sync is a step of its own (Wan2.2-S2V, next); people's trainings need the admin's say (chat 251
+waited 5 h 49 min behind one). "Ja byg det gerne". Built (DESIGN §8 "Characters", "Movies for everyone"):
+`app/movies/characters.py` + `character_routes.py` (the anchor from four pictures of the words or an upload; the
+recipe's 24 changes of the anchor; the vision check; a training of the new kind `character` with the recipe's words
+as captions; a person's training waits for the admin - now, tonight 01:00-06:00 by `Characters.tick`, or declined;
+a checkpoint as the LoRA), `views/CharactersView.tsx`, Cast's "A character from Characters" (linked: looks and LoRA
+follow the character, "Let go"), series owned per user, the gate's MEMBER_ROUTES, `PersonApp`'s Movies, LoRAs'
+"People may use it in Movies", `gpu/scheduler.JOB_META` (a person's jobs carry their user id). He also got the
+recipe as a list to do it by hand in a chat meanwhile (image_edit, #2 attached, then Train a LoRA, kind person).
+Tests: `tests/test_characters.py` - the whole flow with the fakes (casting graph and size, 24 edit graphs with the
+identity sentence, keep/drop, the check's two pictures and its drop that leaves a hand-kept choice alone, a picture
+made again, the training with the recipe's captions on klein 4B through the fake trainer, the samples route, the
+LoRA under Characters, the character in a series, its looks following it, deleted and let go); a person's own series
+(404 both ways), only the "movies" LoRAs, a shared character to use and not to change, a photo anchor making it
+private, their pictures' jobs carrying their user id, a request taken back and asked again, the admin's Tonight, the
+tick at noon and at 02:00; enough kept pictures; a new anchor making the old pictures stale. Seen in headless Chrome
+on the dev server: Movies' Series/Characters tabs, the new-character form, a character page (the anchor, 24 cells
+with Drop/Again, a dropped cell faded, the training form), a series' Cast with a linked Nissen ("From Characters"),
+Maria's app with Movies in its menu and Nissen under "Shared by others", the admin's "Waiting for you" with Train now,
+Tonight and Decline, and a person's training running (progress bar, samples, Use this step). Not verified on the card:
+klein's likeness over 24 changes of one anchor (profile and back views most), how often Qwen3.8's check is wrong, a
+character training's time on klein 9B, whether LoRAs from these pictures pull toward grey backgrounds. Next, as
+agreed: talking shots (Wan2.2-S2V) - 0.112.0.
 
 **0.110.1 (2026-11-30): empty folders named by a project's sync - pushed, not yet installed.** Søren, with three
 screenshots (the project TwinCAT3-FB-Collection linked to adminsorenlyder/TwinCAT3-FB-Collection on git.slq.dk, "synced
@@ -3255,7 +3286,7 @@ flow, see "Next session". |
 | `services/speech/server.py` | The speech service (Chatterbox on the CPU): text pieces, voices, the two model families, NDJSON over aiohttp. |
 | `services/comfyui/nodes/slq_audio/` | The Hub's own ComfyUI nodes (0.18.0): ACE-Step timbre and cover source, the planner-free text encoder, Mel-Band RoFormer stems, Seed-VC voice conversion (README.md there; the image installs them with Seed-VC and MSST at pinned commits). |
 | `backend/app/rag/` | Libraries: extraction, indexing, search, the `library_search` tool. |
-| `backend/app/movies/`, `frontend/src/views/MoviesView.tsx` | Movies (0.72.0): series, cast, sets, episodes and their jobs (`studio.py`), the sound and the cut (`sound.py`, `cut.py`, `render_overlays.py`). |
+| `backend/app/movies/`, `frontend/src/views/MoviesView.tsx`, `frontend/src/views/CharactersView.tsx` | Movies (0.72.0): series, cast, sets, episodes and their jobs (`studio.py`), the sound and the cut (`sound.py`, `cut.py`, `render_overlays.py`). Characters (0.111.0): the library, the recipe, the check, training and tonight's starts (`characters.py`, `character_routes.py`); `common.py`'s `ACTOR` and `as_actor` (whose request, a person's user id on their jobs). |
 | `backend/app/personas/`, `backend/app/agent/tools/persona.py`, `frontend/src/views/PersonasView.tsx`, `frontend/src/views/PersonaTasks.tsx` | Personas (0.74.0): the personas and their files, memory, portraits and voice (`store.py`), their system prompt and condensing (`prompt.py`), the `remember` tool; the page, the player (`lib/personas.ts`). Tasks and posts (0.75.0): the schedule, a task's run and the posts (`tasks.py`), `post_draft`; the Tasks and Posts tabs and the review list (`PersonaTasks.tsx`). Instagram (0.76.0): the app, the account, posting (`instagram.py`); the Posts tab's Instagram box and the cards' Approve and post. |
 | `backend/app/sandbox_job.py`, `backend/app/audio/clips.py` | A command in the sandbox for the Hub's own jobs (Movies' preview and cut, voice clips); a clip of a real voice as the speech models take it. |
 | `backend/app/cli.py` | `selftest`, `set-password`, `create-key`, `keys`. |
@@ -3308,7 +3339,9 @@ flow, see "Next session". |
 - One owner. People the owner adds use the chat with their chats on their
   own device: no sync between devices (Export/Import moves them), every
   message carries the chat's files, no projects, libraries or memory. API
-  keys for apps.
+  keys for apps. Movies is theirs too (0.111.0): their series and characters
+  live on the Hub; a series is seen by its owner alone (not shared, not seen
+  by the admin); a person's LoRA training waits for the admin.
 - A person's code shares the sandbox container with the owner's commands:
   it cannot read their files, environment or memory, but it can see their
   command lines while they run. No shared memory (`/dev/shm`) for it, so

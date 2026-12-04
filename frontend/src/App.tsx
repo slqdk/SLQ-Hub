@@ -16,6 +16,7 @@ import { Login } from "./views/Login";
 import { ProjectView } from "./views/ProjectView";
 import { SettingsView } from "./views/SettingsView";
 import { ArchivedView } from "./views/ArchivedView";
+import { CharactersView } from "./views/CharactersView";
 import { MoviesView } from "./views/MoviesView";
 import { PersonasView } from "./views/PersonasView";
 import { SkillsView } from "./views/SkillsView";
@@ -110,6 +111,9 @@ export function App() {
       break;
     case "movies":
       main = <MoviesView key={route.id ?? "list"} id={route.id} episode={route.episode} />;
+      break;
+    case "characters":
+      main = <CharactersView key={route.id ?? "list"} id={route.id} />;
       break;
     case "personas":
       main = <PersonasView key={route.id ?? "list"} id={route.id} />;

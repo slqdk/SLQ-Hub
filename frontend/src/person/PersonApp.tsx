@@ -3,8 +3,8 @@
 // and their files kept on this device. The Hub only answers.
 import { levelOf } from "../lib/effort";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, CircleHelp, Download, FileText, FolderOpen, KeyRound, LogOut, Menu, MessageSquarePlus, MoreHorizontal,
-  Pencil, Search, Sparkles, Trash2, Upload as UploadIcon, User as UserIcon, X } from "lucide-react";
+import { Box, CircleHelp, Clapperboard, Download, FileText, FolderOpen, KeyRound, LogOut, Menu, MessageSquarePlus,
+  MoreHorizontal, Pencil, Search, Sparkles, Trash2, Upload as UploadIcon, User as UserIcon, X } from "lucide-react";
 import { api, setLocalMedia, type Artifact, type ArtifactRef, type Block, type ChatSettings, type Message, type ModelEntry, type ProducedFile, type Settings, type Skill, type Upload, type AnswersBlock, answeredIn } from "../lib/api";
 import { bytes, dateGroup } from "../lib/format";
 import { saveText } from "../lib/download";
@@ -22,6 +22,9 @@ import { Items } from "../components/Turn";
 import { Lamp, Logo, MenuButton, Modal, Toasts } from "../components/ui";
 import { ChatSpent, LiveState, TurnFoot, UserMessage } from "../views/ChatView";
 import { SkillsContent } from "../views/SkillsView";
+import { CharactersView } from "../views/CharactersView";
+import { MoviesView } from "../views/MoviesView";
+import { navigate, useRoute } from "../lib/router";
 import { photoFromFile } from "../chat/photos";
 import { DesignMenu } from "../model3d/DesignMenu";
 import { DESIGN_FILE, OPENS_IN_3D } from "../model3d/files";
@@ -65,6 +68,12 @@ export function PersonApp() {
   const { auth, toast, models, queue, modelNames, sidebarOpen, setSidebarOpen, refreshAuth } = useApp();
   const user = auth!.user!;
   const pendingKey = `slq-hub-pending-${user.username}`;
+  // 0.111.0: Movies and its Characters are everyone's - their pages by the path, as the owner's
+  const route = useRoute();
+  const moviesOpen = route.name === "movies" || route.name === "characters";
+  const leaveMovies = () => {
+    if (location.pathname !== "/") navigate("/");
+  };
   const [ok, setOk] = useState<boolean | null>(null);
   const [chats, setChats] = useState<S.ChatMeta[]>([]);
   const [chatId, setChatId] = useState<string | null>(chatFromHash);
@@ -150,6 +159,7 @@ export function PersonApp() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const openChat = (id: string | null) => {
+    leaveMovies();
     setSidebarOpen(false);
     setHelp(null);
     setSkillsPage(false);
@@ -617,8 +627,10 @@ export function PersonApp() {
         </div>
         <div className="sidebar-scroll">
           <div className="side-group side-places">
-            <button className="side-item" onClick={() => { setSidebarOpen(false); setPanel(null); setHelp(null); setSkillsPage(true); }}
-              aria-current={skillsPage ? "page" : undefined}><Sparkles size={15} /> Skills</button>
+            <button className="side-item" onClick={() => { leaveMovies(); setSidebarOpen(false); setPanel(null); setHelp(null); setSkillsPage(true); }}
+              aria-current={skillsPage && !moviesOpen ? "page" : undefined}><Sparkles size={15} /> Skills</button>
+            <button className="side-item" onClick={() => { setSidebarOpen(false); setPanel(null); setHelp(null); setSkillsPage(false); navigate("/movies"); }}
+              aria-current={moviesOpen ? "page" : undefined}><Clapperboard size={15} /> Movies</button>
           </div>
           {chats.length === 0 && <div className="side-more" style={{ padding: "2px 16px" }}>Your chats are kept on this device.</div>}
           {groups.map((g) => (
@@ -651,8 +663,8 @@ export function PersonApp() {
                 </>
               )}
             </MenuButton>
-            <button className="side-item" onClick={() => { setSidebarOpen(false); setPanel(null); setSkillsPage(false); setHelp("chat"); }}
-              aria-current={help !== null ? "page" : undefined}><CircleHelp size={15} /> Help</button>
+            <button className="side-item" onClick={() => { leaveMovies(); setSidebarOpen(false); setPanel(null); setSkillsPage(false); setHelp("chat"); }}
+              aria-current={help !== null && !moviesOpen ? "page" : undefined}><CircleHelp size={15} /> Help</button>
             <input ref={importInput} type="file" accept="application/json,.json" hidden
               onChange={(e) => { importAll(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
@@ -660,7 +672,11 @@ export function PersonApp() {
         </div>
       </nav>
 
-      {help !== null ? (
+      {moviesOpen ? (
+        route.name === "characters" ? <CharactersView key={route.id ?? "list"} id={route.id} />
+          : <MoviesView key={route.name === "movies" ? route.id ?? "list" : "list"}
+            id={route.name === "movies" ? route.id : undefined} episode={route.name === "movies" ? route.episode : undefined} />
+      ) : help !== null ? (
         <div className="main">
           <div className="topbar">
             <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label="Open the menu"><Menu size={18} /></button>

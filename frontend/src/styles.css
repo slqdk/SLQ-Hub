@@ -1113,6 +1113,39 @@ div.tests-result-head { cursor: default; }
   .mv-member-pic img { max-width: 220px; }
 }
 
+/* 0.111.0: Movies -> Characters - the anchor, the recipe's 24 pictures, the training's samples */
+.mv a.tab { text-decoration: none; color: inherit; }
+.ch-card-pic { aspect-ratio: 3 / 4 !important; object-position: top; }
+.ch-section { gap: 10px; padding-top: 6px; }
+.ch-section h3 { margin: 6px 0 0; }
+.ch-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ch-anchor-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.ch-anchor { width: 180px; aspect-ratio: 896 / 1152; object-fit: cover; border-radius: 8px; background: var(--cabinet); display: block; }
+.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.ch-cell { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--sheet); min-width: 0; }
+.ch-cell img, .ch-cell-empty { width: 100%; aspect-ratio: 896 / 1152; object-fit: cover; border-radius: 5px; background: var(--cabinet);
+  display: block; }
+.ch-cell-empty { display: grid; place-items: center; color: var(--ink-3); font-size: 12px; border: 1px dashed var(--rule); }
+.ch-cell.dropped img { opacity: 0.35; filter: grayscale(0.7); }
+.ch-cell.stale img { opacity: 0.6; }
+.ch-cell-label { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-cell-tags { gap: 4px; flex-wrap: wrap; min-height: 18px; }
+.ch-cell-tags .tag { font-size: 10.5px; }
+.ch-cell-tools { gap: 4px; flex-wrap: wrap; }
+.ch-cell-tools .btn { padding: 2px 8px; }
+.ch-progress { height: 6px; border-radius: 3px; background: var(--cabinet); overflow: hidden; }
+.ch-progress > div { height: 100%; background: var(--run); }
+.ch-samples { gap: 10px; }
+.ch-sample-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--rule-2); }
+.ch-sample-step { display: flex; flex-direction: column; gap: 6px; min-width: 110px; }
+.ch-sample-row .mv-pic img { width: 120px; height: 120px; }
+.ch-requests { gap: 8px; padding: 12px; border: 1px solid color-mix(in srgb, var(--act) 40%, var(--rule)); border-radius: 8px; }
+.ch-requests h3 { margin: 0; }
+@media (max-width: 860px) {
+  .ch-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 
 /* 0.74.0: Personas - someone to chat with, their picture over their answers */
 .avatar { display: inline-block; border-radius: 50%; object-fit: cover; background: var(--cabinet); flex: none; }

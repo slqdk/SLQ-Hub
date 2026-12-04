@@ -11,7 +11,11 @@ export interface MovieStyle {
 export interface Variant { file: string; stamp: string; seed?: number; made: number; method?: string; notes?: string[] }
 export interface CastMember { id: string; name: string; look: string; lora: string; strength: number; sheet: string;
   sheet_state: ResultState; variants: Variant[];
-  voice: string; voice_clip?: string; voice_clip_seconds?: number; expressiveness: number }
+  voice: string; voice_clip?: string; voice_clip_seconds?: number; expressiveness: number;
+  /** 0.111.0: a character from Characters - its looks and LoRA follow it */
+  character?: string;
+  character_info?: { name: string; stage: CharacterStage; owner_name: string; mine: boolean; lora: string }
+    | { gone: true } }
 export interface MovieSet { id: string; name: string; look: string; picture: string; picture_state: ResultState;
   variants: Variant[] }
 export interface Clip { file: string; seed: number; seconds: number; width: number; height: number; fps: number;
@@ -80,6 +84,89 @@ export interface MovieOptions {
 
 export const movieFile = (sid: string, path: string) =>
   `/hub/api/movies/${sid}/file?path=${encodeURIComponent(path)}`;
+
+// ---------------------------------------------------------------- Characters (0.111.0)
+
+export type CharacterStage = "casting" | "pictures" | "training" | "ready";
+export interface CharacterItem {
+  id: string; name: string; owner_name: string; mine: boolean; shared: boolean; photo: boolean;
+  stage: CharacterStage; picture: string; lora: string;
+  training: string;                         // "", requested, tonight, started, declined
+  updated: number; working: boolean;
+}
+export interface CharacterRequest extends CharacterItem { by_name: string; requested: number; pictures: number;
+  state: string }
+export interface Check { same: boolean | null; why: string; model?: string }
+export interface RecipePicture { file: string; seed?: number; made?: number; check: Check | null; keep: boolean }
+export interface RecipeEntry { slot: string; label: string; words: string; picture: RecipePicture | null;
+  state: ResultState; error?: string }
+export interface TrainingView {
+  run: string; state: string; requested?: number; by_name: string; error: string; note: string; base: string;
+  base_label: string; steps: number; pictures: number;
+  run_state: string;                        // the training's own: draft, queued, preparing, training, done, ...
+  progress?: { what?: string; step?: number; total?: number; eta_s?: number; done?: number } | null;
+  checkpoints: number[]; samples: { step: number; files: string[] }[];
+}
+export interface CharacterJob { what?: string; name?: string; slot?: string; label?: string; done?: number;
+  total?: number; value?: number; max?: number; model?: string; queued: string[] }
+export interface Character extends CharacterItem {
+  look: string; model: string; anchor: string; candidates: { file: string; seed?: number; made: number }[];
+  recipe: RecipeEntry[]; made: number; kept: number; min_keep: number; trigger: string; lora_name: string;
+  can_edit: boolean; training_view: TrainingView | null;
+  jobs: Record<string, CharacterJob>; errors: Record<string, string>;
+}
+export interface CharacterBase { id: string; label: string; family: string; ready: boolean; download_gb?: number;
+  licence?: string; note?: string; gated?: string[] }
+export interface CharacterOptions {
+  models: { id: string; name: string; family: string }[]; default_model: { id: string; name: string };
+  bases: CharacterBase[]; recipe: { slot: string; label: string }[]; min_keep: number; night: string;
+  admin: boolean; can_check: boolean; training: boolean;
+}
+export interface CharacterList { mine: CharacterItem[]; others: CharacterItem[]; requests: CharacterRequest[];
+  options: CharacterOptions }
+
+export const characterFile = (cid: string, path: string) =>
+  `/hub/api/characters/${cid}/file?path=${encodeURIComponent(path)}`;
+export const characterSample = (cid: string, path: string) =>
+  `/hub/api/characters/${cid}/sample?path=${encodeURIComponent(path)}`;
+
+export const STAGE_LABEL: Record<CharacterStage, string> = {
+  casting: "Choose the anchor", pictures: "Pictures", training: "Training", ready: "Ready",
+};
+
+/** What a character's training is doing, in words. */
+export function trainingText(t: TrainingView, night: string): string {
+  if (t.state === "requested") return t.error ? `Waiting for the admin - it did not start: ${t.error}` : "Waiting for the admin to say when";
+  if (t.state === "tonight") return `The admin said yes: it starts tonight (${night})`;
+  if (t.state === "declined") return `The admin said no${t.note ? `: ${t.note}` : ""}`;
+  const p = t.progress;
+  switch (t.run_state) {
+    case "queued": return p?.what === "queue" ? "Waiting for the graphics card" : "Queued";
+    case "preparing": return "Fetching the base model";
+    case "training": {
+      if (!p?.step) return "Training";
+      const eta = p.eta_s ? ` - about ${Math.max(1, Math.round(p.eta_s / 60))} min left` : "";
+      return `Training: step ${p.step} of ${p.total ?? t.steps}${eta}`;
+    }
+    case "done": return "Trained - choose a checkpoint by its samples";
+    case "cancelled": return "Stopped - choose one of its checkpoints, or train again";
+    case "failed": return `It failed: ${t.error || "the trainer stopped"}`;
+    case "gone": return "Its training is gone";
+    default: return t.run_state || t.state;
+  }
+}
+
+/** A character job's line. */
+export function characterJobText(job: CharacterJob): string {
+  const steps = job.max ? ` - step ${job.value ?? 0} of ${job.max}` : "";
+  const of = job.total && job.total > 1 ? ` (${(job.done ?? 0) + 1} of ${job.total})` : "";
+  switch (job.what) {
+    case "cast": return `Making pictures of ${job.name}${steps}`;
+    case "pictures": return `Making "${job.label}"${of}${steps}`;
+    case "check": return `${job.model ?? "The chat model"} is checking "${job.label ?? "the pictures"}"${of}`;
+    default: return "Waiting for the graphics card";
+  }
+}
 
 /** A shot's lines as the text field shows them: "Name: what is said", one a line. */
 export function linesToText(lines: Line[]): string {

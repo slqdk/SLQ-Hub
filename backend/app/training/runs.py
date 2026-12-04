@@ -112,9 +112,10 @@ SDXL_CONFIG_REPO = "stabilityai/stable-diffusion-xl-base-1.0"
 SDXL_CONFIG_FILES = re.compile(r"\.(json|txt|model)$", re.I)
 CHECKPOINTS = "/models/comfy/checkpoints"
 SDXL_NEGATIVE = "bad hands, bad anatomy, ugly, deformed"          # RealVisXL's card, shortened
-KINDS = ("person", "thing", "style")
-# 0.70.0: the category a training's LoRAs are listed under in a chat's picture menu - its own, or by what it learns
-KIND_CATEGORY = {"person": "People", "thing": "Things", "style": "Styles"}
+KINDS = ("person", "thing", "style", "character")
+# 0.70.0: the category a training's LoRAs are listed under in a chat's picture menu - its own, or by what it learns.
+# "character" (0.111.0): a figure from Movies -> Characters, its pictures made from one anchor picture.
+KIND_CATEGORY = {"person": "People", "thing": "Things", "style": "Styles", "character": "Characters"}
 CATEGORY_MAX = 40
 SAVE_EVERY = 250
 MIN_IMAGES, MAX_IMAGES = 5, 80
@@ -137,6 +138,11 @@ CAPTION_PROMPTS = {
     "style": "Describe only what this picture shows, in one or two plain English sentences for training a picture "
              "model: the subject, the scene and the composition. Do not describe the style, the colours or the "
              "technique.",
+    # 0.111.0: Movies' characters come with their captions (the recipe's words, app/movies/characters.py); this one
+    # is for pictures added to such a training by hand
+    "character": "Describe this picture in one or two plain English sentences for training a picture model: the "
+                 "pose, the expression, how it is framed (close-up, half body, full body), the angle, the place and "
+                 "the light. Do not describe the character's face, hair, body or clothes. Call it \"the character\".",
 }
 SAMPLES = {
     "person": ["{t}, smiling, a portrait photo outdoors in soft light", "{t} sitting in a café, reading a book",
@@ -144,6 +150,10 @@ SAMPLES = {
     "thing": ["{t} on a wooden workbench, product photo", "{t} in a control cabinet, close-up",
               "{t} on a plain white background"],
     "style": ["{t}, a fox in a forest", "{t}, a city street at night", "{t}, a bowl of fruit on a table"],
+    # what a film needs of a character: the sheet (whole, front on), talking up close, a new place from the side
+    "character": ["{t}, the whole figure from head to feet, standing and facing the viewer, on a plain light grey "
+                  "background", "{t}, close-up of the face, talking, in a kitchen",
+                  "{t} walking through a park, seen from the side"],
 }
 
 
@@ -322,7 +332,7 @@ class Training:
         if not re.fullmatch(r"[A-Za-z0-9_]{3,40}", trigger):
             raise TrainingError("The trigger word is one made-up word of 3-40 letters or digits, e.g. cx9020x.")
         if kind not in KINDS:
-            raise TrainingError("What is it: a person, a thing or a style?")
+            raise TrainingError("What is it: a person, a thing, a style or a character?")
         steps, rank = self._checked(steps, rank)
         on = self._base_fields(base)
         rid = f"{_slug(name, 30)}-{time.strftime('%Y%m%d-%H%M%S')}"
@@ -377,7 +387,7 @@ class Training:
             try:
                 wanted[x["id"]] = self.category_of(self._load(str(src.get("run") or "")))
             except (OSError, ValueError, TrainingError):
-                m = re.search(r"\((person|thing|style), step", str(x.get("note") or ""))
+                m = re.search(r"\((person|thing|style|character), step", str(x.get("note") or ""))
                 wanted[x["id"]] = KIND_CATEGORY[m.group(1)] if m else "Trained"
         return store.categorize(wanted, only_unset=True)
 
@@ -635,7 +645,8 @@ class Training:
                       "train_text_encoder": False, "gradient_checkpointing": True, "noise_scheduler": "flowmatch",
                       "optimizer": "adamw", "lr": lr, "timestep_type": "weighted", "dtype": "bf16",
                       "cache_text_embeddings": True,
-                      "content_or_style": {"person": "content", "thing": "content"}.get(run["kind"], "style")},
+                      "content_or_style": {"person": "content", "thing": "content",
+                                           "character": "content"}.get(run["kind"], "style")},
             "model": {"name_or_path": k["repo"], "arch": k["arch"], **self._quantise(k), "low_vram": False,
                       # another text encoder than the model class's own (9B uncensored, 0.63.0): read by the trainer's
                       # patched ai-toolkit only - start() checks that it has the patch
@@ -684,9 +695,10 @@ class Training:
         return [(k["repo"], (k["file"],), None), (VAE_REPO, (VAE_FILE,), None),
                 (k["te_repo"], None, k.get("te_files"))]
 
-    async def start(self, rid: str, resume: bool = False) -> dict:
+    async def start(self, rid: str, resume: bool = False, meta: dict | None = None) -> dict:
         """Train from the start (the output folder is emptied), or with resume go on from the newest checkpoint - a
-        stopped run, or a finished one given more steps."""
+        stopped run, or a finished one given more steps. `meta` (0.111.0): whose time on the card it is - a person's
+        character ({"user_id": ...}); the owner's by default."""
         run = self._editable(rid)
         step = self.resume_step(run) if resume else None
         if resume and step is None:
@@ -724,7 +736,7 @@ class Training:
             fields = {"lora": None, "trained": None, "trained_rank": run["rank"]}
         run = self._set(rid, state="queued", error="", started=time.time(), **fields)
         self.stop[rid] = asyncio.Event()
-        self.tasks[rid] = asyncio.create_task(self._train(run))
+        self.tasks[rid] = asyncio.create_task(self._train(run, meta))
         return run
 
     async def cancel(self, rid: str) -> None:
@@ -738,7 +750,7 @@ class Training:
         if run["state"] in ("captioning", "queued", "preparing") and task is not None and not task.done():
             task.cancel()
 
-    async def _train(self, run: dict) -> None:
+    async def _train(self, run: dict, meta: dict | None = None) -> None:
         rid = run["id"]
         ticket = None
         try:
@@ -752,7 +764,7 @@ class Training:
             stop = self.stop.setdefault(rid, asyncio.Event())
             ticket = await self.hub.scheduler.acquire("training", "train", "train", "background",
                                                       label=f"Training the LoRA {run['name']}",
-                                                      meta={"cancel": stop.set, "who": "owner"})
+                                                      meta={"cancel": stop.set, **(meta or {"who": "owner"})})
             self._set(rid, state="training")
             async with self._client() as c:
                 r = await c.post("/jobs", json={"id": rid, "config": self.config(run), "dir": self._remote(rid)})

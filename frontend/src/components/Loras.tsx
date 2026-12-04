@@ -55,8 +55,9 @@ export function LorasSection() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) add(f); e.target.value = ""; }} />
       </div>
       <p className="muted small" style={{ marginTop: -4 }}>Small add-ons that teach a picture model a person, a thing or
-        a style. Only you can use them - people's chats and apps never see them. Turn one on for a chat in its picture
-        menu, with a picture model of its family - each picture says what it was made with.</p>
+        a style. Only you can use them in a chat - people's chats and apps never see them. Turn one on for a chat in its
+        picture menu, with a picture model of its family - each picture says what it was made with. In Movies, people
+        may use those you mark for it, and the LoRAs of characters they can see.</p>
       <div className="list">
         {data === null ? <div className="faint">Loading</div> : data.loras.length === 0
           ? <div className="list-row"><span className="muted">No LoRAs yet. Add a .safetensors LoRA from your computer,
@@ -68,6 +69,7 @@ export function LorasSection() {
                 <b>{l.name}</b> <span className="tag">{l.base ? l.base_label : "Which models?"}</span>
                 {l.category && <span className="tag" title="Its heading in a chat's picture menu">{l.category}</span>}
                 {l.source?.kind === "trained" && <span className="tag">Trained here</span>}
+                {l.movies && <span className="tag" title="People may use it in their series in Movies">Movies for everyone</span>}
                 {l.slider && <span className="tag">Slider</span>}
                 <div className="meta">
                   {l.trigger ? <>Trigger word <b>{l.trigger}</b> · </> : null}strength {l.strength} · {bytes(l.size)}
@@ -95,7 +97,8 @@ function LoraSettings({ lora, families, categories, onClose, onSaved }: { lora: 
   categories: string[]; onClose: () => void; onSaved: () => void }) {
   const { toast } = useApp();
   const [f, setF] = useState({ name: lora.name, base: lora.base, trigger: lora.trigger ?? "",
-    strength: String(lora.strength), note: lora.note ?? "", slider: !!lora.slider, category: lora.category ?? "" });
+    strength: String(lora.strength), note: lora.note ?? "", slider: !!lora.slider, category: lora.category ?? "",
+    movies: !!lora.movies });
   const setSlider = (slider: boolean) => {          // a plain LoRA's strength is 0-2: bring it back in
     const s = Number(f.strength);
     setF({ ...f, slider, strength: slider || (s >= 0 && s <= 2) ? f.strength : String(Math.max(0, Math.min(2, s))) });
@@ -141,6 +144,11 @@ function LoraSettings({ lora, families, categories, onClose, onSaved }: { lora: 
           step={f.slider ? 0.1 : 0.05} value={f.strength} onChange={(e) => setF({ ...f, strength: e.target.value })} />
         <small>{f.slider ? "The strength its maker suggests; a chat's slider can move it from -10 to 10."
           : "1 is as trained; 0.6-0.9 for a lighter touch. A chat or a request can ask for another."}</small></label>
+      <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+        <input type="checkbox" checked={f.movies} onChange={(e) => setF({ ...f, movies: e.target.checked })} style={{ marginTop: 3 }} />
+        <span><b>People may use it in Movies</b><br /><small className="muted">A style for their series (a cartoon look,
+          say). Not a LoRA of a real person: they could put that person in any picture of theirs. A character's LoRA
+          follows its character instead (Movies, Characters).</small></span></label>
       <label className="field"><span>What it is for</span>
         <input className="input" value={f.note} maxLength={500} placeholder="e.g. Our CX9020 controller, for course pictures"
           onChange={(e) => setF({ ...f, note: e.target.value })} />

@@ -1,27 +1,39 @@
 """Movies (0.72.0): series, their cast and sets, episodes and their shots, and the jobs that make the pictures,
 storyboards, clips and previews - and since 0.73.0 the sound (voices, the lines spoken, effects, the theme) and the
-cut. The admin's alone - a person's account gets 403 (the gate keeps people off these routes already)."""
+cut. Since 0.111.0 everyone's: each signed-in user has their own series (the admin's from before stay the admin's),
+and a person uses only the LoRAs the Hub lets people use in Movies."""
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .. import auth
 from ..state import get_hub
 from ..audio.clips import MAX_UPLOAD as MAX_VOICE_UPLOAD
+from .common import ACTOR, as_actor
 from .studio import MovieError
 
-router = APIRouter(prefix="/hub/api/movies")
+# 0.111.0: everyone's - a person has series of their own (as_actor: their jobs carry their user id)
+router = APIRouter(prefix="/hub/api/movies", dependencies=[Depends(as_actor)])
 KINDS = ("cast", "sets")
 
 
 def _m(request: Request):
-    if auth.is_member(getattr(request.state, "user", None)):
-        raise HTTPException(403, "Movies are for the admin only.")
+    if ACTOR.get() is None:
+        raise HTTPException(401, "not signed in")
     return get_hub(request).extras["movies"]
+
+
+def _s(request: Request, sid: str):
+    """The studio, for a series of the one who asks: another's is not there for them (404)."""
+    m = _m(request)
+    try:
+        m.check(sid, ACTOR.get())
+    except MovieError as exc:
+        _fail(exc)
+    return m
 
 
 def _fail(exc: MovieError):
@@ -37,7 +49,7 @@ def _kind(kind: str) -> str:
 @router.get("")
 async def overview(request: Request):
     m = _m(request)
-    return {"series": m.list(), "options": m.options()}
+    return {"series": m.list(ACTOR.get()), "options": m.options()}
 
 
 class NameIn(BaseModel):
@@ -47,7 +59,7 @@ class NameIn(BaseModel):
 @router.post("")
 async def create(body: NameIn, request: Request):
     try:
-        return _m(request).create(body.name)
+        return _m(request).create(body.name, ACTOR.get())
     except MovieError as exc:
         _fail(exc)
 
@@ -55,7 +67,7 @@ async def create(body: NameIn, request: Request):
 @router.get("/{sid}")
 async def detail(sid: str, request: Request):
     try:
-        return _m(request).detail(sid)
+        return _s(request, sid).detail(sid)
     except MovieError as exc:
         _fail(exc)
 
@@ -69,7 +81,7 @@ class SeriesPatch(BaseModel):
 @router.patch("/{sid}")
 async def change(sid: str, body: SeriesPatch, request: Request):
     try:
-        return await _m(request).update(sid, body.name, body.style, body.theme)
+        return await _s(request, sid).update(sid, body.name, body.style, body.theme)
     except MovieError as exc:
         _fail(exc)
     except (TypeError, ValueError, ArithmeticError) as exc:
@@ -79,7 +91,7 @@ async def change(sid: str, body: SeriesPatch, request: Request):
 @router.delete("/{sid}")
 async def delete(sid: str, request: Request):
     try:
-        _m(request).delete(sid)
+        _s(request, sid).delete(sid)
     except MovieError as exc:
         _fail(exc)
     return {"ok": True}
@@ -98,7 +110,7 @@ class EpisodeIn(BaseModel):
 @router.post("/{sid}/episodes")
 async def add_episode(sid: str, body: EpisodeIn, request: Request):
     try:
-        return await _m(request).add_episode(sid, body.title, body.premise)
+        return await _s(request, sid).add_episode(sid, body.title, body.premise)
     except MovieError as exc:
         _fail(exc)
 
@@ -113,7 +125,7 @@ class EpisodePatch(BaseModel):
 @router.patch("/{sid}/episodes/{eid}")
 async def change_episode(sid: str, eid: str, body: EpisodePatch, request: Request):
     try:
-        return await _m(request).change_episode(sid, eid, body.title, body.premise, body.approved, body.cut)
+        return await _s(request, sid).change_episode(sid, eid, body.title, body.premise, body.approved, body.cut)
     except MovieError as exc:
         _fail(exc)
 
@@ -121,7 +133,7 @@ async def change_episode(sid: str, eid: str, body: EpisodePatch, request: Reques
 @router.delete("/{sid}/episodes/{eid}")
 async def delete_episode(sid: str, eid: str, request: Request):
     try:
-        return await _m(request).delete_episode(sid, eid)
+        return await _s(request, sid).delete_episode(sid, eid)
     except MovieError as exc:
         _fail(exc)
 
@@ -132,7 +144,7 @@ class StoryboardIn(BaseModel):
 
 @router.post("/{sid}/episodes/{eid}/storyboard")
 async def storyboard(sid: str, eid: str, body: StoryboardIn, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.write_storyboard(sid, eid, body.replace)
         return m.detail(sid)
@@ -147,7 +159,7 @@ class ShotAdd(BaseModel):
 @router.post("/{sid}/episodes/{eid}/shots")
 async def add_shot(sid: str, eid: str, body: ShotAdd, request: Request):
     try:
-        return await _m(request).add_shot(sid, eid, body.after)
+        return await _s(request, sid).add_shot(sid, eid, body.after)
     except MovieError as exc:
         _fail(exc)
 
@@ -168,7 +180,7 @@ class ShotPatch(BaseModel):
 @router.patch("/{sid}/episodes/{eid}/shots/{hid}")
 async def change_shot(sid: str, eid: str, hid: str, body: ShotPatch, request: Request):
     try:
-        return await _m(request).change_shot(sid, eid, hid, body.model_dump())
+        return await _s(request, sid).change_shot(sid, eid, hid, body.model_dump())
     except MovieError as exc:
         _fail(exc)
 
@@ -176,7 +188,7 @@ async def change_shot(sid: str, eid: str, hid: str, body: ShotPatch, request: Re
 @router.delete("/{sid}/episodes/{eid}/shots/{hid}")
 async def delete_shot(sid: str, eid: str, hid: str, request: Request):
     try:
-        return await _m(request).delete_shot(sid, eid, hid)
+        return await _s(request, sid).delete_shot(sid, eid, hid)
     except MovieError as exc:
         _fail(exc)
 
@@ -184,7 +196,7 @@ async def delete_shot(sid: str, eid: str, hid: str, request: Request):
 @router.post("/{sid}/episodes/{eid}/shots/{hid}/pick")
 async def pick_keyframe(sid: str, eid: str, hid: str, body: PickIn, request: Request):
     try:
-        return await _m(request).pick_keyframe(sid, eid, hid, body.file, body.keep)
+        return await _s(request, sid).pick_keyframe(sid, eid, hid, body.file, body.keep)
     except MovieError as exc:
         _fail(exc)
 
@@ -198,7 +210,7 @@ class ClipIn(BaseModel):
 @router.post("/{sid}/episodes/{eid}/shots/{hid}/clip")
 async def keep_clip(sid: str, eid: str, hid: str, body: ClipIn, request: Request):
     try:
-        return await _m(request).keep_clip(sid, eid, hid, body.kept, body.take, body.accept)
+        return await _s(request, sid).keep_clip(sid, eid, hid, body.kept, body.take, body.accept)
     except MovieError as exc:
         _fail(exc)
 
@@ -209,7 +221,7 @@ class ShotsIn(BaseModel):
 
 @router.post("/{sid}/episodes/{eid}/keyframes")
 async def keyframes(sid: str, eid: str, body: ShotsIn, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_keyframes(sid, eid, body.shots)
         return m.detail(sid)
@@ -219,7 +231,7 @@ async def keyframes(sid: str, eid: str, body: ShotsIn, request: Request):
 
 @router.post("/{sid}/episodes/{eid}/clips")
 async def clips(sid: str, eid: str, body: ShotsIn, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_clips(sid, eid, body.shots)
         return m.detail(sid)
@@ -229,7 +241,7 @@ async def clips(sid: str, eid: str, body: ShotsIn, request: Request):
 
 @router.post("/{sid}/episodes/{eid}/preview")
 async def preview(sid: str, eid: str, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_preview(sid, eid)
         return m.detail(sid)
@@ -246,7 +258,7 @@ class SpeakIn(BaseModel):
 
 @router.post("/{sid}/episodes/{eid}/voices")
 async def voices(sid: str, eid: str, body: SpeakIn, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_voices(sid, eid, body.shots, body.line)
         return m.detail(sid)
@@ -256,7 +268,7 @@ async def voices(sid: str, eid: str, body: SpeakIn, request: Request):
 
 @router.post("/{sid}/episodes/{eid}/sounds")
 async def sounds(sid: str, eid: str, body: ShotsIn, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_sounds(sid, eid, body.shots)
         return m.detail(sid)
@@ -266,7 +278,7 @@ async def sounds(sid: str, eid: str, body: ShotsIn, request: Request):
 
 @router.post("/{sid}/episodes/{eid}/cut")
 async def cut(sid: str, eid: str, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_cut(sid, eid)
         return m.detail(sid)
@@ -282,7 +294,7 @@ class LineAt(BaseModel):
 @router.post("/{sid}/episodes/{eid}/shots/{hid}/line")
 async def line_at(sid: str, eid: str, hid: str, body: LineAt, request: Request):
     try:
-        return await _m(request).set_line_at(sid, eid, hid, body.line, body.at)
+        return await _s(request, sid).set_line_at(sid, eid, hid, body.line, body.at)
     except MovieError as exc:
         _fail(exc)
 
@@ -297,14 +309,14 @@ class KeepIn(BaseModel):
 async def keep_sound(sid: str, eid: str, body: KeepIn, request: Request):
     """Keep lines or effects made before a change as they are."""
     try:
-        return await _m(request).keep_sound(sid, eid, body.what, body.shot, body.line)
+        return await _s(request, sid).keep_sound(sid, eid, body.what, body.shot, body.line)
     except MovieError as exc:
         _fail(exc)
 
 
 @router.post("/{sid}/theme/make")
 async def make_theme(sid: str, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_theme(sid)
         return m.detail(sid)
@@ -315,7 +327,7 @@ async def make_theme(sid: str, request: Request):
 @router.post("/{sid}/theme/pick")
 async def pick_theme(sid: str, body: PickIn, request: Request):
     try:
-        return await _m(request).pick_theme(sid, body.file, body.keep)
+        return await _s(request, sid).pick_theme(sid, body.file, body.keep)
     except MovieError as exc:
         _fail(exc)
 
@@ -323,7 +335,7 @@ async def pick_theme(sid: str, body: PickIn, request: Request):
 @router.post("/{sid}/cast/{cid}/voice")
 async def voice_clip(sid: str, cid: str, request: Request, file: UploadFile = File(...)):
     """A clip of a real voice (5-20 s of one person speaking) for a character."""
-    m = _m(request)
+    m = _s(request, sid)
     data = await file.read(MAX_VOICE_UPLOAD + 1)
     try:
         return await m.set_voice_clip(sid, cid, data, file.filename or "")
@@ -337,7 +349,7 @@ class JobIn(BaseModel):
 
 @router.post("/{sid}/jobs/cancel")
 async def cancel(sid: str, body: JobIn, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.load(sid)
         await m.cancel(sid, body.key)
@@ -349,7 +361,7 @@ async def cancel(sid: str, body: JobIn, request: Request):
 @router.get("/{sid}/file")
 async def file(sid: str, path: str, request: Request):
     try:
-        return FileResponse(_m(request).file(sid, path), headers={"Cache-Control": "private, max-age=31536000, immutable",
+        return FileResponse(_s(request, sid).file(sid, path), headers={"Cache-Control": "private, max-age=31536000, immutable",
                                                                    "X-Content-Type-Options": "nosniff"})
     except MovieError as exc:
         _fail(exc)
@@ -364,12 +376,13 @@ class MemberIn(BaseModel):
     strength: float | None = None
     voice: str | None = None            # the speech model's own voice ("" its default), or "clip" (0.73.0)
     expressiveness: float | None = None
+    character: str | None = None        # 0.111.0: a character from Characters (its id); "" in a change: let go of it
 
 
 @router.post("/{sid}/{kind}")
 async def add_member(sid: str, kind: str, body: MemberIn, request: Request):
     try:
-        return await _m(request).add_member(sid, _kind(kind), body.model_dump())
+        return await _s(request, sid).add_member(sid, _kind(kind), body.model_dump())
     except MovieError as exc:
         _fail(exc)
 
@@ -377,7 +390,7 @@ async def add_member(sid: str, kind: str, body: MemberIn, request: Request):
 @router.patch("/{sid}/{kind}/{iid}")
 async def change_member(sid: str, kind: str, iid: str, body: MemberIn, request: Request):
     try:
-        return await _m(request).change_member(sid, _kind(kind), iid, body.model_dump())
+        return await _s(request, sid).change_member(sid, _kind(kind), iid, body.model_dump())
     except MovieError as exc:
         _fail(exc)
 
@@ -385,14 +398,14 @@ async def change_member(sid: str, kind: str, iid: str, body: MemberIn, request: 
 @router.delete("/{sid}/{kind}/{iid}")
 async def delete_member(sid: str, kind: str, iid: str, request: Request):
     try:
-        return await _m(request).delete_member(sid, _kind(kind), iid)
+        return await _s(request, sid).delete_member(sid, _kind(kind), iid)
     except MovieError as exc:
         _fail(exc)
 
 
 @router.post("/{sid}/{kind}/{iid}/make")
 async def make_member(sid: str, kind: str, iid: str, request: Request):
-    m = _m(request)
+    m = _s(request, sid)
     try:
         m.make_member(sid, _kind(kind), iid)
         return m.detail(sid)
@@ -403,6 +416,6 @@ async def make_member(sid: str, kind: str, iid: str, request: Request):
 @router.post("/{sid}/{kind}/{iid}/pick")
 async def pick_member(sid: str, kind: str, iid: str, body: PickIn, request: Request):
     try:
-        return await _m(request).pick_member(sid, _kind(kind), iid, body.file, body.keep)
+        return await _s(request, sid).pick_member(sid, _kind(kind), iid, body.file, body.keep)
     except MovieError as exc:
         _fail(exc)

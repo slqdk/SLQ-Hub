@@ -7,9 +7,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Check, ChevronLeft, CircleStop, Clapperboard, Download, Menu, Mic, Music, Plus,
   RefreshCw, Scissors, Trash2, Upload, WandSparkles } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { jobText, linesToText, movieFile, queuedFor, textToLines, type CastMember, type CutSettings, type Episode,
-  type MovieJob, type MovieOptions, type MovieSet, type MovieStyle, type Series, type SeriesItem, type Shot,
-  type Variant } from "../lib/movies";
+import { jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, textToLines, type CastMember, type CharacterItem,
+  type CharacterList, type CutSettings, type Episode, type MovieJob, type MovieOptions, type MovieSet, type MovieStyle,
+  type Series, type SeriesItem, type Shot, type Variant } from "../lib/movies";
 import { linkProps, navigate } from "../lib/router";
 import { useApp } from "../state";
 import { ConfirmButton, Empty, Lamp, Tabs } from "../components/ui";
@@ -17,6 +17,16 @@ import { Draft, NumberDraft, PlayButton } from "../components/fields";
 
 type Act = (call: () => Promise<unknown>, done?: string) => Promise<unknown>;
 type Overview = { series: SeriesItem[]; options: MovieOptions };
+
+/** Movies' two lists (0.111.0): the series, and the characters any series can have. */
+export function MoviesTabs({ current }: { current: "series" | "characters" }) {
+  return (
+    <div className="tabs" role="tablist">
+      <a className="tab" role="tab" aria-selected={current === "series"} {...linkProps("/movies")}>Series</a>
+      <a className="tab" role="tab" aria-selected={current === "characters"} {...linkProps("/movies/characters")}>Characters</a>
+    </div>
+  );
+}
 
 export function MoviesView({ id, episode }: { id?: string; episode?: string }) {
   const { setSidebarOpen, toast } = useApp();
@@ -152,10 +162,11 @@ function SeriesList({ overview }: { overview: Overview }) {
   };
   return (
     <>
+      <MoviesTabs current="series" />
       <p className="lead">Short films made shot by shot. A series keeps its look, its cast (each character with
         their LoRA and voice), its sets and its theme. An episode goes from what happens to a storyboard, keyframes,
         clips, its sound and the cut - each stage stops for you: approve the storyboard, choose a keyframe for each
-        shot, keep each clip, listen to the lines.</p>
+        shot, keep each clip, listen to the lines. Make a character with its own LoRA under Characters.</p>
       <div className="row mv-new">
         <input className="input grow" placeholder="Name of a new series" value={name} maxLength={60}
           onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && create()} />
@@ -258,9 +269,20 @@ function EpisodesTab({ series, act }: { series: Series; act: Act }) {
 function Members({ series, options, kind, act }: { series: Series; options: MovieOptions; kind: "cast" | "sets";
   act: Act }) {
   const [name, setName] = useState("");
+  const [chars, setChars] = useState<CharacterItem[] | null>(null);
+  const [pick, setPick] = useState("");
   const items: (CastMember | MovieSet)[] = kind === "cast" ? series.cast : series.sets;
+  useEffect(() => {                                 // 0.111.0: the characters this user may put in a series
+    if (kind !== "cast") return;
+    api<CharacterList>("/hub/api/characters").then((l) => setChars([...l.mine, ...l.others]), () => setChars([]));
+  }, [kind]);
   const add = async () => {
     if (await act(() => api(`/hub/api/movies/${series.id}/${kind}`, { body: { name } }))) setName("");
+  };
+  const inCast = new Set(series.cast.map((c) => c.character).filter(Boolean));
+  const free = (chars ?? []).filter((c) => !inCast.has(c.id));
+  const addCharacter = async () => {
+    if (await act(() => api(`/hub/api/movies/${series.id}/cast`, { body: { character: pick } }))) setPick("");
   };
   return (
     <>
@@ -268,9 +290,22 @@ function Members({ series, options, kind, act }: { series: Series; options: Movi
         ? "Each character's sheet - the whole figure, front on - is what shots with several characters are combined from. A character with a LoRA gets it in every shot of their own."
         : "A picture of each place, empty: shots with several characters are combined from it and the characters' sheets."}</p>
       {items.map((it) => <MemberCard key={it.id} series={series} options={options} kind={kind} item={it} act={act} />)}
+      {kind === "cast" && (
+        <div className="row mv-new">
+          <select className="select grow" value={pick} onChange={(e) => setPick(e.target.value)}
+            aria-label="A character from Characters">
+            <option value="">{chars === null ? "Loading the characters" : free.length ? "A character from Characters"
+              : chars.length ? "Every character is in the cast" : "No characters yet - make one under Characters"}</option>
+            {free.map((c) => <option key={c.id} value={c.id}>{c.name}{c.mine ? "" : ` (${c.owner_name}'s)`} -
+              {" "}{STAGE_LABEL[c.stage].toLowerCase()}</option>)}
+          </select>
+          <button className="btn" disabled={!pick} onClick={addCharacter}><Plus size={15} /> Add to the cast</button>
+          <a className="btn quiet" {...linkProps("/movies/characters")}>Characters</a>
+        </div>
+      )}
       <div className="row mv-new">
         <input className="input grow" value={name} maxLength={60} onChange={(e) => setName(e.target.value)}
-          placeholder={kind === "cast" ? "Name of a character" : "Name of a set (Kitchen, Car ...)"}
+          placeholder={kind === "cast" ? "Or a character of this series only - its name" : "Name of a set (Kitchen, Car ...)"}
           onKeyDown={(e) => e.key === "Enter" && name.trim() && add()} />
         <button className="btn" disabled={!name.trim()} onClick={add}><Plus size={15} /> Add</button>
       </div>
@@ -289,6 +324,9 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
   const fam = family(series, options);
   const fitting = options.loras.filter((l) => l.base === fam);
   const notes = item.variants[0]?.notes ?? [];
+  const linked = !!c?.character;                     // 0.111.0: from Characters - its looks and LoRA follow it
+  const info = c?.character_info && !("gone" in c.character_info) ? c.character_info : null;
+  const loraName = c?.lora ? options.loras.find((l) => l.id === c.lora)?.name ?? c.lora : "";
   return (
     <div className="mv-member">
       <div className="mv-member-pic">
@@ -303,20 +341,36 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
           <ConfirmButton className="btn quiet small" confirmText={`Remove ${item.name}?`} label={`Remove ${item.name}`}
             onConfirm={() => act(() => api(base, { method: "DELETE" }))}><Trash2 size={14} /></ConfirmButton>
         </div>
+        {linked && (
+          <div className="row small" style={{ flexWrap: "wrap", gap: 6 }}>
+            <span className="tag ok">From Characters</span>
+            {info ? <a {...linkProps(`/movies/characters/${c!.character}`)}>{info.name}
+              {info.owner_name && !info.mine ? ` (${info.owner_name}'s)` : ""} - {STAGE_LABEL[info.stage].toLowerCase()}</a>
+              : <span className="faint">It is no longer in Characters.</span>}
+            <button type="button" className="link-btn" title="Keep it in this series as it is now, on its own"
+              onClick={() => act(() => api(base, { method: "PATCH", body: { character: "" } }))}>Let go</button>
+          </div>
+        )}
         <label className="field"><span>{c ? "Looks" : "What it looks like"}</span>
-          <Draft multiline rows={2} value={item.look} maxLength={600}
-            placeholder={c ? "tall, short brown hair, glasses, green jumper" : "a small Danish kitchen, white cupboards, a big fridge"}
-            onSave={(v) => act(() => api(base, { method: "PATCH", body: { look: v } }))} /></label>
+          {linked ? <div className="small">{item.look || "No description"} <span className="faint">- changed in Characters</span></div>
+            : <Draft multiline rows={2} value={item.look} maxLength={600}
+              placeholder={c ? "tall, short brown hair, glasses, green jumper" : "a small Danish kitchen, white cupboards, a big fridge"}
+              onSave={(v) => act(() => api(base, { method: "PATCH", body: { look: v } }))} />}</label>
         {c && (
           <div className="row mv-lora-row">
-            <label className="field grow"><span>LoRA</span>
-              <select className="select" value={c.lora}
-                onChange={(e) => act(() => api(base, { method: "PATCH", body: { lora: e.target.value } }))}>
-                <option value="">None - from the words</option>
-                {fitting.map((l) => <option key={l.id} value={l.id}>{l.name}{l.trigger ? ` (${l.trigger})` : ""}</option>)}
-                {c.lora && !fitting.some((l) => l.id === c.lora) && <option value={c.lora}>
-                  {options.loras.find((l) => l.id === c.lora)?.name ?? c.lora} - not for this picture model</option>}
-              </select></label>
+            {linked ? (
+              <div className="field grow"><span>LoRA</span>
+                <div className="small">{c.lora ? loraName : "Not trained yet - it comes by itself when it is"}</div></div>
+            ) : (
+              <label className="field grow"><span>LoRA</span>
+                <select className="select" value={c.lora}
+                  onChange={(e) => act(() => api(base, { method: "PATCH", body: { lora: e.target.value } }))}>
+                  <option value="">None - from the words</option>
+                  {fitting.map((l) => <option key={l.id} value={l.id}>{l.name}{l.trigger ? ` (${l.trigger})` : ""}</option>)}
+                  {c.lora && !fitting.some((l) => l.id === c.lora) && <option value={c.lora}>
+                    {options.loras.find((l) => l.id === c.lora)?.name ?? c.lora} - not for this picture model</option>}
+                </select></label>
+            )}
             <label className="field mv-strength"><span>Strength</span>
               <NumberDraft value={c.strength} min={0} max={2} step={0.05}
                 onSave={(v) => act(() => api(base, { method: "PATCH", body: { strength: v } }))} /></label>

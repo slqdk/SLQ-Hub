@@ -1,7 +1,9 @@
 """LoRAs for the picture models (0.49.0): small add-ons that teach a picture model a person, a thing or a style.
 
 The admin's alone (Søren: "LoRa is Admin only! also for using"): added in Settings -> Models, used in the admin's own
-chats. People (members), their devices and apps on the model API never see or use one.
+chats. People (members), their devices and apps on the model API never see or use one in a chat. Since 0.111.0 people
+use two kinds in Movies, and only there: a LoRA the admin marks "movies" (a style for their series), and the LoRA of a
+character in Movies -> Characters that they may see (their own, or one shared with everyone).
 
 A LoRA belongs to one model family - `base`, the family of the picture models it fits ("flux2-klein" (4B),
 "flux2-klein-9b", "qwen-image", "z-image", "chroma", "ernie-image", "sdxl"). The two klein sizes are families of their
@@ -192,8 +194,10 @@ class Loras:
     @staticmethod
     def _clean(name: str | None = None, base: str | None = None, trigger: str | None = None,
                strength: float | None = None, note: str | None = None, slider: bool | None = None,
-               is_slider: bool = False, category: str | None = None) -> dict:
+               is_slider: bool = False, category: str | None = None, movies: bool | None = None) -> dict:
         out: dict = {}
+        if movies is not None:          # 0.111.0: people may use it in Movies (a style LoRA for their series)
+            out["movies"] = bool(movies)
         if category is not None:
             out["category"] = " ".join(str(category).split())[:CATEGORY_MAX]
         if slider is not None:
@@ -267,7 +271,7 @@ class Loras:
             if entry is None:
                 raise LoraError("No such LoRA.", 404)
             fields = self._clean(**{k: v for k, v in changes.items() if k in ("name", "base", "trigger", "strength",
-                                                                             "note", "slider", "category")
+                                                                             "note", "slider", "category", "movies")
                                     and v is not None},
                                  is_slider=bool(entry.get("slider")))
             if "strength" not in fields:                      # no longer a slider: its strength back into 0-2

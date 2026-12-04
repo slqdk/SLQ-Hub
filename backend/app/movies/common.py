@@ -2,14 +2,66 @@
 stamps (studio.py makes the pictures and clips, sound.py the sound and the cut, cut.py says what goes where)."""
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
+import logging
 import math
 import secrets
 import time
 
+from fastapi import Request
+
+log = logging.getLogger(__name__)
+
 PRIORITY = "normal"                        # chats go first, then movies, then background work
 NARRATOR = "Narrator"
+
+# 0.111.0: who asked - the signed-in user of the request (routes.py and character_routes.py set it). A person sees
+# only their own series, and of the LoRAs only those the Hub lets people use in Movies (Studio.allowed_loras).
+ACTOR: contextvars.ContextVar[dict | None] = contextvars.ContextVar("movies_actor", default=None)
+
+
+def is_member(user: dict | None) -> bool:
+    from .. import auth
+    return auth.is_member(user)
+
+
+async def as_actor(request: Request):
+    """A dependency of Movies' and Characters' routes: the signed-in user is ACTOR while the request is answered,
+    and a person's jobs - the GPU jobs it asks for, and those of the jobs it starts (they copy the context) - carry
+    their user id (gpu/scheduler.JOB_META)."""
+    from ..gpu.scheduler import JOB_META
+    user = getattr(request.state, "user", None)
+    actor = ACTOR.set(user)
+    meta = JOB_META.set({"user_id": user["id"]} if user and is_member(user) else None)
+    try:
+        yield user
+    finally:
+        for var, token in ((JOB_META, meta), (ACTOR, actor)):
+            try:
+                var.reset(token)
+            except ValueError:               # ended in another context than it began: nothing of it stays here
+                var.set(None)
+
+
+async def pipeline_pictures(call) -> list[tuple[dict, bytes]]:
+    """The picture pipeline's pictures, with their bytes - and what it stored as uploads goes again: Movies keeps its
+    own copies (a series' folder, a character's), and deleting those frees them."""
+    from ..chats import store as chats
+    from ..projects import blobs
+    made: set[str] = set()
+    listening = chats.upload_listener.set(lambda sha, new: made.add(sha) if new else None)
+    try:
+        items = await call()
+        return [(it, blobs.read(it["sha"])) for it in items]
+    finally:
+        chats.upload_listener.reset(listening)
+        for sha in made:
+            try:
+                chats.forget_upload(sha)
+            except Exception:  # noqa: BLE001 - the rest still goes
+                log.exception("could not delete %s", sha[:12])
 
 
 class MovieError(Exception):

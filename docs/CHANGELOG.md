@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.111.0 - 2026-12-04
+
+- Movies -> Characters: a figure made once and used in any series, with a
+  LoRA of its own so it keeps one face from shot to shot. Describe it and
+  make four pictures - or use a picture of your own - and choose the
+  anchor. The Hub then makes 24 pictures of the same character from the
+  anchor (turned round, close up with expressions, in poses, places and
+  light), the chat model checks them against the anchor, and you keep,
+  drop or make again what you like.
+- Train the character's LoRA from the kept pictures, each captioned with
+  its recipe's words; choose a checkpoint by its sample pictures and it is
+  the character's LoRA.
+- A series' Cast can add a character from Characters: its name, looks,
+  LoRA and sheet come along, and its looks and LoRA follow it - a LoRA
+  trained later reaches the series by itself. Let go keeps it in the
+  series as it is.
+- Movies is everyone's: each person on the Hub has series of their own
+  (the menu's Movies in their app), and shared characters can be used by
+  all. A character made from a photo of a real person starts private.
+- A person's training waits for the admin, who starts it now or tonight
+  (01:00-06:00) - Movies, Characters shows what waits. A person's work on
+  the graphics card counts as theirs in Settings, Usage.
+- Settings, Models, LoRAs: "People may use it in Movies" for a style
+  LoRA their series can use. People never see the other LoRAs.
+
 ## 0.110.1 - 2026-11-30
 
 - A project linked to a repository: the top bar and Settings name the

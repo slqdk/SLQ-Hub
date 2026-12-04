@@ -862,13 +862,14 @@ export const SECTIONS: HelpSection[] = [
       },
       {
         id: "movies",
-        owner: true,
         title: "Short films, shot by shot",
         what: "Movies in the menu: a series keeps its look (the picture model, a style LoRA), its cast (each "
           + "character with their LoRA, sheet and voice), its sets and its theme music. An episode goes from what "
-          + "happens to a storyboard, keyframes, clips, its sound and the cut - and stops at each stage for you.",
+          + "happens to a storyboard, keyframes, clips, its sound and the cut - and stops at each stage for you. "
+          + "Everyone on the Hub has series of their own.",
         how: [
-          "Make a series, choose its look, add the cast and the sets, and make each one's picture - choose the best.",
+          "Make a series, choose its look, add the cast and the sets, and make each one's picture - choose the best. "
+            + "A character from Characters brings its LoRA and its sheet along.",
           "Give each character a voice: one of the speech model's, or a clip of a real voice (5-20 seconds of one "
             + "person speaking). Make the theme on the Look tab.",
           "Add an episode: say what happens, and the chat model writes the storyboard. Change the shots, then Approve.",
@@ -883,6 +884,28 @@ export const SECTIONS: HelpSection[] = [
           "A line starts by itself just after the one before; set its time on the shot when it should wait.",
           "The theme gets quieter by itself while someone speaks."],
         needs: ["images.generate"],
+      },
+      {
+        id: "characters",
+        title: "A character with its own LoRA",
+        what: "Movies, Characters: a figure - a person, an animal, a nisse - made once and used in any series, with a "
+          + "LoRA of its own so it keeps one face from shot to shot. Shared characters can be used by everyone on the "
+          + "Hub.",
+        how: [
+          "Describe it and make four pictures - or use a picture of your own - and choose the anchor: everything after "
+            + "it is made from that one picture.",
+          "Make the pictures: 24 of the same character from the anchor - turned round, up close with expressions, "
+            + "in poses, places and light. Check them: the chat model drops those that are not the same character. "
+            + "Keep, drop or make again what you like.",
+          "Train the LoRA from the kept pictures (10 at least, 20 or more is better). The admin's starts at once; "
+            + "anyone else's waits for the admin, who starts it now or tonight - a training holds the graphics card "
+            + "for an hour or more.",
+          "Choose a checkpoint by its sample pictures: it becomes the character's LoRA. Then add the character to a "
+            + "series' cast.",
+        ],
+        tips: ["A character made from a photo of a real person starts private - share it only if that person is happy "
+          + "with it.", "A new anchor makes the pictures from the one before out of date: make them again."],
+        needs: ["images.edit"],
       },
       {
         id: "personas",

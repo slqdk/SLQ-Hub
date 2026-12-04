@@ -2427,7 +2427,9 @@ files afterwards.
     is put first in the prompt when it is missing. The graph gets
     LoraLoaderModelOnly after the model's loader (LoraLoader for SDXL).
     People's chats, devices and apps never see or use a LoRA: the routes are
-    the owner's and the setting is not a device setting.
+    the owner's and the setting is not a device setting. (0.111.0: in Movies
+    people use the LoRAs marked `movies` and their characters' - §8 Movies for
+    everyone.)
   - **The picture menu decides (0.59.0).** The picture tools have no `model`
     or `loras` parameter any more: the model copied an earlier call's model
     and LoRAs into later calls, so the menu showed one model and another was
@@ -2457,7 +2459,8 @@ files afterwards.
     LoRAs -> Train a LoRA (`backend/app/training/`). A run is a folder in
     `data/training`: pictures with a caption beside each (the chat model
     writes them when it can see, through the queue; or typed), a trigger
-    word, a kind (thing, person, style), steps and rank. Start fetches the
+    word, a kind (thing, person, style - and character, 0.111.0: made by
+    Movies' Characters with its recipe's captions), steps and rank. Start fetches the
     base model's files into Hugging Face's cache in `models/hf` (the Hub
     does it: the trainer is offline like the other model containers), then
     takes the residency `train` as a background job until the training is
@@ -3921,7 +3924,8 @@ cannot do it well: the picture menu's LoRAs are the owner's (0.59.0), so the
 assistant cannot switch them per shot, and an episode's 25 pictures, 6 clips
 and the sounds would all go through the model's context. Movies is a page of
 its own (the menu's Movies; `app/movies/`, `views/MoviesView.tsx`), the
-owner's alone like LoRAs and training.
+owner's alone like LoRAs and training - until 0.111.0: everyone's, with
+Characters (below).
 
 - **A series** (`data/movies/<id>/series.json`, its files beside it) holds
   what every episode shares. Its look: the picture model (default Settings'),
@@ -4046,6 +4050,94 @@ owner's alone like LoRAs and training.
     episode has now - every shot, effect and line, spoken or not - each of
     them up to date; the page says what dated it, and keeps the silent
     preview a click away.
+
+### Characters (0.111.0)
+
+Søren, with nine pictures of a nisse from a chat - nine different nisser in one costume (age, hair, freckles, the
+hat's shape; one doll-sized in a boot; all in the same warm living room): "Er det muligt at lave en lora ud fra det,
+som jeg kan bruge til at lave en video, med tale?" - "Skal der være en sektion i movies, hvor man kan oprette
+karakterer måske med et enkelt prøvebillede først, og så hvis figur/personen/dyret er godkendt, så kan den lave
+billeder nok til at lave en Lora?" - and Movies, with the LoRAs made there, for everyone on the Hub, other people's
+too. Told him: a LoRA learns what its pictures share, so nine faces give an average that drifts from shot to shot,
+and the room gets baked in; the pictures must be one character, made from one picture. "Ja byg det gerne".
+
+Characters are Movies' library (the menu's Movies, tab Characters; `app/movies/characters.py`,
+`character_routes.py`, `views/CharactersView.tsx`), `data/characters/<id>/character.json` and `pics/`, out of the
+sandbox's reach. Four stages, each stopping for the owner, each result stored:
+
+1. **The anchor.** Four pictures from the words (`CASTING`: the whole figure, front on, on light grey; 896x1152,
+   portrait, so the face is big enough to keep) with the character's picture model (Settings' unless it names one),
+   or a picture of one's own (turned upright, at most 1536 px, as PNG) - a drawing, a picture from a chat, a photo.
+   One is chosen. Choosing another anchor gives it a new `anchor_id`: what was made from the one before is "old
+   anchor" (not deleted), and "Make the missing" makes it again.
+2. **The pictures** (`RECIPE`): 24 changes of the anchor - five turned round on grey (front, three-quarter both
+   ways, profile, back), eight faces and expressions (laughing, talking with the mouth open, surprised, sad, grumpy,
+   a face in profile, talking with a gesture), eight poses and places (waving, holding a present, on a chair,
+   walking, running, on the floor, pointing, jumping) and three of light and camera (night, a summer garden, from
+   above). Places are plain or ordinary: a LoRA learns the background too, so no place repeats, and grey and white
+   ones carry the figure alone. Each is `image_edit`'s change with the anchor as its one picture (`pipe.edit`: a
+   model that cannot change pictures hands it to one that can), prompt `SAME` - "The same character as in the
+   picture: <name>, <looks>. Keep the face, age, proportions, clothes and colours exactly as in the picture." - then
+   the recipe's words. Always from the anchor, never a change of a change (they drift). A job with a queue of slots,
+   as Movies' keyframes; "Again" for one. A failed one says why on itself, and the queue goes on.
+   **The check**: the chat model when it can see (Settings' default, as Training's captions) gets the anchor and one
+   picture and answers `{"same", "why"}` (a JSON schema, no thinking, through the queue at priority normal); one it
+   finds is not the same character is dropped - unless its owner kept or dropped it already (`keep_set`). Only
+   pictures not checked yet. The owner keeps or drops any picture in the end.
+3. **Training**: the kept pictures (10 at least - `MIN_KEEP`; 20 or more is better) as a training of the new kind
+   `character` (Training's `KINDS`, category Characters, `content` like a person, lr 1e-4), each captioned with its
+   recipe's words: `<trigger>, <words>` - the pose, the framing, the place, never the character itself, so the
+   trigger word takes the character (better than a vision caption here: the words are what was asked for, and cost
+   no card time). The trigger is made up from the name (`make_trigger`: "Nissen" -> "nissenq7k"). The base is the
+   klein its picture model needs (`BASE_OF`: 4B, 9B - the 9B base too - or 9B uncensored, whose captions its own text
+   encoder reads), or one chosen. Samples (`SAMPLES["character"]`): the whole figure on grey, talking in a close-up, a
+   new place from the side. A new training replaces the one before (its LoRAs stay in the list).
+   **Whose time**: the admin's starts at once (`Training.start`, the whole card through the queue). A person's waits
+   for the admin - "Waiting for you" at the top of the admin's Characters: Train now, Tonight or Decline (a note).
+   Tonight: `Characters.tick` every minute (a startup hook, as persona tasks) starts each between 01:00 and 06:00
+   local time (`local_tz`); they queue for the card one after the other. One that does not start goes back to
+   waiting, with why. Chat 251 waited 5 h 49 min behind a training: hence the admin's say. The owner can take a
+   waiting one back (its training goes) or stop a running one (its checkpoints stay, to choose from).
+4. **The LoRA**: a checkpoint chosen by its samples (`Training.use`) is the character's LoRA. The character's page
+   serves the samples itself (`/characters/<id>/sample`): Training's routes are the admin's.
+
+- **Whose**: a character is its maker's (`owner`, `owner_name`, `member`), shared with everyone by default - a
+  character from an uploaded photo marked "a real person" starts private, with a word on sharing it. A person sees
+  their own and the shared ones and changes only their own; the admin sees and changes all (to decide on a training,
+  and to help). People's lists say "Shared by others", the admin's "Other people's".
+- **In a series** (`studio.py`): Cast, "A character from Characters" adds a cast member with `character: <id>` - its
+  name (the series can rename it), looks and LoRA, and the character's sheet (its recipe's front picture when kept
+  and made from the anchor as it is now, else the anchor) copied into the series as a chosen variant (`from:
+  character`). `Studio.load` gives a linked member the character's looks and LoRA each time, so a LoRA trained later
+  reaches the series by itself (and makes what depended on it "before a change" - the stamps say so). Its looks and
+  LoRA are not changed in the series (400); "Let go" keeps it there as it is, on its own. A character deleted from
+  Characters is let go in every series first (`detach_character`): its LoRA, looks and sheet stay. A shared character
+  made private stays in the series that have it.
+- **Not verified on the card**: how well klein keeps a character over 24 changes of one picture (the likeness of the
+  profile and back views especially), how often Qwen3.8's check is wrong, the training's time on klein 9B (4.4 s a
+  step was klein 4B), and whether LoRAs trained on these synthetic pictures pull the model toward their grey
+  backgrounds. The recipe's words are English (klein's text encoder reads English best); the places are ordinary on
+  purpose. The list Søren got in the chat for doing it by hand had snow in five places, for a nisse; the recipe
+  leaves the season out, to fit any character.
+
+### Movies for everyone (0.111.0)
+
+Movies was the owner's alone (0.72.0). Since 0.111.0 a person's app has Movies in its menu (`PersonApp`: the same
+`MoviesView` and `CharactersView`, by the path) and the gate lets people reach `/hub/api/movies` and
+`/hub/api/characters`:
+- A series has an `owner` (a user id); one from before has none and is the admin's. Each user lists and opens only
+  their own (`Studio.owns`, the routes' `_s`: another's is a 404 - the admin's included). A person's series lives on
+  the Hub like the owner's (`data/movies/<id>`): its pictures and clips cannot live on a phone.
+- LoRAs: a person picks only those people may use in Movies (`Studio.allowed_loras`) - the LoRAs the admin marks
+  "People may use it in Movies" (Settings -> Models -> LoRAs, `movies` on the entry; meant for a style, not a real
+  person's LoRA) and the LoRAs of the characters they may see. The options list only those; setting another is a
+  400. The LoRA list and the chats' picture menu stay the admin's.
+- **Whose time on the card**: `as_actor` (a dependency of both routers) sets `ACTOR` and, for a person,
+  `gpu/scheduler.JOB_META` = `{"user_id": ...}` for the request; jobs it starts are asyncio tasks, which copy the
+  context, so every GPU job of theirs - pictures, clips, the storyboard, the check - carries their user id: Settings
+  -> Usage counts it as theirs and the queue shows them their own jobs. A person's character training gets it as
+  `Training.start(meta=...)`. The owner's Movies jobs count as before ("movies").
+- Not built: sharing a series, or the admin seeing people's series; a person's quota on the card.
 
 ### Personas (0.74.0)
 
@@ -4510,11 +4602,17 @@ new chat, the 3D button at the top.
   behind HTTPS. Failed sign-ins are throttled per address.
 - **People.** The gate lets a person's session reach only `MEMBER_ROUTES`
   (models, a few settings, skills, the queue and its events, their own
-  password, their device turns); everything else is 403, the sync API and
+  password, their device turns, and since 0.111.0 Movies and Characters);
+  everything else is 403, the sync API and
   the model API refuse it. A person limited to the home network is signed
   out anywhere else, and refused at sign-in from outside before the password
   is checked. Device turns are bound to their user; pictures are served to a
   person only from their own turns. Others' queue jobs show as "Another job".
+  Movies' routes answer a series only to its owner (404 to anyone else, the
+  admin included); Characters' answer a character to its owner, to everyone
+  when it is shared, and to the admin; only its owner and the admin change
+  it. A person sets only the LoRAs people may use in Movies (the admin's
+  "movies" mark, the visible characters' LoRAs) - never the LoRA list itself.
 - **People's code** (only with "May run code", and only where the sandbox
   reports Landlock) runs through `confine.py`: read and write beneath the
   turn folder (its home and `TMPDIR` are in it), read the system (`/usr`,
@@ -4969,6 +5067,11 @@ whether the work lives up to what is expected.
   `COMFY_ARGS` in `.env` is the knob (`--cache-none`, `--reserve-vram`). Also
   how the models do with Danish prompts (umt5 is multilingual; Wan learnt
   from English and Chinese captions).
+- **Characters** (0.111.0, §8): not run on the card. Unknown: how well klein keeps one character over the recipe's 24
+  changes of an anchor (the profile and the back most), how often Qwen3.8's check calls a right picture wrong or a
+  wrong one right, a character training's time on klein 9B in 8 bit (4.4 s a step was measured on klein 4B), whether
+  a LoRA from these pictures pulls pictures toward their plain grey and white backgrounds, and how two people's jobs
+  share the card in practice (both at priority normal).
 - **Movies** (0.72.0, §8): not run on the card. Unknown: whether klein's
   combined shots keep the characters recognisable from their sheets (if not,
   a pass per character with its own LoRA over its part of the picture), how

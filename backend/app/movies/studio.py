@@ -40,8 +40,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from . import cut as C
-from .common import (NARRATOR, PRIORITY, MovieError, _by_id, _given, _id, _now, _number, _para, _stamp, _text,
-                     _whole)
+from .common import (ACTOR, NARRATOR, PRIORITY, MovieError, _by_id, _given, _id, _now, _number, _para, _stamp, _text,
+                     _whole, is_member, pipeline_pictures)
 from .sound import SoundJobs
 
 log = logging.getLogger(__name__)
@@ -493,7 +493,65 @@ class Studio(SoundJobs):
                 for i, ln in enumerate(sh.get("lines") or []):
                     if not ln.get("id"):
                         ln["id"] = "l" + _stamp(sh.get("id"), i, ln.get("who"), ln.get("text"))[:6]
+        lib = self.hub.extras.get("characters")
+        for c in data.get("cast") or []:          # 0.111.0: a character from Characters - its LoRA and looks follow it
+            ch = lib.peek(c["character"]) if lib is not None and c.get("character") else None
+            if ch is not None:
+                c["look"], c["lora"] = ch.get("look") or "", ch.get("lora") or ""
         return data
+
+    # ------------------------------------------------------------ whose (0.111.0)
+    @staticmethod
+    def owns(series: dict, user: dict | None) -> bool:
+        """A series is its maker's; one from before 0.111.0 (no owner) is the admin's."""
+        if user is None:
+            return False
+        if series.get("owner") is None:
+            return not is_member(user)
+        return series.get("owner") == user.get("id")
+
+    def check(self, sid: str, user: dict | None) -> dict:
+        s = self.load(sid)
+        if not self.owns(s, user):
+            raise MovieError("No such series.", 404)
+        return s
+
+    def allowed_loras(self) -> set[str] | None:
+        """The LoRAs the one who asks may use here: all for the admin (None); for a person, those the Hub lets people
+        use in Movies and their characters' (characters.py)."""
+        user = ACTOR.get()
+        if user is None or not is_member(user):
+            return None
+        lib = self.hub.extras.get("characters")
+        return lib.visible_loras(user) if lib is not None else set()
+
+    def _lora_ok(self, lora: str) -> None:
+        store = self.hub.extras.get("loras")
+        allowed = self.allowed_loras()
+        if store is None or store.get(lora) is None or (allowed is not None and lora not in allowed):
+            raise MovieError("That LoRA is not there (Settings -> Models -> LoRAs)." if allowed is None
+                             else "That LoRA is not one people may use in Movies.")
+
+    async def detach_character(self, cid: str, character: dict) -> int:
+        """A character leaves Characters: each series that has it keeps it as it is now - its LoRA, its looks and its
+        sheet - as a cast member of its own. -> how many series."""
+        n = 0
+        if not self.root.is_dir():
+            return 0
+        for d in self.root.iterdir():
+            try:
+                s = self.load(d.name)
+            except MovieError:
+                continue
+            if not any(c.get("character") == cid for c in s.get("cast") or []):
+                continue
+            async with self.edit(d.name) as s2:
+                for c in s2["cast"]:
+                    if c.get("character") == cid:
+                        c["look"], c["lora"] = character.get("look") or "", character.get("lora") or ""
+                        c.pop("character", None)
+            n += 1
+        return n
 
     def _save(self, series: dict) -> None:
         d = self._dir(series["id"])
@@ -571,13 +629,16 @@ class Studio(SoundJobs):
                 sub.rmdir()
 
     # ------------------------------------------------------------ series
-    def list(self) -> list[dict]:
+    def list(self, user: dict | None = None) -> list[dict]:
+        """The series of the one who asks (0.111.0: everyone has their own)."""
         out = []
         if self.root.is_dir():
             for d in self.root.iterdir():
                 try:
                     s = self.load(d.name)
                 except MovieError:
+                    continue
+                if user is not None and not self.owns(s, user):
                     continue
                 cover = next((c["sheet"] for c in s["cast"] if c.get("sheet")), "") or \
                     next((k["picture"] for k in s["sets"] if k.get("picture")), "")
@@ -594,8 +655,10 @@ class Studio(SoundJobs):
                   for e in (pipe.installed("generate") if pipe else [])]
         default = pipe.chosen(None) if pipe else ""
         default_entry = pipe.entry(default) if pipe else None
+        allowed = self.allowed_loras()              # a person: only those people may use in Movies (0.111.0)
         loras = [{k: x.get(k) for k in ("id", "name", "base", "base_label", "trigger", "strength", "slider",
-                                        "category")} for x in (store.list() if store else [])]
+                                        "category")} for x in (store.list() if store else [])
+                 if allowed is None or x["id"] in allowed]
         videos = [{"id": e["id"], "name": e["name"]} for e in (video.installed("i2v") if video else [])]
         from ..audio.pipeline import LANGUAGE_NAMES
         writer = self.writer()
@@ -606,13 +669,15 @@ class Studio(SoundJobs):
                 "writer": (writer.get("name") or writer["id"]) if writer else "", "formats": list(FORMATS),
                 "languages": list(LANGUAGE_NAMES.values()), "defaults": DEFAULT_STYLE}
 
-    def create(self, name: str) -> dict:
+    def create(self, name: str, owner: dict | None = None) -> dict:
         name = _text(name, NAME_MAX)
         if not name:
             raise MovieError("Give the series a name.")
         sid = secrets.token_hex(4)
         series = {"id": sid, "name": name, "created": _now(), "updated": _now(), "style": dict(DEFAULT_STYLE),
                   "cast": [], "sets": [], "episodes": []}
+        if owner is not None:                      # 0.111.0: whose it is
+            series["owner"] = owner["id"]
         self._save(series)
         return self.detail(sid)
 
@@ -620,6 +685,14 @@ class Studio(SoundJobs):
         series = self.load(sid)
         out = view(series, self.env(series))
         out["audio"] = self.audio_info(series)
+        lib = self.hub.extras.get("characters")
+        for c in out["cast"]:                      # 0.111.0: a character from Characters - where it is now
+            if c.get("character"):
+                ch = lib.peek(c["character"]) if lib is not None else None
+                me = ACTOR.get()
+                c["character_info"] = ({"name": ch["name"], "stage": lib.stage(ch), "owner_name": ch.get("owner_name")
+                                        or "", "mine": bool(me) and ch.get("owner") == me.get("id"),
+                                        "lora": ch.get("lora") or ""} if ch else {"gone": True})
         out["jobs"] = {key: {**self.live.get((sid, key), {}), "queued": list(self.queues.get((sid, key), []))}
                        for (s, key), task in self.tasks.items() if s == sid and not task.done()}
         out["errors"] = {key: err for (s, key), err in self.errors.items() if s == sid}
@@ -677,9 +750,8 @@ class Studio(SoundJobs):
                 out[key] = value
             elif key == "lora":
                 value = str(value or "")
-                store = self.hub.extras.get("loras")
-                if value and (store is None or store.get(value) is None):
-                    raise MovieError("That LoRA is not there (Settings -> Models -> LoRAs).")
+                if value:
+                    self._lora_ok(value)
                 out[key] = value
             elif key == "strength":
                 out[key] = _strength(_given(value, "The strength"), 0.8)
@@ -713,25 +785,59 @@ class Studio(SoundJobs):
 
     # ------------------------------------------------------------ cast and sets
     async def add_member(self, sid: str, kind: str, fields: dict) -> dict:
+        ch = self._character(fields.get("character")) if kind == "cast" and fields.get("character") else None
         async with self.edit(sid) as s:
             items = s["cast"] if kind == "cast" else s["sets"]
             if len(items) >= (MAX_CAST if kind == "cast" else MAX_SETS):
                 raise MovieError(f"A series has at most {MAX_CAST if kind == 'cast' else MAX_SETS} of these.")
+            if ch is not None and any(c.get("character") == ch["id"] for c in items):
+                raise MovieError(f"{ch['name']} is in the cast already.")
             item = {"id": _id("c" if kind == "cast" else "k"), "name": "", "look": "", "variants": []}
             if kind == "cast":
                 item.update(lora="", strength=1.0, sheet="", sheet_stamp="", voice="",
                             expressiveness=C.DEFAULT_EXPRESSIVENESS)
             else:
                 item.update(picture="", picture_stamp="")
+            if ch is not None:                      # 0.111.0: from Characters - its name, looks and LoRA
+                fields = {**{k: v for k, v in fields.items() if k not in ("look", "lora", "character")},
+                          "name": fields.get("name") or ch["name"]}
+                item.update(character=ch["id"], look=ch.get("look") or "", lora=ch.get("lora") or "")
             item.update(self._clean_member(s, kind, fields, item["id"]))
             if not item["name"]:
                 raise MovieError("Give it a name.")
+            if ch is not None:
+                self._sheet_from(s, item, ch)
             items.append(item)
         return self.detail(sid)
+
+    def _character(self, cid) -> dict:
+        """A character from Characters that the one who asks may put in a series."""
+        lib = self.hub.extras.get("characters")
+        if lib is None:
+            raise MovieError("This Hub has no Characters.")
+        return lib.get(str(cid), ACTOR.get())
+
+    def _sheet_from(self, series: dict, item: dict, ch: dict) -> None:
+        """The character's own sheet (its recipe's front picture, else its anchor) as the cast member's chosen sheet:
+        a copy in the series, so it stays when the character goes. Pictures in the series' look can be made too."""
+        lib = self.hub.extras["characters"]
+        rel = lib.sheet_of(ch)
+        if not rel:
+            return
+        try:
+            data = lib.file(ch["id"], rel).read_bytes()
+        except MovieError:
+            return
+        file = self._put(series["id"], f"cast/{item['id']}-{secrets.token_hex(3)}-1.png", data)
+        stamp = sheet_plan(series, item, self.env(series))["stamp"]
+        item["variants"] = self._trim([{"file": file, "stamp": stamp, "made": _now(), "from": "character"},
+                                       *(item.get("variants") or [])], item.get("sheet") or "")
+        item["sheet"], item["sheet_stamp"] = file, stamp
 
     def _clean_member(self, series: dict, kind: str, fields: dict, iid: str) -> dict:
         out: dict = {}
         items = series["cast"] if kind == "cast" else series["sets"]
+        linked = kind == "cast" and bool((_by_id(items, iid) or {}).get("character"))
         if "name" in fields and fields["name"] is not None:
             name = _text(fields["name"], NAME_MAX)
             if not name:
@@ -739,14 +845,17 @@ class Studio(SoundJobs):
             if any(x["name"].lower() == name.lower() and x["id"] != iid for x in items):
                 raise MovieError(f"There is already one called {name}.")
             out["name"] = name
+        if linked and (fields.get("look") is not None or fields.get("lora") is not None) \
+                and fields.get("character") != "":
+            raise MovieError("Its looks and LoRA come from Characters - change them there, or let go of the "
+                             "character first.")
         if fields.get("look") is not None:
             out["look"] = _text(fields["look"], WORDS_MAX)
         if kind == "cast":
             if fields.get("lora") is not None:
                 lora = str(fields["lora"] or "")
-                store = self.hub.extras.get("loras")
-                if lora and (store is None or store.get(lora) is None):
-                    raise MovieError("That LoRA is not there (Settings -> Models -> LoRAs).")
+                if lora:
+                    self._lora_ok(lora)
                 out["lora"] = lora
             if fields.get("strength") is not None:
                 out["strength"] = _strength(_given(fields["strength"], "The strength"), 1.0)
@@ -765,7 +874,10 @@ class Studio(SoundJobs):
     async def change_member(self, sid: str, kind: str, iid: str, fields: dict) -> dict:
         async with self.edit(sid) as s:
             item = self._member(s, kind, iid)
+            letting_go = kind == "cast" and fields.get("character") == "" and item.get("character")
             item.update(self._clean_member(s, kind, fields, iid))
+            if letting_go:                          # 0.111.0: a cast member of its own, as it is now
+                item.pop("character", None)
         return self.detail(sid)
 
     async def delete_member(self, sid: str, kind: str, iid: str) -> dict:
@@ -826,20 +938,7 @@ class Studio(SoundJobs):
     async def _pictures(self, call) -> list[tuple[dict, bytes]]:
         """The picture pipeline's pictures, with their bytes - and what it stored as uploads goes again: the
         series keeps its own copies (and deleting a series frees them)."""
-        from ..chats import store as chats
-        from ..projects import blobs
-        made: set[str] = set()
-        listening = chats.upload_listener.set(lambda sha, new: made.add(sha) if new else None)
-        try:
-            items = await call()
-            return [(it, blobs.read(it["sha"])) for it in items]
-        finally:
-            chats.upload_listener.reset(listening)
-            for sha in made:
-                try:
-                    chats.forget_upload(sha)
-                except Exception:  # noqa: BLE001 - the rest still goes
-                    log.exception("could not delete %s", sha[:12])
+        return await pipeline_pictures(call)
 
     async def _make_member(self, sid: str, kind: str, iid: str) -> None:
         key = (sid, f"{kind}:{iid}")
@@ -1117,12 +1216,13 @@ class Studio(SoundJobs):
                      sampling={"max_tokens": 4000},
                      response_format={"type": "json_schema", "json_schema": {"name": "storyboard",
                                                                              "schema": STORYBOARD_SCHEMA}})
-        from ..gpu.scheduler import SchedulerError
+        from ..gpu.scheduler import JOB_META, SchedulerError
         from ..llm.client import LlmError
         try:
+            # the owner's time on the card - or, for a person's series, theirs (JOB_META carries their user id)
             ticket = await self.hub.scheduler.acquire("movies", "storyboard", self.hub.model_need(entry["id"]),
                                                       "interactive", label=f"Storyboard: {e['title']}"[:80],
-                                                      meta={"who": "owner"})
+                                                      meta=None if JOB_META.get() else {"who": "owner"})
             try:
                 acc = Accumulator()
                 async for chunk in self.hub.llm.stream_chat(self.hub.main_url, pl):

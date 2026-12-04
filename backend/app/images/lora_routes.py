@@ -75,6 +75,7 @@ class LoraPatch(BaseModel):
     note: str | None = None
     slider: bool | None = None
     category: str | None = None          # 0.70.0: "" for none
+    movies: bool | None = None           # 0.111.0: people may use it in Movies
 
 
 @router.patch("/loras/{lid}")

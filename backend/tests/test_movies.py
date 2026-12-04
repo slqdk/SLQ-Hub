@@ -418,12 +418,16 @@ async def test_a_job_can_be_stopped_and_a_failure_is_said(signed_in, app, fakes)
     assert (await signed_in.get(f"{API}/{sid}")).status_code == 404
 
 
-async def test_people_cannot_reach_movies(signed_in, app):
+async def test_people_reach_movies_but_not_the_owners_series(signed_in, app):
+    """0.111.0: Movies is everyone's - a person has series of their own (tests/test_characters.py has the rest)."""
+    sid = (await ok(await signed_in.post(API, json={"name": "Hjemme hos os"}, headers=ORIGIN)))["id"]
     await add_person(signed_in)
     async with client_from(app) as phone:
         await sign_in(phone)
-        assert (await phone.get(API)).status_code in (401, 403)
-        assert (await phone.post(API, json={"name": "x"}, headers=ORIGIN)).status_code in (401, 403)
+        assert (await ok(await phone.get(API)))["series"] == []
+        assert (await phone.get(f"{API}/{sid}")).status_code == 404
+        assert (await phone.post(f"{API}/{sid}/episodes", json={"title": "x"}, headers=ORIGIN)).status_code == 404
+        assert (await ok(await phone.post(API, json={"name": "x"}, headers=ORIGIN)))["name"] == "x"
 
 
 def test_the_join_command_and_the_plans():
