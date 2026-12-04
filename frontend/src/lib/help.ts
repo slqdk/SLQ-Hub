@@ -868,8 +868,9 @@ export const SECTIONS: HelpSection[] = [
           + "happens to a storyboard, keyframes, clips, its sound and the cut - and stops at each stage for you. "
           + "Everyone on the Hub has series of their own.",
         how: [
-          "Make a series, choose its look, add the cast and the sets, and make each one's picture - choose the best. "
-            + "A character from Characters brings its LoRA and its sheet along.",
+          "Make a series - give it a name and choose its style (cartoon or photo-real) and format (portrait for "
+            + "reels, landscape or square); the Look tab changes them later. Add the cast and the sets, and make each "
+            + "one's picture - choose the best. A character from Characters brings its LoRA and its sheet along.",
           "Give each character a voice: one of the speech model's, or a clip of a real voice (5-20 seconds of one "
             + "person speaking). Make the theme on the Look tab.",
           "Add an episode: say what happens, and the chat model writes the storyboard. Change the shots, then Approve.",

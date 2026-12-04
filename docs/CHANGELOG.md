@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.115.0 - 2026-12-04
+
+- Movies: a new series asks for its style - Cartoon or Photo-real - and its
+  format - Portrait 9:16 (reels), Landscape 16:9 or Square - before it is
+  made. The style's words go on every picture and clip; both can still be
+  changed on the series' Look tab. Before, every series started as a
+  cartoon in portrait.
+
 ## 0.114.0 - 2026-12-04
 
 - Add from Hugging Face goes up to 512K and 1M of context, as far as the

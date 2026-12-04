@@ -86,6 +86,7 @@ export interface MovieOptions {
   talk_model: string;       // 0.112.0: the speech-to-video model for talking shots ("" for none downloaded)
   writer: string;
   formats: string[];
+  styles?: Record<string, string>;   // 0.115.0: the words a new series starts with, by style (cartoon, photo)
   languages: string[];
   defaults: MovieStyle;
 }

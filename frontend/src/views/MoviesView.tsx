@@ -150,12 +150,20 @@ function family(series: Series, options: MovieOptions): string {
 
 // ---------------------------------------------------------------- the list
 
+// 0.115.0: what a new series asks for - its style and its format (both on the Look tab afterwards)
+const STYLE_CHOICES = [{ id: "cartoon", label: "Cartoon" }, { id: "photo", label: "Photo-real" }];
+const FORMAT_CHOICES = [{ id: "portrait", label: "Portrait 9:16 (reels)" }, { id: "landscape", label: "Landscape 16:9" },
+  { id: "square", label: "Square" }];
+
 function SeriesList({ overview }: { overview: Overview }) {
   const { toast } = useApp();
   const [name, setName] = useState("");
+  const [style, setStyle] = useState("");
+  const [format, setFormat] = useState("");
+  const ready = !!name.trim() && !!style && !!format;
   const create = async () => {
     try {
-      const s = await api<Series>("/hub/api/movies", { body: { name } });
+      const s = await api<Series>("/hub/api/movies", { body: { name, style, format } });
       navigate(`/movies/${s.id}`);
     } catch (e) {
       toast((e as Error).message, "fault");
@@ -168,10 +176,29 @@ function SeriesList({ overview }: { overview: Overview }) {
         their LoRA and voice), its sets and its theme. An episode goes from what happens to a storyboard, keyframes,
         clips, its sound and the cut - each stage stops for you: approve the storyboard, choose a keyframe for each
         shot, keep each clip, listen to the lines. Make a character with its own LoRA under Characters.</p>
-      <div className="row mv-new">
-        <input className="input grow" placeholder="Name of a new series" value={name} maxLength={60}
-          onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && create()} />
-        <button className="btn primary" disabled={!name.trim()} onClick={create}><Plus size={15} /> New series</button>
+      <div className="mv-new-series">
+        <div className="row mv-new">
+          <input className="input grow" placeholder="Name of a new series" value={name} maxLength={60}
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && create()} />
+          <button className="btn primary" disabled={!ready} onClick={create}
+            title={ready ? undefined : "Give it a name, and choose its style and format"}><Plus size={15} /> New series</button>
+        </div>
+        {name.trim() && <>
+          <div className="field"><span>Style</span>
+            <div className="mv-chips" role="radiogroup" aria-label="Style">
+              {STYLE_CHOICES.map((c) => <button key={c.id} type="button" role="radio" aria-checked={style === c.id}
+                className={`mv-chip${style === c.id ? " on" : ""}`} onClick={() => setStyle(c.id)}>{c.label}</button>)}
+            </div>
+            {style && overview.options.styles?.[style] && <small>On every picture and clip: {overview.options.styles[style]}</small>}
+          </div>
+          <div className="field"><span>Format</span>
+            <div className="mv-chips" role="radiogroup" aria-label="Format">
+              {FORMAT_CHOICES.map((c) => <button key={c.id} type="button" role="radio" aria-checked={format === c.id}
+                className={`mv-chip${format === c.id ? " on" : ""}`} onClick={() => setFormat(c.id)}>{c.label}</button>)}
+            </div>
+            <small>Both can be changed later on the series' Look tab.</small>
+          </div>
+        </>}
       </div>
       {!overview.options.models.length && <div className="callout">No picture model is downloaded yet (Settings,
         Models).</div>}

@@ -56,10 +56,16 @@ class NameIn(BaseModel):
     name: str
 
 
+class SeriesIn(BaseModel):
+    name: str
+    style: str | None = None            # 0.115.0: cartoon or photo
+    format: str | None = None           # portrait, landscape or square
+
+
 @router.post("")
-async def create(body: NameIn, request: Request):
+async def create(body: SeriesIn, request: Request):
     try:
-        return _m(request).create(body.name, ACTOR.get())
+        return _m(request).create(body.name, ACTOR.get(), body.style, body.format)
     except MovieError as exc:
         _fail(exc)
 

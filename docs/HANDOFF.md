@@ -4,7 +4,17 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.114.0)
+## Next session - start here (written 2026-12-04, at 0.115.0)
+
+**0.115.0 (2026-12-04): a new series asks for its style and format - pushed, not yet installed.** Søren, 12:35, with a
+screenshot of Julenissen's set "Julestuen" ("A nice an cozy real Danish Livingroom ...") drawn as a cartoon: "Hvorfor
+laver den cartoons? Kan man vælge det? Kan man også vælge om billedet skal være portrait eller landscape?" Told him: the
+series' Look tab - Style words (the cartoon words every series started with) and Format; offered asking at creation,
+"Ja gør det". Built: `studio.STYLES` (cartoon, photo), `create(style, format)` checked, `options.styles`, the form's
+Style and Format choices (labelled buttons; New series waits for both). Test: `test_a_new_series_starts_with_the_style_
+and_format_chosen` (photo + landscape; a name alone gives the old defaults; others refused). Seen in headless Chrome:
+the choices appear with the name, the button waits for both, the made series' Look tab has the photo words and
+landscape. Not seen on the card: how photo-real the words make klein's pictures.
 
 **0.114.0 (2026-12-04): the context counted, experts in RAM for a long one - pushed, not yet installed.** Søren,
 12:08: "32k context er jo aaalt for lidt.. Qwen 4 understøtter op til 1 mill"; told him what fits (256K in q4_0 at

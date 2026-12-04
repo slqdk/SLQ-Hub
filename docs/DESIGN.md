@@ -4005,7 +4005,12 @@ owner's alone like LoRAs and training - until 0.111.0: everyone's, with
 Characters (below).
 
 - **A series** (`data/movies/<id>/series.json`, its files beside it) holds
-  what every episode shares. Its look: the picture model (default Settings'),
+  what every episode shares. Since 0.115.0 the new-series form asks for its
+  style (`STYLES`: cartoon - the words it always had - or photo, "photo-real,
+  natural light, realistic textures and colours, 35 mm photo") and its format
+  first (Søren, 2026-12-04, at a cartoon living room he had described as
+  real: "Hvorfor laver den cartoons? Kan man vælge det?"); an app that sends
+  only a name gets the old defaults. Its look: the picture model (default Settings'),
   a style LoRA and its strength, style words (on every picture and clip),
   the format (portrait 720×1280 for reels, landscape, square), how many
   pictures to choose from (1-4), the video model and quality, the longest

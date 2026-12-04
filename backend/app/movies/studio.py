@@ -77,10 +77,14 @@ TALK_RULE = ("A character who speaks in the picture faces the camera, and the sh
              "picture are heard over it.")
 NO_TALK_RULE = ("A character who speaks is off-screen or seen from behind, or only mumbles with a closed mouth - the "
                 "video has no lip sync.")
+# 0.115.0: the look a new series starts with - asked when it is made (Søren: "Hvorfor laver den cartoons? Kan man
+# vælge det?"). The words go on every picture and clip; the Look tab changes them later.
+STYLES = {"cartoon": "2D cartoon, bold clean outlines, flat bright colours, simple shapes, expressive faces",
+          "photo": "photo-real, natural light, realistic textures and colours, 35 mm photo"}
 DEFAULT_STYLE = {
     "model": "",                           # the picture model ("": Settings -> Images)
     "lora": "", "strength": 0.8,           # the style LoRA, on every picture
-    "words": "2D cartoon, bold clean outlines, flat bright colours, simple shapes, expressive faces",
+    "words": STYLES["cartoon"],
     "format": "portrait",
     "variants": 4,                         # pictures to choose from per shot, sheet and set
     "video_model": "",                     # "": Settings -> Assistant -> Video's model for a video from a picture
@@ -703,15 +707,23 @@ class Studio(SoundJobs):
                                                     "family": family(default_entry)},
                 "loras": loras, "video_models": videos, "talk_model": talk,
                 "default_video": video.chosen("i2v")["name"] if video and video.available("i2v") else "",
-                "writer": (writer.get("name") or writer["id"]) if writer else "", "formats": list(FORMATS),
+                "writer": (writer.get("name") or writer["id"]) if writer else "", "formats": list(FORMATS), "styles": STYLES,
                 "languages": list(LANGUAGE_NAMES.values()), "defaults": DEFAULT_STYLE}
 
-    def create(self, name: str, owner: dict | None = None) -> dict:
+    def create(self, name: str, owner: dict | None = None, style: str | None = None,
+               format: str | None = None) -> dict:
+        """style (0.115.0): cartoon or photo - the words on every picture; format: portrait, landscape or square.
+        Left out: the defaults (a cartoon in portrait, as before)."""
         name = _text(name, NAME_MAX)
         if not name:
             raise MovieError("Give the series a name.")
+        if style is not None and style not in STYLES:
+            raise MovieError(f"The style is one of {', '.join(STYLES)}.")
+        if format is not None and format not in FORMATS:
+            raise MovieError(f"The format is one of {', '.join(FORMATS)}.")
         sid = secrets.token_hex(4)
-        series = {"id": sid, "name": name, "created": _now(), "updated": _now(), "style": dict(DEFAULT_STYLE),
+        look = {**DEFAULT_STYLE, **({"words": STYLES[style]} if style else {}), **({"format": format} if format else {})}
+        series = {"id": sid, "name": name, "created": _now(), "updated": _now(), "style": look,
                   "cast": [], "sets": [], "episodes": []}
         if owner is not None:                      # 0.111.0: whose it is
             series["owner"] = owner["id"]

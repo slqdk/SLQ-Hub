@@ -555,3 +555,16 @@ async def test_a_picture_model_that_cannot_change_pictures_does_not_combine(sign
     s = await ok(await signed_in.patch(f"{API}/{s['id']}", json={"style": {"model": "z-image-turbo"}}, headers=ORIGIN))
     studio = app.state.hub.extras["movies"]
     assert studio.env(studio.load(s["id"]))["combine"] is False
+
+
+async def test_a_new_series_starts_with_the_style_and_format_chosen(signed_in):
+    """0.115.0 (Søren: "Hvorfor laver den cartoons? Kan man vælge det?"): a new series asks for its style and format;
+    left out - an app that calls as before - it starts as a cartoon in portrait."""
+    s = await ok(await signed_in.post(API, json={"name": "Jul", "style": "photo", "format": "landscape"}, headers=ORIGIN))
+    assert (s["style"]["words"], s["style"]["format"]) == (S.STYLES["photo"], "landscape")
+    s = await ok(await signed_in.post(API, json={"name": "Gammel"}, headers=ORIGIN))
+    assert (s["style"]["words"], s["style"]["format"]) == (S.STYLES["cartoon"], "portrait")
+    for bad in ({"style": "anime"}, {"format": "wide"}):
+        r = await signed_in.post(API, json={"name": "X", **bad}, headers=ORIGIN)
+        assert r.status_code == 400, r.text
+    assert (await ok(await signed_in.get(API)))["options"]["styles"] == S.STYLES
