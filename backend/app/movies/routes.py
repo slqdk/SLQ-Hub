@@ -296,12 +296,15 @@ async def cut(sid: str, eid: str, request: Request):
 class LineAt(BaseModel):
     line: str                           # its id
     at: float | None = None             # seconds into the shot; none: right after the line before it
+    mood: str | None = None             # 0.120.0: how it is said ("" none) - only what the request gives changes
 
 
 @router.post("/{sid}/episodes/{eid}/shots/{hid}/line")
 async def line_at(sid: str, eid: str, hid: str, body: LineAt, request: Request):
     try:
-        return await _s(request, sid).set_line_at(sid, eid, hid, body.line, body.at)
+        given = body.model_fields_set & {"at", "mood"}
+        return await _s(request, sid).set_line_at(sid, eid, hid, body.line, body.at, body.mood,
+                                                  given or frozenset({"at"}))
     except MovieError as exc:
         _fail(exc)
 
@@ -350,6 +353,21 @@ async def voice_clip(sid: str, cid: str, request: Request, file: UploadFile = Fi
         _fail(exc)
 
 
+class VoiceMake(BaseModel):
+    who: str                            # a cast member's id, or "narrator"
+
+
+@router.post("/{sid}/voices/make")
+async def make_voice(sid: str, body: VoiceMake, request: Request):
+    """0.120.0: a character's or the narrator's voice made from its words by the series' voice model (VoxCPM2)."""
+    m = _s(request, sid)
+    try:
+        m.make_voice(sid, body.who)
+        return m.detail(sid)
+    except MovieError as exc:
+        _fail(exc)
+
+
 class JobIn(BaseModel):
     key: str                            # "keyframes:<episode>", "cast:<character>", ...
 
@@ -383,6 +401,7 @@ class MemberIn(BaseModel):
     strength: float | None = None
     voice: str | None = None            # the speech model's own voice ("" its default), or "clip" (0.73.0)
     expressiveness: float | None = None
+    voice_words: str | None = None      # 0.120.0: the voice in words, for a voice model that makes one (VoxCPM2)
     character: str | None = None        # 0.111.0: a character from Characters (its id); "" in a change: let go of it
 
 

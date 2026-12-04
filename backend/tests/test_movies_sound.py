@@ -175,6 +175,98 @@ async def test_a_line_the_check_still_heard_cut_short_says_so(signed_in, app, fa
     assert mor["audio"]["again"] == 1 and "heard" not in mor["audio"]
 
 
+async def test_with_voxcpm2_each_voice_is_made_once_from_words_and_each_line_has_a_mood(signed_in, app, fakes):
+    """0.120.0, Søren: gender, age and mood per voice and line. The series chooses its own voice model; with VoxCPM2 a
+    character's or the narrator's voice is made once from words - a ten-second sample kept as its clip, because
+    VoxCPM2 makes a new voice each time it reads words - and each line is said in it, in its own mood."""
+    from app.movies import cut as C
+    from app.movies import studio as S
+    x = await series(signed_in, app)
+    sid = x["sid"]
+    eid, _ = await approved(signed_in, app, fakes, x)
+    base = f"{API}/{sid}/episodes/{eid}"
+    install(app, "roest-v3-turbo", "voxcpm2")
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    a = s["audio"]
+    assert (a["speech"], a["designs"], a["default"]) == ("Røst v3 Turbo", False, "Røst v3 Turbo")
+    assert [(m["id"], m["designs"]) for m in a["models"]] == [("roest-v3-turbo", False), ("voxcpm2", True)]
+    r = await signed_in.patch(f"{API}/{sid}", json={"style": {"speech_model": "nope"}}, headers=ORIGIN)
+    assert r.status_code == 400 and "no downloaded voice model called nope" in r.text
+    s = await ok(await signed_in.patch(f"{API}/{sid}", json={"style": {"speech_model": "voxcpm2"}}, headers=ORIGIN))
+    assert (s["audio"]["speech"], s["audio"]["designs"], s["audio"]["model"]) == ("VoxCPM2", True, "voxcpm2")
+    mor = x["mor"]
+    # no voice made yet: each line would be a new voice
+    r = await signed_in.post(f"{base}/voices", json={}, headers=ORIGIN)
+    assert r.status_code == 400 and "Make Mor's and the narrator's voices first" in r.text
+    r = await signed_in.post(f"{API}/{sid}/voices/make", json={"who": mor}, headers=ORIGIN)
+    assert r.status_code == 400 and "Describe Mor's voice first" in r.text
+    words = "A young mother, warm and quick"
+    await ok(await signed_in.patch(f"{API}/{sid}/cast/{mor}", json={"voice_words": words}, headers=ORIGIN))
+    fakes.speech["requests"].clear()
+    await ok(await signed_in.post(f"{API}/{sid}/voices/make", json={"who": mor}, headers=ORIGIN))
+    await done(app, sid, f"voice:{mor}")
+    body = fakes.speech["requests"][-1]
+    assert (body["model"]["key"], body["style"], body["text"], body["format"]) == (
+        "voxcpm2", words, C.VOICE_SAMPLE["da"], "wav") and body["voice"] is None
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    c = next(c for c in s["cast"] if c["id"] == mor)
+    assert (c["voice"], c["voice_made"], c["voice_words"]) == ("clip", words, words) and c["voice_clip"].endswith(".wav")
+    r = await signed_in.post(f"{base}/voices", json={}, headers=ORIGIN)
+    assert r.status_code == 400 and "Make the narrator's voice first (Look)" in r.text
+    await ok(await signed_in.patch(f"{API}/{sid}", json={"style": {"narrator_words": "An old man telling a story"}},
+                                   headers=ORIGIN))
+    await ok(await signed_in.post(f"{API}/{sid}/voices/make", json={"who": "narrator"}, headers=ORIGIN))
+    await done(app, sid, "voice:narrator")
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    assert s["style"]["narrator_voice"] == "clip" and s["style"]["narrator_made"] == "An old man telling a story"
+    # each line in its voice and mood
+    e = s["episodes"][0]
+    h2, h3 = e["shots"][1]["id"], e["shots"][2]["id"]
+    mor_line, told = e["shots"][1]["lines"][0]["id"], e["shots"][2]["lines"][0]["id"]
+    s = await ok(await signed_in.post(f"{base}/shots/{h2}/line", json={"line": mor_line, "mood": "  surprised,\n high "},
+                                      headers=ORIGIN))
+    line = s["episodes"][0]["shots"][1]["lines"][0]
+    assert (line["mood"], line["at"]) == ("surprised, high", None)              # the time left as it was
+    fakes.speech["requests"].clear()
+    await ok(await signed_in.post(f"{base}/voices", json={}, headers=ORIGIN))
+    await done(app, sid, f"voices:{eid}")
+    reqs = fakes.speech["requests"]
+    assert [(b["text"], b.get("style"), b["model"]["key"], bool(b["voice"]["audio"])) for b in reqs] == [
+        ("Seriøst?", "surprised, high", "voxcpm2", True), ("Og så var der ingen kage.", None, "voxcpm2", True)]
+    # a new mood is a new take; the time is kept
+    s = await ok(await signed_in.post(f"{base}/shots/{h2}/line", json={"line": mor_line, "at": 0.5}, headers=ORIGIN))
+    assert s["episodes"][0]["shots"][1]["lines"][0]["state"] == "fresh"
+    s = await ok(await signed_in.post(f"{base}/shots/{h2}/line", json={"line": mor_line, "mood": "angry"},
+                                      headers=ORIGIN))
+    line = s["episodes"][0]["shots"][1]["lines"][0]
+    assert (line["mood"], line["at"], line["state"]) == ("angry", 0.5, "stale")
+    # lines written again without moods (the text box) keep theirs; a mood sent is taken
+    s = await ok(await signed_in.patch(f"{base}/shots/{h3}", json={"lines": [
+        {"who": "Narrator", "text": "Og så var der ingen kage."}, {"who": "Far", "text": "Hvem tog den?", "mood": "sly"}]},
+        headers=ORIGIN))
+    assert [(ln["text"], ln["mood"]) for ln in s["episodes"][0]["shots"][2]["lines"]] == [
+        ("Og så var der ingen kage.", ""), ("Hvem tog den?", "sly")]
+    s = await ok(await signed_in.patch(f"{base}/shots/{h2}", json={"lines": [{"who": "Mor", "text": "Seriøst?"}]},
+                                       headers=ORIGIN))
+    assert s["episodes"][0]["shots"][1]["lines"][0]["mood"] == "angry"
+    # a real clip replaces the made voice; back on Røst the mood is not part of the take
+    s = await ok(await signed_in.patch(f"{API}/{sid}", json={"style": {"speech_model": ""}}, headers=ORIGIN))
+    assert s["audio"]["designs"] is False and s["audio"]["speech"] == "Røst v3 Turbo"
+    series_now = app.state.hub.extras["movies"].load(sid)
+    ln = series_now["episodes"][0]["shots"][1]["lines"][0]
+    env = app.state.hub.extras["movies"].env(series_now)
+    assert C.line_stamp(series_now, ln, env) == C.line_stamp(series_now, {**ln, "mood": "other"}, env)
+    # the writer gives each line a mood when the series' model says moods
+    series_now["style"]["speech_model"] = "voxcpm2"
+    assert 'Each line also has "mood"' in S.storyboard_prompt(series_now, series_now["episodes"][0], moods=True)
+    assert 'Each line also has "mood"' not in S.storyboard_prompt(series_now, series_now["episodes"][0])
+    item = S.storyboard_schema(True)["properties"]["shots"]["items"]["properties"]["lines"]["items"]
+    assert item["required"] == ["who", "text", "mood"] and S.storyboard_schema(False) is S.STORYBOARD_SCHEMA
+    shots, _ = S.parse_storyboard(json.dumps({"shots": [{"seconds": 5, "set": "", "characters": [], "picture": "x",
+        "motion": "y", "sound": "", "lines": [{"who": "Mor", "text": "Hej", "mood": "tired"}]}]}), series_now)
+    assert shots[0]["lines"][0]["mood"] == "tired"
+
+
 async def test_a_clip_of_a_real_voice_converted_in_the_sandbox(signed_in, app, fakes):
     x = await series(signed_in, app)
     sid = x["sid"]

@@ -2922,6 +2922,20 @@ routing), and the system prompt says what each costs.
     description to another model is refused, a style left out with a note.
     `SPEECH_VOXCPM_DTYPE=float32` is there for CPUs where bf16 is slow (no
     native bf16: Zen 3), at about 10.5 GB.
+  - **Movies' voices from words** (0.120.0). A series may name its own voice
+    model (`style.speech_model`, "" Settings' choice; part of every line's
+    stamp as before). With one that designs (VoxCPM2), a character's
+    `voice_words` - or the narrator's `narrator_words` - is made once into a
+    ten-second sample in the series' language (`VOICE_SAMPLE`, job
+    `voice:<id>`), kept as the voice's clip (`voice = "clip"`, `voice_made`
+    the words), so every line is cloned from the same voice: VoxCPM2 would
+    make a new voice for each line from the words. Speaking a line whose
+    speaker has no clip is refused with whose voice to make. Each line may
+    have a `mood`, sent as the style (with a clip, VoxCPM2's style is only
+    how it is said); it is part of the line's stamp only when the model
+    designs and the mood is there, so takes made before moods stay fresh and
+    a Røst series ignores them. The writer is asked for a mood on each line
+    (and the schema requires it) when the model designs.
 - **Music (`music_generate`)**: ACE-Step 1.5 in ComfyUI's native nodes, as in
   the official template: `UNETLoader`, `DualCLIPLoader` (type `ace`: the 0.6B
   encoder and the planner), `TextEncodeAceStepAudio1.5` (style, lyrics with

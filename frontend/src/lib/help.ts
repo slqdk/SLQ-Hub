@@ -879,7 +879,8 @@ export const SECTIONS: HelpSection[] = [
             + "reels, landscape or square); the Look tab changes them later. Add the cast and the sets, and make each "
             + "one's picture - choose the best. A character from Characters brings its LoRA and its sheet along.",
           "Give each character a voice: one of the speech model's, or a clip of a real voice (5-20 seconds of one "
-            + "person speaking). Make the theme on the Look tab.",
+            + "person speaking). With VoxCPM2 as the series' voice model (Look), describe each voice in words - "
+            + "gender, age, character - and Make the voice; each line then gets a mood. Make the theme on the Look tab.",
           "Add an episode: say what happens, and the chat model writes the storyboard. Change the shots, then Approve.",
           "Make the keyframes: pictures to choose from for each shot. A shot with one character gets that character's "
             + "LoRA; a shot with several is combined from the set's picture and their sheets.",

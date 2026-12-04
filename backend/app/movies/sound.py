@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 
 from . import cut as C
-from .common import PRIORITY, MovieError, _by_id, _given, _now
+from .common import PRIORITY, MovieError, _and, _by_id, _given, _now
 
 log = logging.getLogger(__name__)
 
@@ -26,18 +26,26 @@ class SoundJobs:
     """Mixed into Studio (studio.py), whose storage, jobs and sandbox helpers it uses."""
 
     # ------------------------------------------------------------ what the series' sound means now
+    @staticmethod
+    def _speech_wanted(audio, series: dict) -> str | None:
+        """The series' own voice model (0.120.0) while it is downloaded, else None: Settings' choice."""
+        wanted = series["style"].get("speech_model") or ""
+        return wanted if wanted and wanted in {e["id"] for e in audio.installed("speech")} else None
+
     def audio_env(self, series: dict) -> dict:
-        """The speech model for the lines' language, the effect and music models: Settings' choices among those
-        downloaded ("" when there is none) - part of what a line, an effect or the theme is stamped with."""
+        """The speech model for the lines' language (the series' own, else Settings' choice) and whether it makes
+        voices from words, the effect and music models: among those downloaded ("" when there is none) - part of
+        what a line, an effect or the theme is stamped with."""
         from ..audio.pipeline import AudioError
         audio = self.hub.extras.get("audio")
-        out = {"speech": "", "sound": "", "music": ""}
+        out = {"speech": "", "sound": "", "music": "", "designs": False}
         if audio is None:
             return out
         code = C.lang_code(series["style"].get("language") or "")
         if code:
             try:
-                out["speech"] = audio.speech_model(code)[0]["id"]
+                entry = audio.speech_model(code, self._speech_wanted(audio, series))[0]
+                out["speech"], out["designs"] = entry["id"], bool(entry.get("designs"))
             except AudioError:
                 pass
         for ability in ("sound", "music"):
@@ -55,18 +63,22 @@ class SoundJobs:
         language = series["style"].get("language") or ""
         code = C.lang_code(language)
         info = {"language": code, "speech": "", "voices": [], "note": "", "sound": "", "music": "",
-                "expressive": False}
+                "expressive": False, "designs": False, "model": "", "models": [], "default": ""}
         if audio is None:
             return info
         if not code:
             info["note"] = f"The speech models do not know {language or 'the language'} - choose one of theirs."
         else:
             try:
-                entry, note = audio.speech_model(code)
+                entry, note = audio.speech_model(code, self._speech_wanted(audio, series))
                 info.update(speech=entry["name"], note=note, expressive=bool(entry.get("expressive")),
+                            designs=bool(entry.get("designs")), model=entry["id"],
                             voices=[{"id": k, "description": v} for k, v in audio.voices(entry).items()])
+                info["default"] = audio.speech_model(code)[0]["name"]           # Settings' choice
             except AudioError as exc:
                 info["note"] = str(exc)
+            info["models"] = [{"id": e["id"], "name": e["name"], "designs": bool(e.get("designs"))}
+                              for e in audio.installed("speech") if code in (e.get("languages") or [])]
         for ability in ("sound", "music"):
             try:
                 info[ability] = audio.chosen(ability)["name"]
@@ -100,7 +112,53 @@ class SoundJobs:
             c["voice_clip"] = self._put(sid, f"voices/{cid}-{secrets.token_hex(3)}.wav", out)
             c["voice_clip_seconds"] = round(seconds, 1)
             c["voice"] = "clip"
+            c.pop("voice_made", None)                       # a real voice now, not one made from words
         return self.detail(sid)
+
+    # ------------------------------------------------------------ a voice made from words (0.120.0)
+    def make_voice(self, sid: str, who: str) -> None:
+        """A character's or the narrator's voice from its words, by the series' voice model (VoxCPM2): a sample of
+        about ten seconds, kept as the voice's clip - VoxCPM2 makes a new voice each time it reads a description,
+        so every line is then said in this one. Again: another voice from the same words."""
+        s = self.load(sid)
+        if who == C.NARRATOR_ID:
+            words, name = s["style"].get("narrator_words") or "", "the narrator"
+        else:
+            c = self._member(s, "cast", who)
+            words, name = c.get("voice_words") or "", c["name"]
+        if not words:
+            raise MovieError(f"Describe {name}'s voice first: who speaks, in English.")
+        env = self.env(s)
+        if not env.get("designs"):
+            raise MovieError("The series' voice model cannot make a voice from words - choose VoxCPM2 for the "
+                             "series (Look), or download it (Settings -> Models).")
+        self._start(sid, f"voice:{who}", self._make_voice(sid, who))
+
+    async def _make_voice(self, sid: str, who: str) -> None:
+        from ..audio.pipeline import AudioError
+        key = (sid, f"voice:{who}")
+        s = self.load(sid)
+        narrator = who == C.NARRATOR_ID
+        c = None if narrator else self._member(s, "cast", who)
+        words = s["style"].get("narrator_words") if narrator else c.get("voice_words")
+        code = C.lang_code(s["style"].get("language") or "")
+        env = self.env(s)
+        self.live[key] = {"what": "voice", "name": "the narrator" if narrator else c["name"]}
+        try:
+            out = await self.hub.extras["audio"].speak(
+                text=C.VOICE_SAMPLE.get(code, C.VOICE_SAMPLE["en"]), language=code or "en", model=env["speech"],
+                describe=words, fmt="wav", on_progress=self._progress(key))
+        except AudioError as exc:
+            raise MovieError(f"The voice could not be made: {exc}") from exc
+        async with self.edit(sid) as s2:
+            rel = self._put(sid, f"voices/{who}-{secrets.token_hex(3)}.wav", out["data"])
+            seconds = round(float(out["seconds"]), 1)
+            if narrator:
+                s2["style"].update(narrator_clip=rel, narrator_clip_seconds=seconds, narrator_made=words,
+                                   narrator_voice="clip")
+            else:
+                c2 = self._member(s2, "cast", who)
+                c2.update(voice_clip=rel, voice_clip_seconds=seconds, voice_made=words, voice="clip")
 
     # ------------------------------------------------------------ the lines
     def make_voices(self, sid: str, eid: str, shots: list[str] | None = None, line: str | None = None) -> None:
@@ -133,7 +191,22 @@ class SoundJobs:
                     if C.line_state(s, ln, env) != "fresh"]
         if not todo:
             raise MovieError("No lines there." if shots else "Every line is spoken.")
+        if env.get("designs"):                  # 0.120.0: VoxCPM2 without a made voice is a new voice each line
+            lines = {f"{sh['id']}:{ln['id']}": ln for sh in e["shots"] for ln in sh.get("lines") or []}
+            missing = list(dict.fromkeys(self._who_name(s, lines[t].get("who") or "") for t in todo if t in lines
+                                         and C.voice_of(s, lines[t].get("who") or "")[0] != "clip"))
+            if missing:
+                where = ("Look" if len(missing) == 1 else "Cast; the narrator's on Look") \
+                    if "the narrator" in missing else "Cast"
+                raise MovieError(f"Make {_and([n + chr(39) + 's' for n in missing])} voice"
+                                 f"{'s' if len(missing) > 1 else ''} first ({where}): VoxCPM2 makes a new voice "
+                                 "each time it reads words, so a voice is made once.")
         self._enqueue(sid, f"voices:{eid}", todo, lambda: self._voices(sid, eid))
+
+    @staticmethod
+    def _who_name(series: dict, who: str) -> str:
+        c = _by_id(series["cast"], who)
+        return c["name"] if c else "the narrator"
 
     async def _voices(self, sid: str, eid: str) -> None:
         from ..audio.pipeline import AudioError
@@ -160,7 +233,7 @@ class SoundJobs:
                 out = await self.hub.extras["audio"].speak(
                     text=ln["text"], language=C.lang_code(s["style"].get("language") or ""), voice=heard,
                     expressiveness=expressiveness, model=env["speech"] or None, fmt="mp3",
-                    on_progress=self._progress(key))
+                    on_progress=self._progress(key), style=(ln.get("mood") or None) if env.get("designs") else None)
             except (AudioError, MovieError, OSError) as exc:
                 log.warning("line %s of %s/%s: %s", lid, sid, hid, exc)
                 async with self.edit(sid) as s2:
@@ -182,17 +255,26 @@ class SoundJobs:
                 if check.get("again"):
                     ln2["audio"]["again"] = int(check["again"])
 
-    async def set_line_at(self, sid: str, eid: str, hid: str, line: str, at: float | None) -> dict:
-        """Where a line starts in its shot (seconds), or None: by itself, after the one before it."""
+    async def set_line_at(self, sid: str, eid: str, hid: str, line: str, at: float | None = None,
+                          mood: str | None = None, fields: set[str] | frozenset = frozenset({"at"})) -> dict:
+        """Where a line starts in its shot (seconds), or None: by itself, after the one before it; and (0.120.0) how
+        it is said, for a voice model that says lines in a mood. `fields`: which of the two the request gave."""
         async with self.edit(sid) as s:
             sh = self._shot(self._episode(s, eid), hid)
             ln = _by_id(sh.get("lines") or [], line)
             if ln is None:
                 raise MovieError("No such line.", 404)
-            if at is None:
-                ln.pop("at", None)
-            else:
-                ln["at"] = round(max(0.0, min(C.shot_seconds(sh), _given(at, "The time"))), 2)
+            if "at" in fields:
+                if at is None:
+                    ln.pop("at", None)
+                else:
+                    ln["at"] = round(max(0.0, min(C.shot_seconds(sh), _given(at, "The time"))), 2)
+            if "mood" in fields:
+                mood = " ".join(str(mood or "").split())[:C.MOOD_MAX]
+                if mood:
+                    ln["mood"] = mood
+                else:
+                    ln.pop("mood", None)
         return self.detail(sid)
 
     async def keep_sound(self, sid: str, eid: str, what: str, shot: str | None = None,

@@ -128,11 +128,13 @@ For each shot:
 - sound: the sound effects heard in the shot, in English, short and concrete (a fridge door opens, a cat meows) - no
   music: the series' theme plays under every episode. "" when nothing is heard but the lines.
 - lines: what is said, in {language}: [{{"who": a cast name or "{narrator}", "text": ...}}] - empty when nobody speaks.
-  Short lines: each is shown in a speech bubble while it is heard, and a 5-second shot holds about ten words.
+  Short lines: each is shown in a speech bubble while it is heard, and a 5-second shot holds about ten words.{mood_rule}
 - talking: {talking}
 
 Answer with JSON only: {{"shots": [{{"seconds": 5, "set": "...", "characters": ["..."], "picture": "...",
 "motion": "...", "sound": "...", "lines": [{{"who": "...", "text": "..."}}], "talking": false}}]}}"""
+MOOD_RULE = ('\n  Each line also has "mood": how it is said, in English, a few words - "heartfelt and slow", "whispering", '
+             '"excited, fast", "sad, close to tears", "reading aloud, calm".')
 TALKING = {True: "true when a character in the picture says the shot's lines facing the camera, so the video moves "
                  "their lips; false otherwise.",
            False: "false - the video has no lip sync."}
@@ -332,7 +334,7 @@ def lines_view(series: dict, shot: dict, placed: dict, env: dict | None = None) 
                     "at": ln.get("at"), "start": p.get("at", 0.0), "seconds": p.get("seconds", 0.0),
                     "over": p.get("over", 0.0),
                     "audio": {k: audio.get(k) for k in ("file", "seconds", "voice", "made", "heard", "again")
-                              if k in audio} if audio else None,
+                              if k in audio} if audio else None, "mood": ln.get("mood") or "",
                     "state": C.line_state(series, ln, env), **({"error": ln["error"]} if ln.get("error") else {})})
     return out
 
@@ -347,10 +349,12 @@ def view(series: dict, env: dict | None = None) -> dict:
                             "fresh" if c.get("sheet_stamp") == sheet_plan(series, c, env)["stamp"] else "stale")
         c.setdefault("voice", "")
         c.setdefault("expressiveness", C.DEFAULT_EXPRESSIVENESS)
+        c.setdefault("voice_words", "")
     for k in s["sets"]:
         k["picture_state"] = ("none" if not k.get("picture") else
                               "fresh" if k.get("picture_stamp") == set_plan(series, k, env)["stamp"] else "stale")
-    s["style"].setdefault("narrator_voice", "")
+    for key in ("narrator_voice", "narrator_words", "narrator_clip", "speech_model"):
+        s["style"].setdefault(key, "")
     th = C.theme_of(series)
     s["theme"] = {**{k: v for k, v in th.items() if k != "file_stamp"}, "state": C.theme_state(series, env)}
     for e, orig in zip(s["episodes"], series["episodes"]):
@@ -388,8 +392,20 @@ def view(series: dict, env: dict | None = None) -> dict:
 
 # ---------------------------------------------------------------- the storyboard
 
-def storyboard_prompt(series: dict, episode: dict, talk: bool = False) -> str:
-    """talk (0.112.0): a speech-to-video model is downloaded - characters may speak facing the camera."""
+def storyboard_schema(moods: bool = False) -> dict:
+    """STORYBOARD_SCHEMA, with a mood required on each line when the series' voice model says lines in a mood."""
+    if not moods:
+        return STORYBOARD_SCHEMA
+    schema = copy.deepcopy(STORYBOARD_SCHEMA)
+    line = schema["properties"]["shots"]["items"]["properties"]["lines"]["items"]
+    line["properties"]["mood"] = {"type": "string"}
+    line["required"] = ["who", "text", "mood"]
+    return schema
+
+
+def storyboard_prompt(series: dict, episode: dict, talk: bool = False, moods: bool = False) -> str:
+    """talk (0.112.0): a speech-to-video model is downloaded - characters may speak facing the camera. moods
+    (0.120.0): the voice model says a line in a mood (VoxCPM2) - the writer gives each line one."""
     st = series["style"]
     cast = "\n".join(f"- {c['name']}: {c.get('look') or '(no description)'}" for c in series["cast"]) or "- (none yet)"
     sets = "\n".join(f"- {k['name']}: {k.get('look') or '(no description)'}" for k in series["sets"]) or "- (none)"
@@ -397,7 +413,7 @@ def storyboard_prompt(series: dict, episode: dict, talk: bool = False) -> str:
                              talk_rule=TALK_RULE if talk else NO_TALK_RULE, talking=TALKING[bool(talk)],
                              cast=cast, sets=sets, title=episode.get("title") or "", premise=episode.get("premise") or "",
                              max_seconds=st.get("max_seconds") or 30, language=st.get("language") or "English",
-                             narrator=NARRATOR)
+                             narrator=NARRATOR, mood_rule=MOOD_RULE if moods else "")
 
 
 def parse_storyboard(text: str, series: dict, talk: bool = False) -> tuple[list[dict], list[str]]:
@@ -435,6 +451,8 @@ def parse_storyboard(text: str, series: dict, talk: bool = False) -> tuple[list[
                 who = _text(ln.get("who"), NAME_MAX)
                 lines.append({"id": _id("l"), "who": cast.get(who.lower(), who or NARRATOR),
                               "text": _text(ln.get("text"), LINE_MAX)})
+                if _text(ln.get("mood"), C.MOOD_MAX):          # 0.120.0
+                    lines[-1]["mood"] = _text(ln.get("mood"), C.MOOD_MAX)
         shot = new_shot(seconds=item.get("seconds"), set=kid, characters=chars, picture=item.get("picture"),
                         motion=item.get("motion"), sound=item.get("sound"), lines=lines[:MAX_LINES])
         shot["talk"] = talk and item.get("talking") is True and bool(C.talker(series, shot))      # 0.112.0
@@ -643,6 +661,8 @@ class Studio(SoundJobs):
             out |= {v["file"] for v in c.get("variants") or []} | ({c["sheet"]} if c.get("sheet") else set())
             if c.get("voice_clip"):
                 out.add(c["voice_clip"])
+        if series["style"].get("narrator_clip"):
+            out.add(series["style"]["narrator_clip"])
         for k in series["sets"]:
             out |= {v["file"] for v in k.get("variants") or []} | ({k["picture"]} if k.get("picture") else set())
         theme = series.get("theme") or {}
@@ -761,7 +781,12 @@ class Studio(SoundJobs):
             if style:
                 s["style"].update(self._clean_style(style))
                 if "narrator_voice" in style:               # a voice of the speech model for the language set now
-                    s["style"]["narrator_voice"] = self._voice_name(s, style["narrator_voice"])
+                    if style["narrator_voice"] == "clip":       # 0.120.0: the voice made from words
+                        if not s["style"].get("narrator_clip"):
+                            raise MovieError("Make the narrator's voice first.")
+                        s["style"]["narrator_voice"] = "clip"
+                    else:
+                        s["style"]["narrator_voice"] = self._voice_name(s, style["narrator_voice"])
             if theme:
                 s.setdefault("theme", {}).update(self._clean_theme(theme))
         return self.detail(sid)
@@ -821,6 +846,14 @@ class Studio(SoundJobs):
                 out[key] = _text(value, 40) or "English"
             elif key == "rules":
                 out[key] = _para(value, TEXT_MAX) or DEFAULT_RULES
+            elif key == "speech_model":                     # 0.120.0: "" is Settings' choice for the language
+                value = str(value or "")
+                audio = self.hub.extras.get("audio")
+                if value and (audio is None or value not in {e["id"] for e in audio.installed("speech")}):
+                    raise MovieError(f"There is no downloaded voice model called {value}.")
+                out[key] = value
+            elif key == "narrator_words":
+                out[key] = _text(value, C.VOICE_WORDS_MAX)
         return out
 
     def delete(self, sid: str) -> None:
@@ -919,6 +952,8 @@ class Studio(SoundJobs):
             if fields.get("expressiveness") is not None:
                 lo, hi = C.EXPRESSIVENESS
                 out["expressiveness"] = round(max(lo, min(hi, _given(fields["expressiveness"], "The expression"))), 2)
+            if fields.get("voice_words") is not None:       # 0.120.0: a voice in words, made into a clip
+                out["voice_words"] = _text(fields["voice_words"], C.VOICE_WORDS_MAX)
         return out
 
     async def change_member(self, sid: str, kind: str, iid: str, fields: dict) -> dict:
@@ -931,7 +966,7 @@ class Studio(SoundJobs):
         return self.detail(sid)
 
     async def delete_member(self, sid: str, kind: str, iid: str) -> dict:
-        if self.working(sid, f"{kind}:{iid}"):
+        if self.working(sid, f"{kind}:{iid}") or self.working(sid, f"voice:{iid}"):
             raise MovieError("It is working - stop it first.", 409)
         async with self.edit(sid) as s:
             self._member(s, kind, iid)
@@ -1159,6 +1194,8 @@ class Studio(SoundJobs):
                 c = _by_id(series["cast"], who) or next((c for c in series["cast"]
                                                          if c["name"].lower() == who.lower()), None)
                 new.append({"who": c["id"] if c else who, "text": text})
+                if "mood" in (ln or {}):                    # 0.120.0; a line sent without one keeps its own
+                    new[-1]["mood"] = _text(ln["mood"], C.MOOD_MAX)
         left = list(old)
 
         def take(line: dict) -> bool:
@@ -1171,11 +1208,17 @@ class Studio(SoundJobs):
             same = next((o for o in left if (o.get("who"), o.get("text")) == (ln["who"], ln["text"])), None)
             if same is not None and take(same):
                 ln.update({k: same[k] for k in ("id", "audio", "at") if k in same})
+                if "mood" not in ln and same.get("mood"):
+                    ln["mood"] = same["mood"]
         for i, ln in enumerate(new):
             if "id" not in ln:
                 if i < len(old) and take(old[i]):
                     ln.update({k: old[i][k] for k in ("id", "at") if k in old[i]})
+                    if "mood" not in ln and old[i].get("mood"):
+                        ln["mood"] = old[i]["mood"]
                 ln.setdefault("id", _id("l"))
+            if not ln.get("mood"):
+                ln.pop("mood", None)
         return new
 
     async def delete_shot(self, sid: str, eid: str, hid: str) -> dict:
@@ -1264,12 +1307,14 @@ class Studio(SoundJobs):
             raise MovieError("No chat model is downloaded to write it (Settings -> Models).")
         self.live[key] = {"what": "storyboard", "model": entry.get("name") or entry["id"]}
         before = [sh["id"] for sh in e["shots"]]
-        talk = bool(self.env(s)["s2v"])                 # 0.112.0: talking shots when a speech-to-video model is there
-        pl = P.build(entry, [{"role": "user", "content": storyboard_prompt(s, e, talk)}],
+        env = self.env(s)
+        talk = bool(env["s2v"])                         # 0.112.0: talking shots when a speech-to-video model is there
+        moods = bool(env.get("designs"))                # 0.120.0: a mood on each line for VoxCPM2
+        pl = P.build(entry, [{"role": "user", "content": storyboard_prompt(s, e, talk, moods)}],
                      thinking=False,
                      sampling={"max_tokens": 4000},
                      response_format={"type": "json_schema", "json_schema": {"name": "storyboard",
-                                                                             "schema": STORYBOARD_SCHEMA}})
+                                                                             "schema": storyboard_schema(moods)}})
         from ..gpu.scheduler import JOB_META, SchedulerError
         from ..llm.client import LlmError
         try:

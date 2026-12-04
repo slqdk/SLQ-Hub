@@ -1102,6 +1102,10 @@ div.tests-result-head { cursor: default; }
 .mv-line-tools { gap: 6px; flex-wrap: wrap; }
 .mv-at { display: inline-flex; align-items: center; gap: 4px; }
 .mv-at .input { width: 66px; height: 28px; padding: 2px 6px; }
+/* 0.120.0: a line's mood, and a voice made from words */
+.mv-mood { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mv-mood .input { flex: 1; min-width: 0; height: 30px; padding: 2px 8px; }
+.mv-voice { gap: 6px; }
 .mv-cut { border: 1px solid var(--rule); border-radius: 8px; padding: 12px; background: var(--sheet); gap: 12px; }
 .mv-cut .form-grid { gap: 14px 18px; }
 .mv-cut-tab { gap: 14px; }

@@ -4,7 +4,28 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.119.0)
+## Next session - start here (written 2026-12-04, at 0.120.0)
+
+**0.120.0 (2026-12-04): Movies - voices made from words, a mood per line - pushed, not yet installed.** Step 2 of
+the VoxCPM2 work. Built: `style.speech_model` (validated against the downloaded speech models; `audio_env` and
+`audio_info` use it while it is downloaded, else Settings' choice; `audio_info` gains `designs`, `model`,
+`models` - those speaking the language - and `default`); a cast member's `voice_words`, the style's
+`narrator_words`; `POST /hub/api/movies/{sid}/voices/make {"who": cast id | "narrator"}` (job `voice:<who>`,
+`_make_voice`: `speak(describe=words, text=C.VOICE_SAMPLE[code], fmt="wav")`, stored under `voices/`, the member
+gets `voice="clip"`, `voice_clip`, `voice_made`; the narrator `narrator_voice="clip"`, `narrator_clip`,
+`narrator_made`; `C.voice_of` gives the narrator's clip); `make_voices` refuses lines whose speaker has no clip
+while the model designs ("Make Mor's and the narrator's voices first (Cast; the narrator's on Look)"); a line's
+`mood` (the line endpoint takes `mood` beside `at` - only what the request gives changes; `_edited_lines` keeps a
+line's mood when the lines come back without one, as from the text box) goes as `style`; `line_stamp` adds the mood
+only when the model designs and there is one; the writer's prompt and schema ask for a mood per line when it
+designs (`storyboard_schema(moods)`). UI: Look has Voice model and, with VoxCPM2, the narrator's words with Make
+the voice (`MadeVoice`); Cast shows the words, Make the voice / Make another, Play, and A real voice; each line
+has a Mood field; Speak's reasons name whose voice to make (`unvoiced`, `voicesFirst`). Uploading a real clip
+drops `voice_made`. Tests: `test_with_voxcpm2_each_voice_is_made_once_from_words_and_each_line_has_a_mood`. Seen
+in headless Chrome on the dev server (VoxCPM2 faked as downloaded): Look, Cast, a line's Mood and the reasons at
+1280 and 390 px. **Not verified**: a real voice made and its lines spoken on the VM (needs 0.119.0's download
+and selftest first); whether ten seconds of sample is a good reference for VoxCPM2's cloning in Danish (here 9.8 s
+of Røst's Mic cloned well).
 
 **0.119.0 (2026-12-04): VoxCPM2 as a speech model - pushed, not yet installed.** Søren, 22:33, after the listening
 test: "VoxCPM2 lyder dansk. Beskrivelse på engelsk tror jeg virker bedst Ja'". Step 1 of 2 (step 2: Movies - a

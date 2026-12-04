@@ -29,6 +29,17 @@ FADE = 0.3                               # an effect's fade-out at its shot's en
 LINGER = 0.4                             # a bubble stays a moment after its line - until the next one starts
 EXPRESSIVENESS = (0.25, 2.0)
 DEFAULT_EXPRESSIVENESS = 0.5
+NARRATOR_ID = "narrator"                 # 0.120.0: the narrator where a voice is made (cast ids are c + hex)
+MOOD_MAX = 120                           # 0.120.0: how a line is said ("heartfelt and slow"), for a model that designs
+VOICE_WORDS_MAX = 300                    # a voice in words ("an old grandfather with a deep, warm voice")
+# What a voice made from words says (0.120.0): about ten seconds - the clip its lines are then said in (a Røst
+# Turbo series needs over five).
+VOICE_SAMPLE = {
+    "da": "Hej, det er mig. Jeg fortæller gerne en historie, og jeg kan sige det glad, trist eller helt stille. "
+          "Lyt bare, så du kan høre, hvordan jeg lyder.",
+    "en": "Hello, it's me. I like telling stories, and I can say things happily, sadly or very quietly. "
+          "Just listen, so you can hear how I sound.",
+}
 
 
 def lang_code(language: str) -> str:
@@ -58,7 +69,11 @@ def voice_of(series: dict, who: str) -> tuple[str, str, float]:
     expressive they speak."""
     c = _by_id(series["cast"], who or "")
     if c is None:
-        return "name", series["style"].get("narrator_voice") or "", DEFAULT_EXPRESSIVENESS
+        st = series["style"]
+        if st.get("narrator_voice") == "clip" and st.get("narrator_clip"):       # 0.120.0: made from words
+            return "clip", st["narrator_clip"], DEFAULT_EXPRESSIVENESS
+        name = st.get("narrator_voice") or ""
+        return "name", name if name != "clip" else "", DEFAULT_EXPRESSIVENESS
     ex = float(c.get("expressiveness") or DEFAULT_EXPRESSIVENESS)
     if c.get("voice") == "clip" and c.get("voice_clip"):
         return "clip", c["voice_clip"], ex
@@ -66,8 +81,11 @@ def voice_of(series: dict, who: str) -> tuple[str, str, float]:
 
 
 def line_stamp(series: dict, line: dict, env: dict) -> str:
+    """What a line's take is made from; its mood (0.120.0) only when the speech model says it, and only when there
+    is one, so a take made before moods stays fresh."""
+    mood = (line.get("mood") or "") if env.get("designs") else ""
     return _stamp("line", line.get("text"), voice_of(series, line.get("who") or ""), env.get("speech"),
-                  lang_code(series["style"].get("language") or ""))
+                  lang_code(series["style"].get("language") or ""), *([mood] if mood else []))
 
 
 def sfx_stamp(shot: dict, env: dict) -> str:

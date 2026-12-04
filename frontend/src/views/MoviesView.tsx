@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Check, ChevronLeft, CircleStop, Clapperboard, Download, Menu, Mic, Music, Plus,
   RefreshCw, Scissors, Trash2, Upload, WandSparkles } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { andList, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkText, textToLines, type CastMember,
+import { andList, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkText, textToLines, unvoiced,
+  voicesFirst, type CastMember,
   type CharacterItem,
   type CharacterList, type CutSettings, type Episode, type MovieJob, type MovieOptions, type MovieSet, type MovieStyle,
   type Series, type SeriesItem, type Shot, type Variant } from "../lib/movies";
@@ -421,7 +422,36 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
   );
 }
 
-/** A character's voice: one of the speech model's own, or a clip of a real voice (5-20 s of one person). */
+/** 0.120.0: a voice in words, made once into a clip by the series' voice model (VoxCPM2) - for a character or the
+ *  narrator. */
+function MadeVoice({ series, who, name, words, made, clip, onWords, act }: { series: Series; who: string; name: string;
+  words: string; made?: string; clip?: string; onWords: (v: string) => void; act: Act }) {
+  const key = `voice:${who}`;
+  const job = series.jobs[key];
+  const why = reasonOf([job, "Being made now"], [!words.trim(), `Describe ${name}'s voice first`]);
+  return (
+    <div className="stack mv-voice">
+      <label className="field"><span>{cap(name)}'s voice in words (English)</span>
+        <Draft value={words} maxLength={300} placeholder="An old grandfather with a deep, warm voice" onSave={onWords} />
+        <small>{series.audio.speech} makes the voice once from these words; every line is then said in it, in the
+          line's own mood. Not right? Make another - the same words give a new voice each time.</small></label>
+      <div className="row mv-tools">
+        <button type="button" className="btn small" disabled={!!why} title={why || undefined}
+          onClick={() => act(() => api(`/hub/api/movies/${series.id}/voices/make`, { body: { who } }))}>
+          <WandSparkles size={14} /> {made ? "Make another" : "Make the voice"}</button>
+        {clip && <PlayButton src={movieFile(series.id, clip)} label={`${name}'s voice`} />}
+        <span className="small faint">{made ? (made === words ? "Made from these words" : `Made from: ${made}`)
+          : clip ? "A real voice (the clip)" : "No voice made yet"}</span>
+      </div>
+      <Why reason={why} />
+      <JobLine job={job} error={series.errors[key]}
+        onStop={() => act(() => api(`/hub/api/movies/${series.id}/jobs/cancel`, { body: { key } }))} />
+    </div>
+  );
+}
+
+/** A character's voice: one of the speech model's own, or a clip of a real voice (5-20 s of one person); with a model
+ *  that makes voices from words (VoxCPM2, 0.120.0), the words and the voice made from them. */
 function VoiceRow({ series, c, base, act }: { series: Series; c: CastMember; base: string; act: Act }) {
   const audio = series.audio;
   const input = useRef<HTMLInputElement>(null);
@@ -434,6 +464,29 @@ function VoiceRow({ series, c, base, act }: { series: Series; c: CastMember; bas
     setSending(false);
   };
   const voices = audio.voices.filter((v) => v.id !== "default");
+  const clipButton = (
+    <>
+      <button type="button" className="btn small" disabled={sending} onClick={() => input.current?.click()}
+        title="5-20 seconds of one person speaking: a recording, a voice memo, a video">
+        <Upload size={14} /> {sending ? "Reading the clip" : c.voice_clip && !c.voice_made ? "Another clip" : "A real voice"}</button>
+      <input ref={input} type="file" accept="audio/*,video/*" hidden onChange={(e) => {
+        const f = e.target.files?.[0];
+        e.target.value = "";
+        if (f) upload(f);
+      }} />
+    </>
+  );
+  if (audio.designs) {
+    return (
+      <div className="stack">
+        <MadeVoice series={series} who={c.id} name={c.name} words={c.voice_words} made={c.voice_made}
+          clip={c.voice === "clip" ? c.voice_clip : undefined} act={act}
+          onWords={(v) => act(() => api(base, { method: "PATCH", body: { voice_words: v } }))} />
+        <div className="row mv-tools"><span className="small faint grow">Or a real person's voice, in the lines' moods:</span>
+          {clipButton}</div>
+      </div>
+    );
+  }
   return (
     <div className="row mv-lora-row">
       {audio.speech ? (
@@ -444,7 +497,7 @@ function VoiceRow({ series, c, base, act }: { series: Series; c: CastMember; bas
             {voices.map((v) => <option key={v.id} value={v.id}>{cap(v.id)}{v.description ? ` - ${v.description}` : ""}</option>)}
             {c.voice && c.voice !== "clip" && !voices.some((v) => v.id === c.voice) && <option value={c.voice}>
               {cap(c.voice)} - not one of {audio.speech}'s</option>}
-            {c.voice_clip && <option value="clip">A real voice - the clip ({c.voice_clip_seconds} s)</option>}
+            {c.voice_clip && <option value="clip">{c.voice_made ? "The voice made from words" : "A real voice - the clip"} ({c.voice_clip_seconds} s)</option>}
           </select></label>
       ) : <div className="grow small faint">{audio.note ? `${cap(audio.note)}.` : "No speech model is downloaded."}</div>}
       {audio.speech && audio.expressive && (
@@ -452,14 +505,7 @@ function VoiceRow({ series, c, base, act }: { series: Series; c: CastMember; bas
           <NumberDraft value={c.expressiveness} min={0.25} max={2} step={0.05}
             onSave={(v) => act(() => api(base, { method: "PATCH", body: { expressiveness: v } }))} /></label>)}
       {c.voice_clip && <PlayButton src={movieFile(series.id, c.voice_clip)} label={`${c.name}'s clip`} />}
-      <button type="button" className="btn small" disabled={sending} onClick={() => input.current?.click()}
-        title="5-20 seconds of one person speaking: a recording, a voice memo, a video">
-        <Upload size={14} /> {sending ? "Reading the clip" : c.voice_clip ? "Another clip" : "A real voice"}</button>
-      <input ref={input} type="file" accept="audio/*,video/*" hidden onChange={(e) => {
-        const f = e.target.files?.[0];
-        e.target.value = "";
-        if (f) upload(f);
-      }} />
+      {clipButton}
     </div>
   );
 }
@@ -520,16 +566,29 @@ function LookTab({ series, options, act }: { series: Series; options: MovieOptio
             {!options.languages.includes(st.language) && <option value={st.language}>{st.language}</option>}
           </select>
           {series.audio.note && <small className="warn-text">{cap(series.audio.note)}{/[.!?]$/.test(series.audio.note) ? "" : "."}</small>}</label>
-        {series.audio.speech && (
+        {series.audio.models.length > 0 && (
+          <label className="field"><span>Voice model</span>
+            <select className="select" value={st.speech_model} onChange={(e) => save({ speech_model: e.target.value })}>
+              <option value="">Settings' ({series.audio.default || "none for this language"})</option>
+              {series.audio.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.designs ? " - voices from words, moods" : ""}</option>)}
+            </select>
+            <small>{series.audio.designs ? `${series.audio.speech} makes each voice from words (Cast; the narrator's below) ` +
+              "and says each line in its mood (the shots' Sound)." : "Changing it makes the lines spoken before it \"before a change\"."}</small></label>)}
+        {series.audio.speech && !series.audio.designs && (
           <label className="field"><span>The narrator's voice</span>
             <select className="select" value={st.narrator_voice} onChange={(e) => save({ narrator_voice: e.target.value })}>
               <option value="">{series.audio.speech}'s default</option>
               {series.audio.voices.filter((v) => v.id !== "default").map((v) => <option key={v.id} value={v.id}>
                 {cap(v.id)}{v.description ? ` - ${v.description}` : ""}</option>)}
-              {st.narrator_voice && !series.audio.voices.some((v) => v.id === st.narrator_voice) && (
+              {st.narrator_voice && st.narrator_voice !== "clip" && !series.audio.voices.some((v) => v.id === st.narrator_voice) && (
                 <option value={st.narrator_voice}>{cap(st.narrator_voice)} - not one of {series.audio.speech}'s</option>)}
+              {st.narrator_clip && <option value="clip">The voice made from words ({st.narrator_clip_seconds} s)</option>}
             </select></label>)}
       </div>
+      {series.audio.designs && (
+        <MadeVoice series={series} who="narrator" name="the narrator" words={st.narrator_words} made={st.narrator_made}
+          clip={st.narrator_voice === "clip" ? st.narrator_clip : undefined} act={act}
+          onWords={(v) => save({ narrator_words: v })} />)}
       <label className="field"><span>Style words - on every picture and clip</span>
         <Draft multiline rows={2} value={st.words} maxLength={600} onSave={(v) => save({ words: v })} /></label>
       <label className="field"><span>Rules for the storyboards</span>
@@ -648,6 +707,8 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
   const keep = (what: "lines" | "effects") => act(() => api(`${base}/keep`, { body: { what } }));
   // 0.112.0: talking shots whose clips wait for their speaker's lines to be spoken
   const waiting = e.shots.flatMap((sh, n) => sh.talk_state === "unspoken" ? [n + 1] : []);
+  // 0.120.0: speakers of unspoken lines without a voice made from words (VoxCPM2)
+  const unvoicedAll = unvoiced(series, e.shots.flatMap((sh) => sh.lines.filter((ln) => ln.state !== "fresh").map((ln) => ln.who)));
   const written = "the storyboard is being written";
   const why = {
     write: reasonOf([job("storyboard"), "Being written now"], [!e.premise.trim(), "Write what happens first"]),
@@ -663,7 +724,8 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
     speak: reasonOf([job("voices"), "Speak the lines: being spoken now"], [!p.approved, "Speak the lines: approve the storyboard first"],
       [writing, `Speak the lines: ${written}`], [!audio.speech, "Speak the lines: no speech model is downloaded (Settings -> Models)"],
       [!p.lines, "Speak the lines: no shot has lines"],
-      [p.spoken === p.lines, `Speak the lines: all ${p.lines} are spoken - "Again" on a line speaks it anew`]),
+      [p.spoken === p.lines, `Speak the lines: all ${p.lines} are spoken - "Again" on a line speaks it anew`],
+      [unvoicedAll.length, `Speak the lines: ${voicesFirst(unvoicedAll).replace(/^M/, "m")}`]),
     effects: reasonOf([job("sounds"), "Make the effects: being made now"], [!p.approved, "Make the effects: approve the storyboard first"],
       [writing, `Make the effects: ${written}`], [!audio.sound, "Make the effects: no sound-effect model is downloaded (Settings -> Models)"],
       [!p.effects, "Make the effects: no shot has anything written under Sound"],
@@ -853,6 +915,7 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
   const sounding = sounds?.shot === sh.id;
   const soundWait = queuedFor(sounds, sh.id);
   const notes = sh.variants[0]?.notes ?? [];
+  const unvoicedHere = unvoiced(series, sh.lines.map((ln) => ln.who));        // 0.120.0
   const stop = (what: string) =>
     act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: `${what}:${e.id}` } }));
   // 0.116.0: why a button is grey, under it
@@ -867,7 +930,8 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
     effect: reasonOf([sounding, "Being made now"], [soundWait, "Waiting its turn"], [!e.approved, "Approve the storyboard first"],
       [writing, written], [!series.audio.sound, "No sound-effect model is downloaded (Settings -> Models)"]),
     line: reasonOf([speaking, "Being spoken now"], [speakWait, "Waiting its turn"], [!e.approved, "Approve the storyboard first"],
-      [writing, written], [!series.audio.speech, "No speech model is downloaded (Settings -> Models)"]),
+      [writing, written], [!series.audio.speech, "No speech model is downloaded (Settings -> Models)"],
+      [unvoicedHere.length, voicesFirst(unvoicedHere)]),
     remove: reasonOf([making || clipping || speaking || sounding, "Not while it is being worked on"]),
   };
   return (
@@ -1016,6 +1080,10 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
                     onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], line: ln.id } }))}>
                     {ln.audio ? "Again" : "Speak"}</button>
                 </div>
+                {series.audio.designs && (
+                  <label className="mv-mood small"><span className="faint">Mood</span>
+                    <Draft value={ln.mood} maxLength={120} placeholder="how it is said, in English: heartfelt and slow"
+                      onSave={(v) => act(() => api(`${sbase}/line`, { body: { line: ln.id, mood: v } }))} /></label>)}
                 {ln.over > 0 && <div className="small warn-text">Runs {ln.over} s past the end of the shot.</div>}
                 {ln.error && <div className="small warn-text">{ln.error}</div>}
                 {ln.audio?.heard !== undefined && <div className="small warn-text">After {1 + (ln.audio.again ?? 0)} tries

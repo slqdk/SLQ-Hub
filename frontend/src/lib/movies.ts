@@ -7,11 +7,16 @@ export interface MovieStyle {
   model: string; lora: string; strength: number; words: string; format: string; variants: number;
   video_model: string; quality: string; max_seconds: number; language: string; rules: string;
   narrator_voice: string;
+  // 0.120.0: the series' own voice model ("" Settings' choice), and the narrator's voice made from words
+  speech_model: string; narrator_words: string; narrator_clip: string; narrator_clip_seconds?: number;
+  narrator_made?: string;
 }
 export interface Variant { file: string; stamp: string; seed?: number; made: number; method?: string; notes?: string[] }
 export interface CastMember { id: string; name: string; look: string; lora: string; strength: number; sheet: string;
   sheet_state: ResultState; variants: Variant[];
   voice: string; voice_clip?: string; voice_clip_seconds?: number; expressiveness: number;
+  voice_words: string;      // 0.120.0: the voice in words (VoxCPM2 makes it once into the clip)
+  voice_made?: string;      // the words the clip was made from (none: a real voice)
   /** 0.111.0: a character from Characters - its looks and LoRA follow it */
   character?: string;
   character_info?: { name: string; stage: CharacterStage; owner_name: string; mine: boolean; lora: string }
@@ -32,6 +37,7 @@ export interface Line {
   over: number;             // seconds past the shot's end
   audio: LineAudio | null; state: ResultState;
   error?: string;           // why its last take failed
+  mood: string;             // 0.120.0: how it is said ("heartfelt and slow"), for a voice model that says moods
 }
 /** 0.112.0, a talking shot's state: off; no_model (no speech-to-video model downloaded); no_speaker (nobody in the
  *  picture has a line); unspoken (the speaker's lines are not all spoken); ready. */
@@ -67,6 +73,10 @@ export interface AudioInfo {
   language: string;         // the speech models' code for the lines' language; "" when they do not know it
   speech: string; voices: { id: string; description: string }[]; note: string; expressive: boolean;
   sound: string; music: string;
+  designs: boolean;         // 0.120.0: the voice model makes voices from words and says lines in a mood (VoxCPM2)
+  model: string;            // its id
+  models: { id: string; name: string; designs: boolean }[];   // the downloaded ones that speak the language
+  default: string;          // Settings' choice for the language (its name)
 }
 export interface MovieJob { what?: string; name?: string; shot?: string; number?: number; line?: number; done?: number;
   total?: number; value?: number; max?: number; chars?: number; model?: string; seconds?: number; queued: string[];
@@ -209,11 +219,33 @@ export function jobText(job: MovieJob): string {
     case "clips": return `The ${job.talk ? "talking clip" : "clip"} for shot ${job.number}${of}${steps}`;
     case "preview": return `Joining ${job.total} clip${job.total === 1 ? "" : "s"}`;
     case "voices": return `Speaking line ${job.line} of shot ${job.number}${of}`;
+    case "voice": return `Making ${job.name}'s voice - about ten seconds of speech`;
     case "sounds": return `The effect for shot ${job.number}${of}${steps}`;
     case "theme": return `Making a version of the theme${steps}`;
     case "cut": return `Cutting the episode - ${job.seconds} s of film`;
     default: return "Waiting for the graphics card";
   }
+}
+
+/** 0.120.0: who of these speakers (cast ids, anything else the narrator) has no voice made yet, when the series'
+ *  voice model makes voices from words (VoxCPM2) - it would make a new voice for each line. */
+export function unvoiced(series: Series, whos: string[]): string[] {
+  if (!series.audio.designs) return [];
+  const names: string[] = [];
+  for (const who of whos) {
+    const c = series.cast.find((x) => x.id === who);
+    const has = c ? c.voice === "clip" && !!c.voice_clip
+      : series.style.narrator_voice === "clip" && !!series.style.narrator_clip;
+    const name = c ? c.name : "the narrator";
+    if (!has && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** "Make Mor's and the narrator's voices first (Cast; the narrator's on Look)". */
+export function voicesFirst(names: string[]): string {
+  const where = names.includes("the narrator") ? (names.length > 1 ? "Cast; the narrator's on Look" : "Look") : "Cast";
+  return `Make ${andList(names.map((n) => `${n}'s`))} voice${names.length > 1 ? "s" : ""} first (${where})`;
 }
 
 /** 1 / 1 and 2 / 1, 2 and 3. */

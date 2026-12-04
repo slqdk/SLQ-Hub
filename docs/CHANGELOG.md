@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.120.0 - 2026-12-04
+
+- Movies: a series chooses its own voice model on the Look tab (Settings'
+  choice until then).
+- With VoxCPM2, each character's voice - and the narrator's - is described in
+  words ("a young mother, warm and quick") and made once with Make the
+  voice: about ten seconds you can listen to, kept as the voice every line
+  is said in. Not right? Make another. A real voice's clip still works.
+- Each line has a mood ("heartfelt and slow", "sad, close to tears"); the
+  storyboard writer gives every line one when the series speaks with
+  VoxCPM2. A new mood makes that line's take "before a change".
+- Speak the lines says whose voice is still to be made.
+
 ## 0.119.0 - 2026-12-04
 
 - VoxCPM2 (OpenBMB, 30 languages with Danish, Apache 2.0) can be downloaded
