@@ -6,6 +6,28 @@ has been checked, and - honestly - what has not.
 
 ## Next session - start here (written 2026-12-04, at 0.115.2)
 
+**ComfyUI crashed on the card - a GPU memory access fault (2026-12-04, not fixed yet).** Søren, 17:15, a phone
+screenshot of Jule nissens hilsen, shot 2: "The clip failed: ComfyUI has not answered for 300 s (... ReadTimeout)",
+and ComfyUI's log (from Settings -> System -> Logs). The log: 16:54 the Wan 2.2 5B decode's 512-px tile asked for
+6.75 GiB and ran out (item 57, expected); the 256-px decode that follows worked (16:55:45). 16:56:01, the next clip,
+at "Requested to load WanVAE" / "Unloaded partially: 1720 MB freed": `Memory access fault by GPU node-1 (Agent
+handle: ...) on address 0x727c54901000. Reason: Page not present or supervisor privilege.` -> `Fatal Python error:
+Aborted`. The process took 7 min to end (logpump: `===== stopped by SIGABRT` at 17:03:19, then the container's
+restart), so the Hub's request waited its 300 s and the clip failed with ReadTimeout. **The same fault on 2026-11-07
+15:30:30**, at "Requested to load Flux2" right after klein's 15.6 GB text encoder ran (2 min 45 s to end). 2 crashes
+in 390 prompts since 2026-11-04, both while weights move between the card and RAM. ComfyUI 0.42.3 on AMD turns on
+async weight offloading (2 streams) and pinned memory by itself (`model_management`: `hipHostRegister` on the CPU
+copies, up to `Enabled pinned memory 31846` of the VM's 40,039 MB) - neither was chosen by the Hub. Not known: which
+engine faulted. Asked him for the VM's kernel log of 16:55:55-17:03:30 (`journalctl | grep -iE
+"amdgpu|apport|coredump|fault"` - amdgpu's page-fault lines name the client: SDMA = a copy, CPC/TCP = a kernel) and
+`/proc/sys/kernel/core_pattern` (why ending took minutes: a core dump through apport?). Candidate fix, by what that
+shows: `--disable-pinned-memory` (start.sh's own example already names it), perhaps `--disable-async-offload`, in
+start.sh for every AMD install rather than in his .env; cost: slower model swaps (compare "Prompt executed": a klein
+picture is 18 s, a 5B clip about 45 s plus its decode). Also seen: after the OOM at 17:11:08 "unloading all loaded
+models" took until 17:12:59 (111 s; at 16:54:10 it took 1 s) - the first unload after a fresh start. And a Hub-side
+gap: the Hub cannot tell a crashed ComfyUI from a busy one until 300 s pass; its own copy of ComfyUI's log
+(`gpu/comfy_log.py`) has the `Fatal Python error` line within a second.
+
 **0.115.2 (2026-12-04): the llm container says which llama.cpp it runs - pushed, not yet installed.** After his .env
 was put right and llm rebuilt (below), the Hub's own environment still said b11783: it reads `.env` (`env_file`)
 only when its container is made, and `compose up -d --build llm` leaves it alone - so the Qwen4 dialog's warning
