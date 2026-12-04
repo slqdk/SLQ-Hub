@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.119.0 - 2026-12-04
+
+- VoxCPM2 (OpenBMB, 30 languages with Danish, Apache 2.0) can be downloaded
+  under Settings -> Models -> Sound, music and speech (4.9 GB). It makes a
+  voice from a description of who speaks - "an old grandfather with a
+  deep, warm voice" - and says the text in a mood - "heartfelt and slow",
+  "sad, close to tears" - also in the voice of a clip.
+- The assistant's speech has `describe` and `style` for it (in English:
+  best in the listening test). VoxCPM2 makes a new voice each time it
+  reads a description: make one, keep the file and give it as the voice.
+  In a long text the later sentences keep the voice of the first ones.
+- It runs on the processor like the other voice models, slower (about 6 s
+  of work per second of speech on two cores where it was tried), and is
+  loaded alone in the speech service (about 6 GB). `selftest --speech`
+  measures it on your machine.
+
 ## 0.118.1 - 2026-12-04
 
 - The listening check no longer takes a word the recognition hears with a

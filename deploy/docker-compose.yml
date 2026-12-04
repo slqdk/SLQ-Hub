@@ -149,7 +149,7 @@ services:
       inner:
         ipv4_address: 172.31.251.14
 
-  # Text to speech on the CPU (Chatterbox, Røst): no GPU, so the chat model stays on the card while it speaks.
+  # Text to speech on the CPU (Chatterbox, Røst, VoxCPM2): no GPU, so the chat model stays on the card while it speaks.
   speech:
     build:
       context: ../services/speech
@@ -159,6 +159,7 @@ services:
     init: true
     environment:
       SPEECH_THREADS: ${SPEECH_THREADS:-}
+      SPEECH_VOXCPM_DTYPE: ${SPEECH_VOXCPM_DTYPE:-bfloat16}
       TZ: ${TZ:-Europe/Copenhagen}
     volumes:
       # all of models/, read-only: the Hub makes models/speech when it downloads the first voice model (a folder

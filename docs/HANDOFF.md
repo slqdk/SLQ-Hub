@@ -4,7 +4,33 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.118.1)
+## Next session - start here (written 2026-12-04, at 0.119.0)
+
+**0.119.0 (2026-12-04): VoxCPM2 as a speech model - pushed, not yet installed.** Søren, 22:33, after the listening
+test: "VoxCPM2 lyder dansk. Beskrivelse på engelsk tror jeg virker bedst Ja'". Step 1 of 2 (step 2: Movies - a
+character's voice made once from a description and kept as its clip, a mood per line). Built: catalog `voxcpm2`
+(openbmb/VoxCPM2: model.safetensors 4,580,080,592, audiovae.pth 376,951,122, config.json, tokenizer.json,
+tokenizer_config.json, special_tokens_map.json under `speech/voxcpm2/`; not the repo's tokenization_voxcpm2.py -
+LlamaTokenizerFast reads the folder without it, as the package's own loader does; `designs: true`, 30 languages,
+sampling cfg_value 2.0, timesteps 10). Speech service: family `voxcpm2` (files `{"dir"}`), `style` in the body
+(`clean_style`: at most 300 characters, brackets to commas), DEFAULTS/LIMITS cfg_value and timesteps; built in bf16
+and filled weight by weight (`SPEECH_VOXCPM_DTYPE`, compose and env.example), KV caches 2048, streaming decode,
+48 -> 24 kHz (soxr), Perth watermark; a clip's reference encoded from the array (the package's `_encode_wav` reads a
+file with librosa); a designed voice's later pieces clone the earlier ones (`adopt`, up to 10 s). Model slots:
+VoxCPM2 takes all (`slots`), the Speaker drops the others. Image: `voxcpm==2.0.3` with `--no-deps` (it declares
+gradio, funasr, modelscope, datasets ...), pydantic pinned (it came in through typer before), the build's import
+check imports it. Hub: `speak(describe=, style=)` -> one style (a clip leaves the description out, with a note; a
+describe to Røst is refused, a style left out with a note); the tool's `describe`/`style`; `selftest --speech`
+speaks with VoxCPM2 in "A calm adult voice, clear and natural". Measured here (2 Xeon cores with AMX, bf16, the
+service's code): load 20 s (225 s once under memory pressure), a designed 3-sentence greeting 8.6 s of speech in
+52 s, a clone of Mic with "sad and quiet" 2.9 s in 17.7 s plus 4.8 s encoding the 9.8 s clip, peak 5.95 GiB in a
+bare process - the service with Perth went over this machine's 6.3 GiB on the clip and was killed (the VM's
+container has 12g). Recognition: the designed greeting and the clone heard whole (0.97); a second piece cloned
+from a 2.4 s first piece garbled its end with one seed of two ("livedsgård") - hence the growing reference; the
+package's continuation mode read the description aloud. **Not verified**: the speech image build with voxcpm on
+the VM (the local environment mirrors requirements.txt + the --no-deps installs and imports it), the speed on the
+5950X in bf16 (no native bf16) and in float32, RAM in the container. Next: he updates, downloads VoxCPM2, runs
+`selftest --speech` and sends the voxcpm2 line.
 
 **0.118.1 (2026-12-04): the check took a changed letter for a cut - pushed, not yet installed.** Five more lines
 through the service for part 2's comparison (Mic and Nic) showed false alarms: "... at I er her" heard "... er har"

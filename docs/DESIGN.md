@@ -2899,6 +2899,29 @@ routing), and the system prompt says what each costs.
     model that cannot load or listen costs the check, not the speech (the
     result says so). Other languages are not checked: no recognition model
     for them in the catalog.
+  - **VoxCPM2** (0.119.0). Søren wanted to choose gender, age and mood per
+    voice and line ("en der læser op", "glædelig jul sagt fra hjertet", "ked
+    af det/glad"); Røst has two voices and no mood. OpenBMB's VoxCPM2 (2B,
+    Apache 2.0, 30 languages with Danish) makes a voice from a description in
+    parentheses before the text, or clones a clip, and takes a style either
+    way. In the listening test (2026-12-04, five lines, first takes) he heard
+    its Danish as Danish and English descriptions as the better ones; the
+    recognition heard it more exactly than Røst v3 Turbo in four lines of
+    five. The service's `voxcpm2` family: the folder is the model; it is
+    built in bf16 (default dtype) and filled weight by weight from the
+    safetensors - the package's loader builds it in float32 first, about
+    9 GB for a moment - with the KV caches at 2048 positions and the VAE
+    decoding patch by patch (streaming); 5.5 GB held, 5.9-6.5 GB at the
+    peak (a clip's encoding), so it takes every model slot. Its 48 kHz is
+    resampled to the service's 24 kHz and gets Perth's watermark like the
+    others. A description gives a new voice each time, by design, so a
+    request's later pieces clone its first ones (a reference that grows to
+    10 s; continuing from the piece instead read the description aloud),
+    and anything that must keep a voice - a character - makes it once and
+    keeps the file. `describe` and `style` are the tool's words for it; a
+    description to another model is refused, a style left out with a note.
+    `SPEECH_VOXCPM_DTYPE=float32` is there for CPUs where bf16 is slow (no
+    native bf16: Zen 3), at about 10.5 GB.
 - **Music (`music_generate`)**: ACE-Step 1.5 in ComfyUI's native nodes, as in
   the official template: `UNETLoader`, `DualCLIPLoader` (type `ace`: the 0.6B
   encoder and the planner), `TextEncodeAceStepAudio1.5` (style, lyrics with
@@ -5148,6 +5171,12 @@ whether the work lives up to what is expected.
   the recognition does not know at the end of a sentence costs two needless
   takes and a "may be cut short", and the recognition model's memory in the
   speech container (about 1.3 GB in float32) are not seen yet.
+- **VoxCPM2 on the VM** (0.119.0): measured only on two Xeon cores with
+  native bf16 (AMX). The VM's Ryzen 9 5950X has no native bf16, and for
+  Chatterbox bf16 was slower there, so its speed in bf16 and in float32
+  (SPEECH_VOXCPM_DTYPE, about 10.5 GB) is for `selftest --speech` to show;
+  the speech image with the `voxcpm` package (installed without its
+  dependencies) is built on the VM only.
 - **ACE-Step 1.5 and Stable Audio 3 on gfx1100** first ran on the card in
   chat 15 (2026-10-24), 10 s each: Stable Audio 3 Medium in 8 s, ACE-Step 1.5
   XL Turbo in 19 s (about 10 s of it loading, 8 s the planner), the LLM back

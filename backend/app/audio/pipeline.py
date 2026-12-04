@@ -32,7 +32,9 @@ LANGUAGE_NAMES = {"da": "Danish", "en": "English", "de": "German", "sv": "Swedis
                   "fr": "French", "es": "Spanish", "it": "Italian", "nl": "Dutch", "fi": "Finnish", "pl": "Polish",
                   "pt": "Portuguese", "ru": "Russian", "tr": "Turkish", "el": "Greek", "ar": "Arabic",
                   "he": "Hebrew", "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "ms": "Malay", "sw": "Swahili",
-                  "zh": "Chinese"}
+                  "zh": "Chinese", "my": "Burmese", "id": "Indonesian", "km": "Khmer", "lo": "Lao", "tl": "Tagalog",
+                  "th": "Thai", "vi": "Vietnamese"}
+STYLE_CHARS = 300               # the speech service's limit for a description and a mood together (VoxCPM2)
 # Chatterbox's multilingual tokenizer has these language tokens (Røst v3 kept them).
 MULTILINGUAL = ("ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl", "no", "pl",
                 "pt", "ru", "sv", "sw", "tr", "zh")
@@ -88,7 +90,10 @@ def node_text(texts: dict, node: str) -> dict:
 
 def speech_files(entry: dict, root: str) -> dict:
     """A speech model's files as the speech service sees them (root: the models folder there): the tokenizer is
-    a file for the multilingual family and a folder for Turbo."""
+    a file for the multilingual family and a folder for Turbo; VoxCPM2 is its folder."""
+    if entry.get("family") == "voxcpm2":
+        f = role_files(entry, "model")
+        return {"dir": f"{root}/{Path(f[0]['dest']).parent.as_posix()}"} if f else {}
     files: dict = {}
     for role in ("t3", "s3gen", "ve", "conds"):
         f = role_files(entry, role)
@@ -397,23 +402,35 @@ class AudioPipeline:
             return {"audio": base64.b64encode(bytes(voice)).decode()}, "the given clip"
         own = {f["voice"]: f for f in role_files(entry, "voice")}
         name = (voice or "").strip().lower()
+        if not name and entry.get("designs") and not own:
+            return None, ""                     # VoxCPM2: the description makes the voice (speak names it)
         if not name:
             name = "default" if role_files(entry, "conds") else next(iter(own), "")
         if name == "default" and role_files(entry, "conds"):
             return None, "default"
         if name in own:
             return {"path": f"{self.hub.env.speech_models}/{own[name]['dest']}"}, name
-        names = ", ".join(self.voices(entry)) or "none"
+        names = ", ".join(self.voices(entry)) or ("none: describe one" if entry.get("designs") else "none")
         raise AudioError(f"{entry['name']} has no voice called {voice!r} (its voices: {names}); a voice can also be "
                          "the path of a clip in the working folder")
 
     async def speak(self, *, text: str, language: str, voice: str | bytes | None = None,
                     expressiveness: float | None = None, seed: int | None = None, model: str | None = None,
-                    fmt: str = "mp3", on_progress=None) -> dict:
+                    fmt: str = "mp3", on_progress=None, describe: str | None = None,
+                    style: str | None = None) -> dict:
+        """`describe` (who speaks) and `style` (how it is said) are words for a model that designs voices
+        (VoxCPM2, 0.119.0): a describe goes to no other model; a style to another one is left out, with a note."""
         if fmt not in SPEECH_FORMATS:
             raise AudioError(f"speech can be saved as {', '.join(SPEECH_FORMATS)}")
         entry, note = self.speech_model(language, model)
+        describe, style = (describe or "").strip(), (style or "").strip()
+        designs = bool(entry.get("designs"))
+        if describe and not designs:
+            raise AudioError(f"{entry['name']} cannot make a voice from a description - VoxCPM2 can (Settings -> "
+                             "Models); or give a voice clip")
         voice_spec, voice_name = self._voice(entry, voice)
+        if designs and not voice_name:
+            voice_name = "made from the description" if describe else "one of its own (a new one each time)"
         p = dict(entry.get("sampling") or {})
         if entry.get("expressive") and expressiveness is not None:
             ex = max(0.25, min(2.0, float(expressiveness)))
@@ -427,6 +444,18 @@ class AudioPipeline:
                 "format": fmt, **p,
                 # a clip's voice prompt may wait in the service for the next request - not in a person's chat
                 "cache_voice": not EPHEMERAL.get()}
+        words = ", ".join(w.rstrip(". ") for w in ((describe if voice_spec is None else ""), style) if w)
+        if words and designs:
+            if len(words) > STYLE_CHARS:
+                raise AudioError(f"the description and the style are {len(words)} characters together; at most "
+                                 f"{STYLE_CHARS}")
+            body["style"] = words
+        elif style:
+            notes.append(f"{entry['name']} cannot say a text in a mood, so the style was left out; VoxCPM2 can "
+                         "(Settings -> Models).")
+        if describe and voice_spec is not None:
+            notes.append("The voice clip decides the voice, so the description was left out; a style shapes how "
+                         "it speaks.")
         listen = self.listener(language)
         if listen is not None and role_files(listen, "check"):
             folder = Path(role_files(listen, "check")[0]["dest"]).parent.as_posix()

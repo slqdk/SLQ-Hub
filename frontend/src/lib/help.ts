@@ -530,15 +530,19 @@ export const SECTIONS: HelpSection[] = [
         tools: ["speech_generate"],
         title: "Read text aloud",
         what: "Danish with Røst v3 (the voices Mic and Nic), English and many other languages with Chatterbox "
-          + "Multilingual (23 languages) - or in any voice from a clip of 10-20 seconds of someone speaking.",
+          + "Multilingual (23 languages) - or in any voice from a clip of 10-20 seconds of someone speaking. With "
+          + "VoxCPM2 (30 languages), a voice from a description - gender, age, character - said in a mood.",
         examples: [
           { text: "Read this aloud in Danish with the voice Nic: \"Velkommen til SLQ Hub\"" },
+          { text: "With VoxCPM2: an old grandfather, deep and warm, saying \"Glædelig jul, Alberte og Johanne\" from the heart" },
           { text: "Make an MP3 of this announcement in English: [paste the text]" },
           { text: "Read the text in my voice", attach: "a 10-20 s recording of you speaking" },
         ],
         tips: ["It takes several seconds of work per second of speech.",
           "With Røst v3 listening check downloaded, each Danish sentence is heard back and said again when its end "
-          + "is cut short (\"... og Johanne\" coming out \"... og Joh\")."],
+          + "is cut short (\"... og Johanne\" coming out \"... og Joh\").",
+          "VoxCPM2 makes a new voice each time it reads a description: to keep one, make it once and give that "
+          + "file as the voice; the mood (\"sad and quiet\") still works with it. Describe in English."],
         needs: ["sound.speech"],
       },
       {

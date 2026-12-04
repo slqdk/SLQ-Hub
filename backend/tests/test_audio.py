@@ -73,7 +73,7 @@ def chat_dir(app, chat_id: int) -> Path:
 async def test_the_sound_models_are_in_the_catalog_and_download(signed_in, app):
     r = await signed_in.get("/hub/api/models")
     audio = {m["id"]: m for m in r.json()["audio"]}
-    assert list(audio) == ["roest-v3-turbo", "roest-v3", "chatterbox-multilingual-v3", "roest-v3-check",
+    assert list(audio) == ["roest-v3-turbo", "roest-v3", "chatterbox-multilingual-v3", "voxcpm2", "roest-v3-check",
                            "ace-step-1.5-xl-turbo", "ace-step-1.5-turbo", "stable-audio-3-medium",
                            "mel-band-roformer-vocals", "seed-vc"]
     assert not any(m["installed"] for m in audio.values())
@@ -358,6 +358,97 @@ def test_the_speech_self_test_runs_the_check_on_this_machine(app, monkeypatch):
     assert lines[-1][:3] == ("FAIL", "speech check", "its model did not listen: OSError: missing")
     cli._speech_check(Rep(), None, hub.env, hub.catalog, [], body_for)
     assert lines[-1][:3] == ("SKIP", "speech check", "no Danish voice model is downloaded")
+
+
+async def test_voxcpm2_speaks_in_a_voice_made_from_words_and_in_a_mood(signed_in, app, fakes):
+    """0.119.0, Søren after the listening test: "VoxCPM2 lyder dansk. Beskrivelse på engelsk tror jeg virker bedst".
+    The model is its folder; describe (who) and style (how) go as one style; a clip keeps its voice and only the
+    style goes; a description to a Røst model is refused, a style left out with a note."""
+    install(app, "roest-v3-turbo", "voxcpm2")
+    c = await new_chat(signed_in)
+
+    async def speak(**args) -> dict:
+        fakes.llama["requests"].clear()
+        fakes.llama["replies"] = [{"tool_calls": [{"name": "speech_generate", "arguments": {
+            "text": "Glædelig jul, Alberte og Johanne.", "language": "da", **args}}]}, {"content": "Ok."},
+            {"content": "Jul"}]
+        return tool_result(await finish(app, await say(signed_in, c["id"], "Sig det")))
+
+    res = await speak(model="voxcpm2", describe="An old grandfather with a deep, warm voice.",
+                      style="heartfelt and slow")
+    body = fakes.speech["requests"][-1]
+    assert body["model"] == {"key": "voxcpm2", "family": "voxcpm2", "files": {"dir": "/models/speech/voxcpm2"}}
+    assert body["style"] == "An old grandfather with a deep, warm voice, heartfelt and slow" and body["voice"] is None
+    assert (body["cfg_value"], body["timesteps"]) == (2.0, 10) and "top_k" not in body
+    assert res["ok"] and "VoxCPM2, voice made from the description" in res["text"], res
+    res = await speak(model="voxcpm2")
+    assert "style" not in fakes.speech["requests"][-1] and "voice one of its own (a new one each time)" in res["text"]
+    folder = chat_dir(app, c["id"])
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "bedstefar.wav").write_bytes(_voiced(110))
+
+    def ffmpeg(body):                                   # the sandbox converts the clip to a 24 kHz mono WAV
+        dst = shlex.split(body["cmd"])[-1]
+        (app.state.hub.env.workspace_dir / dst.removeprefix("/workspace/")).write_bytes(_voiced(110))
+        return {"exit_code": 0, "stdout": "", "stderr": "", "timed_out": False, "duration_ms": 5, "truncated": False}
+
+    fakes.sandbox["handler"] = ffmpeg
+    res = await speak(model="voxcpm2", voice="bedstefar.wav", describe="an old man", style="sad and quiet")
+    body = fakes.speech["requests"][-1]
+    assert body["style"] == "sad and quiet" and body["voice"]["audio"] and res["ok"], res
+    assert "The voice clip decides the voice, so the description was left out" in res["text"]
+    res = await speak(describe="an old man")                                  # Danish goes to Røst v3 Turbo
+    assert not res["ok"] and "Røst v3 Turbo cannot make a voice from a description - VoxCPM2 can" in res["text"]
+    res = await speak(style="sad")
+    assert res["ok"] and "Røst v3 Turbo cannot say a text in a mood, so the style was left out" in res["text"]
+    assert "style" not in fakes.speech["requests"][-1]
+    res = await speak(model="voxcpm2", voice="nic")
+    assert not res["ok"] and "VoxCPM2 has no voice called 'nic' (its voices: none: describe one)" in res["text"]
+    res = await speak(model="voxcpm2", describe="x" * 200, style="y" * 120)
+    assert not res["ok"] and "at most 300" in res["text"]
+    # the tool's text: no voices of its own, describe and style
+    tools = tools_offered(fakes, 0)["speech_generate"]
+    assert "- voxcpm2: VoxCPM2, 30 languages: da, en," in tools["description"]
+    assert "Voices: none of its own: describe one (describe), or give a clip" in tools["description"]
+    assert "Slower than Røst, and it loads alone in the speech service." in tools["description"]
+    assert "its Danish has an English accent" not in tools["description"].split("- voxcpm2")[1].split("\n")[0]
+    assert {"describe", "style"} <= set(tools["parameters"]["properties"])
+
+
+def test_the_speech_self_test_measures_voxcpm2_with_a_described_voice(app, monkeypatch):
+    """selftest --speech (0.119.0) speaks its two sentences with VoxCPM2 too - its folder, and a voice from words,
+    as it has none of its own - so its speed on the VM's CPU is measured like the others'."""
+    from app import cli
+    from .mocks import silent_mp3
+    hub = app.state.hub
+    install(app, "voxcpm2")
+    lines: list[tuple] = []
+    sent: list[dict] = []
+
+    class Rep:
+        def line(self, *a):
+            lines.append(a)
+
+    class Health:
+        def json(self):
+            return {"torch": "2.11.0+cpu", "threads": 10, "cpu": "AMD Ryzen 9 5950X (avx2)"}
+
+    class Client:
+        def get(self, url, timeout=None):
+            return Health()
+
+    def say(c, env, body):
+        sent.append(body)
+        return {"seconds": 3.2, "compute": 19.5, "audio": base64.b64encode(silent_mp3(3.2)).decode(),
+                "t3_seconds": 19.0, "decoder_seconds": 0.0, "tokens": 20}
+
+    monkeypatch.setattr(cli, "_say", say)
+    cli._speech(Rep(), Client(), hub.env, hub.catalog, True)
+    assert [b["text"] for b in sent] == ["Hej.", "Og her kommer en sætning mere, så farten kan måles."]
+    assert all(b["model"] == {"key": "voxcpm2", "family": "voxcpm2", "files": {"dir": "/models/speech/voxcpm2"}}
+               and b["style"] == cli.SELFTEST_VOICE and b["voice"] is None and b["timesteps"] == 10 for b in sent)
+    assert any(x[:2] == ("PASS", "speech: voxcpm2") and "real-time factor 6.09" in x[2] for x in lines), lines
+    assert (hub.env.data_dir / "selftest" / "speech-voxcpm2.mp3").is_file()
 
 
 async def test_a_setting_a_newer_version_removed_does_not_block_saving(signed_in, app):
@@ -851,6 +942,72 @@ async def test_a_take_cut_short_is_said_again_and_the_best_kept():
     # without the check: one take
     S, run, one, heard, send, made, sent = _takes([cut])
     assert (await S.best_take(run, one, None, send, checked, "x", 0, 1))[0] == "take 0" and made == [0]
+
+
+def test_the_speech_service_loads_voxcpm2_alone_and_keeps_a_style_in_one_pair_of_brackets(monkeypatch):
+    """VoxCPM2 (0.119.0) takes every model slot - 6 GB beside a Chatterbox model and the check comes too close to
+    the container's 12 GB - and its folder is the only file a request gives. A style loses brackets of its own."""
+    S = _speech_server()
+    assert S.FAMILIES["voxcpm2"].roles == ("dir",) and S.FAMILIES["voxcpm2"].slots == S.MAX_MODELS == 2
+    assert S.FAMILIES["chatterbox-turbo"].slots == 1
+    assert S.clean_style("sad (very) quiet") == "sad, very, quiet" and S.clean_style("(happy)") == "happy"
+    assert S.clean_style("An old man,  deep\n and warm.") == "An old man, deep and warm." and S.clean_style(None) == ""
+    try:
+        S.clean_style("x" * 301)
+        raise AssertionError("too long")
+    except ValueError as exc:
+        assert "at most 300" in str(exc)
+    built: list[str] = []
+
+    def fake(family, slots):
+        class Fake:
+            roles = ("dir",)
+
+            def __init__(self, files):
+                built.append(files["dir"])
+        Fake.family, Fake.slots = family, slots
+        return Fake
+
+    monkeypatch.setattr(S, "FAMILIES", {"small": fake("small", 1), "big": fake("big", 2)})
+    monkeypatch.setattr(S, "inside_models", lambda p: p)
+    monkeypatch.setattr(S, "give_back_memory", lambda: None)
+    sp = S.Speaker(1)
+    for family, folder in (("small", "a"), ("small", "b")):
+        sp.model({"key": folder, "family": family, "files": {"dir": folder}})
+    assert sp.loaded() == ["a", "b"]                                   # two small ones fit
+    sp.model({"key": "vox", "family": "big", "files": {"dir": "vox"}})
+    assert sp.loaded() == ["vox"]                                      # the big one alone
+    sp.model({"key": "a", "family": "small", "files": {"dir": "a"}})
+    assert sp.loaded() == ["a"] and built == ["a", "b", "vox", "a"]
+    try:
+        sp.model({"key": "x", "family": "small", "files": {}})
+        raise AssertionError("no folder")
+    except ValueError as exc:
+        assert "the model's dir file is not given" in str(exc)
+    sp.pool.shutdown()
+
+
+def test_a_voice_made_from_words_keeps_its_sound_through_a_long_text():
+    """VoxCPM2 makes a new voice each time it reads a description, so a request's later pieces clone its earlier
+    ones - a reference that grows to ADOPT_SECONDS, then stays. A clip's voice (kept between requests) is never
+    changed by a request."""
+    import numpy as np
+    S = _speech_server()
+    m = S.VoxCPM2.__new__(S.VoxCPM2)
+    m._reference = lambda wav: {"seconds": round(len(wav) / S.SR, 2)}
+    v = S.Voice(None, {})
+    m.adopt(v, np.zeros(int(1.5 * S.SR), np.float32))
+    assert "cache" not in v.gen                                          # 1.65 s with the pause: too short
+    m.adopt(v, np.zeros(3 * S.SR, np.float32))
+    assert v.gen["cache"] == {"seconds": 4.8} and not v.gen.get("fixed")
+    m.adopt(v, np.zeros(6 * S.SR, np.float32))
+    assert v.gen["cache"] == {"seconds": 10.95} and v.gen["fixed"] and "so_far" not in v.gen
+    m.adopt(v, np.zeros(5 * S.SR, np.float32))
+    assert v.gen["cache"] == {"seconds": 10.95}                          # fixed from then on
+    clip = S.Voice(None, {"cache": {"seconds": 9.8}, "fixed": True})
+    m.adopt(clip, np.zeros(5 * S.SR, np.float32))
+    assert clip.gen == {"cache": {"seconds": 9.8}, "fixed": True}
+    m.adopt(None, np.zeros(S.SR, np.float32))                            # a model without a voice object
 
 
 def test_the_compose_file_runs_the_speech_service_without_the_gpu():

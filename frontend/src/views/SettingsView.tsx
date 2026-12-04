@@ -1601,8 +1601,9 @@ function AgentTab({ s }: { s: S }) {
           help: "Songs, instrumentals and remakes (music_generate, music_remake). The assistant can still use another downloaded model if you name it." },
         { key: "sound_model", label: "Model for sound effects", type: "select", options: soundOptions("sound") },
         { key: "speech_model_da", label: "Voice model for Danish", type: "select", options: soundOptions("speech", "da"),
-          help: "Røst v3 Turbo is the faster; in this Hub's listening test it also sounded best. Chatterbox speaks Danish " +
-            "with an English accent. Listen to each under Speech samples. " + (listens
+          help: "Røst v3 Turbo is the faster. VoxCPM2 makes a voice from a description and says a text in a mood, " +
+            "slower and alone in memory. Chatterbox speaks Danish with an English accent. Listen to each under Speech " +
+            "samples. " + (listens
               ? "Each Danish sentence is heard back by the listening check and said again when its end is cut short."
               : "Download Røst v3 listening check (Models) to have each Danish sentence heard back and said again when " +
                 "its end is cut short.") },

@@ -1,4 +1,4 @@
-"""SLQ Hub's speech service: text to speech on the CPU with Chatterbox models.
+"""SLQ Hub's speech service: text to speech on the CPU with Chatterbox models and VoxCPM2.
 
 It serves only the Hub (the `core` network). There is no GPU here on purpose: speech runs while the chat model
 stays loaded on the card, so a short sentence costs seconds instead of a model swap.
@@ -19,6 +19,11 @@ A /speak body:
      "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8, "top_p": 0.95, "min_p": 0.05, "top_k": 1000,
      "repetition_penalty": 2.0, "seed": 1234, "format": "mp3" | "wav" | "flac" | "ogg",
      "check": {"key": "roest-v3-check", "dir": "/models/speech/roest-v3-check"} (optional)}
+
+VoxCPM2 (0.119.0) takes {"model": {"key": "voxcpm2", "family": "voxcpm2", "files": {"dir": its folder}}},
+"style": the voice's description and how the text is said ("An old man, deep and warm voice, heartfelt"; with a
+voice clip only how it is said), and "cfg_value" (2.0) and "timesteps" (10); it has no voice of its own: without
+a clip and a style each request is a new voice, and a request's later pieces are said in its first piece's voice.
 
 With "check" (0.118.0), each piece is heard back by a speech recognition model (wav2vec2 CTC, its folder) and
 spoken again with another seed - up to CHECK_TRIES times, the best kept - when its end is missing or much of it
@@ -65,6 +70,10 @@ MODELS_ROOT = Path(os.environ.get("SPEECH_MODELS", "/models/speech")).resolve()
 PORT = int(os.environ.get("SPEECH_PORT", "7100"))
 IDLE_MIN = float(os.environ.get("SPEECH_IDLE_MIN", "15"))
 MAX_MODELS = int(os.environ.get("SPEECH_MAX_MODELS", "2"))
+VOXCPM_DTYPE = os.environ.get("SPEECH_VOXCPM_DTYPE", "bfloat16").strip().lower()
+STYLE_CHARS = 300                   # a voice's description and how it says the text (VoxCPM2)
+VOX_PATCHES = 1200                  # VoxCPM2's ceiling per piece: 6.25 patches a second, so over three minutes
+ADOPT_SECONDS = 10                  # how much of a designed voice's first pieces the rest of the request clones
 MAX_TEXT = 6000                     # characters per request (about seven minutes of speech)
 MAX_VOICE_BYTES = 25 * 1024 * 1024
 SR = 24000                          # what Chatterbox speaks at (S3GEN_SR)
@@ -467,9 +476,13 @@ class Model:
         return Voice(T3Cond(speaker_emb=emb, cond_prompt_speech_tokens=tokens,
                             emotion_adv=exaggeration * torch.ones(1, 1, 1)), gen)
 
-    def speak(self, text: str, language: str, voice: Voice, p: dict) -> tuple[np.ndarray, dict]:
+    roles = ("t3", "s3gen", "ve", "tokenizer")          # the files a request must give
+    slots = 1                                           # of MAX_MODELS this model takes
+
+    def speak(self, text: str, language: str, voice: Voice, p: dict, style: str = "") -> tuple[np.ndarray, dict]:
         """One piece of text -> (its sound, {"tokens", "stopped", "t3", "decoder"}): T3's speech tokens, whether
-        it ended them itself (else it ran to the ceiling), and the seconds T3 and the decoder took."""
+        it ended them itself (else it ran to the ceiling), and the seconds T3 and the decoder took. `style` is for
+        models that take a description (VoxCPM2); the others say the text as their voice does."""
         raise NotImplementedError
 
 
@@ -504,7 +517,7 @@ class Multilingual(Model):
         return Voice(T3Cond(speaker_emb=v.t3.speaker_emb, cond_prompt_speech_tokens=v.t3.cond_prompt_speech_tokens,
                             emotion_adv=exaggeration * self.torch.ones(1, 1, 1)), v.gen)
 
-    def speak(self, text: str, language: str, voice: Voice, p: dict) -> tuple[np.ndarray, dict]:
+    def speak(self, text: str, language: str, voice: Voice, p: dict, style: str = "") -> tuple[np.ndarray, dict]:
         torch = self.torch
         import torch.nn.functional as F
         from chatterbox.mtl_tts import SUPPORTED_LANGUAGES, punc_norm
@@ -584,7 +597,7 @@ class Turbo(Model):
             pass
         return super()._prepare(clip, 0.0)
 
-    def speak(self, text: str, language: str, voice: Voice, p: dict) -> tuple[np.ndarray, dict]:
+    def speak(self, text: str, language: str, voice: Voice, p: dict, style: str = "") -> tuple[np.ndarray, dict]:
         torch = self.torch
         from chatterbox.tts_turbo import punc_norm
         from chatterbox.models.s3gen.const import S3GEN_SIL
@@ -609,11 +622,149 @@ class Turbo(Model):
         return self.watermarker.apply_watermark(wav, sample_rate=SR).astype(np.float32), stats
 
 
-FAMILIES = {Multilingual.family: Multilingual, Turbo.family: Turbo}
+class VoxCPM2(Model):
+    """OpenBMB's VoxCPM2 (0.119.0; 2B, Apache-2.0, 30 languages with Danish): a MiniCPM-4 language model writes
+    speech latents patch by patch (6.25 a second), a local DiT shapes each, an audio VAE makes 48 kHz sound (here
+    resampled to SR). The voice: a description in parentheses before the text ("(An old man, deep and warm,
+    heartfelt)Glædelig jul") - a new voice each time -, or a clip it clones, with a style ("(sad, quiet)...").
+    Built in bf16 and filled weight by weight: the package's own loader builds it in float32 first (about 9 GB
+    for a moment). bf16 holds about 5.5 GB; SPEECH_VOXCPM_DTYPE=float32 about 10.5 GB and every model slot."""
+
+    family = "voxcpm2"
+    roles = ("dir",)
+    slots = MAX_MODELS          # alone: 5.5 GB in bf16 and up to 6.5 with a clip's encoding (measured 2026-12-04);
+                                # a Chatterbox model and the check beside it come too close to the 12 GB
+
+    def __init__(self, files: dict):
+        import perth
+        import torch
+        from safetensors import safe_open
+        from transformers import LlamaTokenizerFast
+        from voxcpm.model.voxcpm2 import VoxCPM2Model, VoxCPMConfig
+        from voxcpm.modules.audiovae import AudioVAEV2
+        dtype = {"bfloat16": torch.bfloat16, "bf16": torch.bfloat16, "float32": torch.float32,
+                 "fp32": torch.float32}.get(VOXCPM_DTYPE)
+        if dtype is None:
+            raise ValueError(f"SPEECH_VOXCPM_DTYPE is bfloat16 or float32, not {VOXCPM_DTYPE!r}")
+        self.torch, self.files = torch, files
+        self.voices: OrderedDict[str, Voice] = OrderedDict()
+        self.default = None
+        self.loaded_at = time.time()
+        self.watermarker = perth.PerthImplicitWatermarker()      # as every model here: AI speech, marked
+        self.dtype = "bfloat16" if dtype is torch.bfloat16 else "float32"
+        folder = inside_models(files["dir"])
+        for name in ("config.json", "model.safetensors", "tokenizer.json"):
+            inside_models(str(folder / name))
+        config = VoxCPMConfig.model_validate_json((folder / "config.json").read_text())
+        config.device, config.dtype = "cpu", self.dtype
+        config.max_length = 2048                        # the KV caches: a piece, its text and a 20 s clip fit
+        vae = AudioVAEV2(config=config.audio_vae_config)                 # float32, as the package keeps it
+        vae_file = folder / "audiovae.safetensors"
+        if vae_file.is_file():
+            from safetensors.torch import load_file
+            state = load_file(str(vae_file))
+        else:
+            state = torch.load(str(inside_models(str(folder / "audiovae.pth"))), map_location="cpu",
+                               weights_only=True)
+        vae.load_state_dict(state.get("state_dict", state), strict=True)
+        del state
+        before = torch.get_default_dtype()
+        torch.set_default_dtype(dtype)                  # built in its own dtype: no float32 copy first
+        try:
+            model = VoxCPM2Model(config, LlamaTokenizerFast.from_pretrained(str(folder)), vae, None, device="cpu")
+        finally:
+            torch.set_default_dtype(before)
+        for name, child in model.named_children():      # what the package's .to(dtype) does, the VAE aside
+            if name != "audio_vae":
+                child.to(dtype)
+        params = model.state_dict()
+        with safe_open(str(folder / "model.safetensors"), framework="pt") as f:
+            keys = set(f.keys())
+            for k in keys:
+                if k in params:
+                    params[k].copy_(f.get_tensor(k))
+        missing = [k for k in params if not k.startswith("audio_vae.") and k not in keys]
+        if missing:
+            raise ValueError(f"model.safetensors lacks {len(missing)} of VoxCPM2's weights ({missing[0]}, ...)")
+        self.model = model.eval()
+
+    def voice(self, clip: np.ndarray | None, key: str, exaggeration: float, cache: bool = True) -> Voice:
+        """A clip's reference (kept for the next request when `cache`), or none: then the style makes the voice -
+        and the request's pieces so far become its reference (adopt)."""
+        if clip is None:
+            return Voice(None, {})
+        if key in self.voices:
+            self.voices.move_to_end(key)
+            return self.voices[key]
+        v = Voice(None, {"cache": self._reference(clip), "fixed": True})
+        if cache:
+            self.voices[key] = v
+            while len(self.voices) > 16:
+                self.voices.popitem(last=False)
+        return v
+
+    def _reference(self, wav: np.ndarray) -> dict:
+        """The package's _encode_wav for sound in hand (it reads a file): at most 20 s, at the VAE's rate, padded
+        to whole patches, encoded."""
+        import soxr
+        torch, m = self.torch, self.model
+        rate = m._encode_sample_rate
+        x = torch.from_numpy(soxr.resample(wav.astype(np.float32), SR, rate)[: 20 * rate].astype(np.float32))
+        x = x.unsqueeze(0)
+        patch = m.patch_size * m.chunk_size
+        if x.size(1) % patch:
+            x = torch.nn.functional.pad(x, (0, patch - x.size(1) % patch))
+        with torch.inference_mode():
+            feat = m.audio_vae.encode(x, rate).cpu()
+        return {"ref_audio_feat": feat.view(m.audio_vae.latent_dim, -1, m.patch_size).permute(1, 2, 0),
+                "mode": "reference"}
+
+    def adopt(self, voice: Voice, wav: np.ndarray) -> None:
+        """After a piece in a voice made from the style: the rest of the request in that voice (the model makes a
+        new voice each time it reads a description). The reference grows with each piece up to ADOPT_SECONDS: from
+        one short piece (2.4 s) it cloned well with one seed of two here, from 9.8 s of speech well; continuing
+        from the piece instead read the description aloud (2026-12-04)."""
+        if voice is None or voice.gen.get("fixed"):
+            return
+        so_far = voice.gen.setdefault("so_far", [])
+        so_far += [wav, np.zeros(int(PAUSE * SR), np.float32)]
+        sound = np.concatenate(so_far)
+        if len(sound) >= 2 * SR:
+            voice.gen["cache"] = self._reference(sound)
+        if len(sound) >= ADOPT_SECONDS * SR:
+            voice.gen["fixed"] = True
+            voice.gen.pop("so_far", None)
+
+    def speak(self, text: str, language: str, voice: Voice, p: dict, style: str = "") -> tuple[np.ndarray, dict]:
+        import soxr
+        torch, m = self.torch, self.model
+        target = f"({style}){text}" if style else text
+        cap = min(int(len(m.text_tokenizer(target)) * 6.0 + 10), VOX_PATCHES)   # the package's own ceiling
+        chunks: list[np.ndarray] = []
+        t0 = time.time()
+        with torch.inference_mode():
+            gen = m._generate_with_prompt_cache(
+                target_text=target, prompt_cache=(voice.gen.get("cache") if voice else None), min_len=2,
+                max_len=VOX_PATCHES, inference_timesteps=int(p["timesteps"]), cfg_value=float(p["cfg_value"]),
+                retry_badcase=False, streaming=True)          # streaming: the VAE decodes patch by patch (memory)
+            try:
+                for audio, _tokens, _feats in gen:
+                    chunks.append(audio.reshape(-1).float().numpy())
+            finally:
+                gen.close()
+        stats = {"tokens": len(chunks), "stopped": len(chunks) < cap, "t3": time.time() - t0, "decoder": 0.0}
+        if not chunks:
+            return np.zeros(0, np.float32), stats
+        wav = soxr.resample(np.concatenate(chunks), m.sample_rate, SR).astype(np.float32)
+        return self.watermarker.apply_watermark(wav, sample_rate=SR).astype(np.float32), stats
+
+
+FAMILIES = {Multilingual.family: Multilingual, Turbo.family: Turbo, VoxCPM2.family: VoxCPM2}
 DEFAULTS = {"exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8, "top_p": 0.95, "min_p": 0.05,
-            "top_k": 1000, "repetition_penalty": 2.0}
+            "top_k": 1000, "repetition_penalty": 2.0, "cfg_value": 2.0, "timesteps": 10}
 LIMITS = {"exaggeration": (0.0, 2.0), "cfg_weight": (0.0, 1.0), "temperature": (0.05, 2.0), "top_p": (0.05, 1.0),
-          "min_p": (0.0, 1.0), "top_k": (0, 5000), "repetition_penalty": (1.0, 3.0)}
+          "min_p": (0.0, 1.0), "top_k": (0, 5000), "repetition_penalty": (1.0, 3.0), "cfg_value": (0.5, 5.0),
+          "timesteps": (4, 30)}
 
 
 class Speaker:
@@ -634,7 +785,7 @@ class Speaker:
         if family not in FAMILIES:
             raise ValueError(f"unknown model family {family!r}")
         files = spec.get("files") or {}
-        for role in ("t3", "s3gen", "ve", "tokenizer"):
+        for role in FAMILIES[family].roles:
             if not files.get(role):
                 raise ValueError(f"the model's {role} file is not given")
         for path in files.values():              # every file there and inside the models, before anything is built
@@ -644,7 +795,8 @@ class Speaker:
             if key in self.models:
                 self.models.move_to_end(key)
                 return self.models[key]
-            while len(self.models) >= MAX_MODELS:  # make room first: two models at once is what the memory holds
+            need = FAMILIES[family].slots       # make room first: two models at once is what the memory holds
+            while self.models and sum(getattr(m, "slots", 1) for m in self.models.values()) + need > MAX_MODELS:
                 gone = self.models.popitem(last=False)[0]          # (no name may keep the old model alive)
                 log.info("dropped %s", gone.split("|", 1)[0])
         give_back_memory()
@@ -707,6 +859,16 @@ def params(body: dict) -> dict:
     return out
 
 
+def clean_style(style) -> str:
+    """A request's style for VoxCPM2: text of at most STYLE_CHARS, one line, without parentheses of its own (it
+    goes inside the one pair before the text)."""
+    style = style or ""
+    if not isinstance(style, str) or len(style) > STYLE_CHARS:
+        raise ValueError(f"style is text of at most {STYLE_CHARS} characters")
+    style = re.sub(r"\s*,[\s,]*", ", ", re.sub(r"[()\[\]]", ",", style))     # brackets become commas, one at a time
+    return re.sub(r"\s+", " ", style).strip(" ,")
+
+
 def seed_all(seed: int) -> None:
     import torch
     random.seed(seed)
@@ -766,6 +928,7 @@ def make_app(speaker: Speaker):
             pieces = split_text(text)
             if not pieces:
                 raise ValueError("there is no text to speak")
+            style = clean_style(body.get("style"))
             check_spec = body.get("check") or None
             if check_spec is not None and (not isinstance(check_spec, dict) or not check_spec.get("dir")):
                 raise ValueError("check is {\"key\": ..., \"dir\": a recognition model's folder} or null")
@@ -810,7 +973,7 @@ def make_app(speaker: Speaker):
                     for i, (piece, pause) in enumerate(pieces):
                         def one(attempt, piece=piece, i=i):
                             seed_all(seed + i + attempt * 10007)          # the first try as before the check
-                            sound, st = model.speak(piece, str(body.get("language") or "en"), voice, p)
+                            sound, st = model.speak(piece, str(body.get("language") or "en"), voice, p, style)
                             return trim(sound), st
 
                         def heard(wav, piece=piece):
@@ -825,6 +988,8 @@ def make_app(speaker: Speaker):
                                                              checked, piece, i, len(pieces))
                         if not listening:
                             listener = None
+                        if hasattr(model, "adopt") and i + 1 < len(pieces):    # a designed voice keeps its sound
+                            await speaker.run(model.adopt, voice, wav)
                         totals["tokens"] += st["tokens"]
                         totals["t3"] += st["t3"]
                         totals["decoder"] += st["decoder"]

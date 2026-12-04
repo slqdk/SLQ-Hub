@@ -374,7 +374,8 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
         return {"model": {"key": e["id"], "family": e["family"], "files": speech_files(e, env.speech_models)},
                 "text": text, "language": lang, "seed": 1, "format": "mp3",
                 "voice": {"path": f"{env.speech_models}/{voice[0]['dest']}"}
-                if voice and not role_files(e, "conds") else None, **(e.get("sampling") or {})}
+                if voice and not role_files(e, "conds") else None, **(e.get("sampling") or {}),
+                **({"style": SELFTEST_VOICE} if e.get("designs") else {})}   # VoxCPM2: a voice from words
 
     for e in models:
         lang = "da" if "da" in (e.get("languages") or []) else "en"
@@ -412,6 +413,7 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
 
 
 CHECK_TEXT = "Hvor er mon Alberte og Johanne?"       # Røst v3 Turbo's "... og Joh" (0.118.0)
+SELFTEST_VOICE = "A calm adult voice, clear and natural"     # VoxCPM2's sample (0.119.0)
 
 
 def _speech_check(rep, c, env, cat, danish: list[dict], body_for) -> None:

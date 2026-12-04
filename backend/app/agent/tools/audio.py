@@ -248,7 +248,9 @@ async def speech_generate(ctx: ToolContext, args: dict) -> ToolResult:
         rel, fmt = _target(ctx, args.get("save_as"), slug(text), SPEECH_SAVE)
         ex = _number(args, "expressiveness", 0.5, 0.25, 2.0) if args.get("expressiveness") is not None else None
         out = await pipe.speak(text=text, language=language, voice=voice, expressiveness=ex, seed=args.get("seed"),
-                               model=args.get("model") or None, fmt=fmt, on_progress=await _progress(ctx))
+                               model=args.get("model") or None, fmt=fmt, on_progress=await _progress(ctx),
+                               describe=str(args.get("describe") or "") or None,
+                               style=str(args.get("style") or "") or None)
     except FileNotFoundError as exc:
         return ToolResult(f"No such voice clip in the working folder: {exc}", is_error=True)
     except (ValueError, AudioError) as exc:
@@ -271,6 +273,12 @@ def _speech_params(models: list[str], languages: list[str]) -> dict:
                 "voice": {"type": "string", "description": "One of the model's voices, or the path of a voice clip "
                                                            "in the working folder."},
                 "expressiveness": {"type": "number", "description": "0.25-2, default 0.5 (models that support it)."},
+                "describe": {"type": "string", "description": "VoxCPM2 only: the voice in words, in English - who "
+                             "speaks: gender, age, character (\"an old grandfather with a deep, warm voice\"). A new "
+                             "voice each call; to keep it, give the saved file as voice next time."},
+                "style": {"type": "string", "description": "VoxCPM2 only: how the text is said, in English "
+                          "(\"heartfelt and slow\", \"sad, close to tears\", \"excited\", \"reading a story aloud\"). "
+                          "Works with a voice clip too."},
                 "model": model, "seed": {"type": "integer"},
                 "save_as": {"type": "string", "description": "Path in the working folder: .mp3 (default), .wav, "
                                                              ".flac or .ogg"}}, ["text", "language"])
@@ -290,12 +298,15 @@ def _speech_dynamic(ctx: ToolContext) -> tuple[str, dict]:
     for e in models:
         langs = list(e.get("languages") or [])
         languages += [x for x in langs if x not in languages]
-        voices = ", ".join(f"{n} ({d})" if d else n for n, d in pipe.voices(e).items())
+        voices = ", ".join(f"{n} ({d})" if d else n for n, d in pipe.voices(e).items()) or \
+            ("none of its own: describe one (describe), or give a clip; style says how it speaks" if e.get("designs")
+             else "none")
         speaks = "Danish (English only with a heavy Danish accent)" if langs == ["da"] else \
             f"{len(langs)} languages: {', '.join(langs)}" + (" (its Danish has an English accent)" if "da" in langs
-                                                             else "")
+                                                             and not e.get("designs") else "")
         extra = " Expressiveness works." if e.get("expressive") else ""
-        faster = " About 1.5 times faster than Røst v3." if e.get("family") == "chatterbox-turbo" else ""
+        faster = " About 1.5 times faster than Røst v3." if e.get("family") == "chatterbox-turbo" else \
+            " Slower than Røst, and it loads alone in the speech service." if e.get("designs") else ""
         lines.append(f"- {e['id']}: {e['name']}, {speaks}. Voices: {voices}.{faster}{extra}")
     if "en" not in languages and any(e.get("family") == "chatterbox-mtl" for e in models):
         languages.append("en")                          # Røst reads English too, with its accent
