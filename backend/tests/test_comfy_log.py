@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from app.gpu import comfy_log
+from app.gpu.comfy import ComfyError
 
 from .test_people import add_person, client_from, sign_in
 
@@ -260,3 +261,68 @@ async def test_the_system_tab_shows_comfyuis_log_and_hands_it_out(signed_in, app
         assert (await sign_in(phone)).status_code == 200
         assert (await phone.get("/hub/api/system/comfyui-log")).status_code == 403
         assert (await phone.get("/hub/api/system/comfyui-log", params={"download": 1})).status_code == 403
+
+
+# ---------------------------------------------------------------- a crash under a job (0.115.3)
+
+OLD_RUN = ("2026-11-07 15:30:30 Fatal Python error: Aborted\n"
+           "2026-11-07 15:33:15 ===== stopped by SIGABRT\n"
+           "2026-11-07 15:33:19 ===== start: python main.py --listen 0.0.0.0 --port 8188\n")
+
+
+def test_the_log_says_a_crash_written_since_a_mark(tmp_path):
+    from .mocks import CRASH_LINES
+    log = tmp_path / "comfyui.log"
+    assert comfy_log.mark(log) == (0, 0) and comfy_log.crash_since(log, (0, 0)) is None     # no log yet
+    log.write_text(OLD_RUN)
+    where = comfy_log.mark(log)
+    assert comfy_log.crash_since(log, where) is None              # the crash before the job is not this job's
+    with open(log, "a") as f:
+        f.write("2026-12-04 16:55:50 100%|##########| 4/4 [00:09<00:00,  2.48s/it]\r\n" + CRASH_LINES)
+    line = comfy_log.crash_since(log, where)
+    assert line.startswith("2026-12-04 16:56:01 Memory access fault by GPU node-1") and "Page not present" in line
+    # moved aside (comfyui.log.1) since the mark: the new file from its start
+    log.rename(tmp_path / "comfyui.log.1")
+    log.write_text("2026-12-04 17:03:19 ===== stopped by SIGABRT\n")
+    assert comfy_log.crash_since(log, where) == "2026-12-04 17:03:19 ===== stopped by SIGABRT"
+    # a link is not followed, as everywhere in this module
+    log.unlink()
+    log.symlink_to(tmp_path / "comfyui.log.1")
+    assert comfy_log.crash_since(log, (0, 0)) is None
+
+
+async def test_a_comfyui_that_dies_under_a_job_is_said_at_once(app, fakes):
+    """2026-12-04: ComfyUI aborted on a GPU memory access fault and took seven minutes to end, its socket open and
+    silent; the clip failed after 300 s with "ComfyUI has not answered for 300 s (... ReadTimeout)". Its log had the
+    reason within the second."""
+    log = app.state.hub.env.comfy_log
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(OLD_RUN)
+    fakes.comfy["crash_log"] = log
+    t0 = time.monotonic()
+    with pytest.raises(ComfyError) as caught:
+        await app.state.hub.comfy.run({"9": {"class_type": "SaveImage", "inputs": {}}}, timeout=600)
+    assert time.monotonic() - t0 < 10
+    msg = str(caught.value)
+    assert msg.startswith("ComfyUI crashed while it worked - its log says: ") and "Memory access fault by GPU" in msg
+    assert "starts again by itself" in msg and "Settings -> System -> Logs -> ComfyUI" in msg
+
+
+async def test_a_busy_comfyui_with_an_old_crash_in_its_log_is_waited_for(app, fakes):
+    """A ComfyUI that does not answer for a while (loading a large model) is still waited for: the crash in its log
+    is from before the job."""
+    log = app.state.hub.env.comfy_log
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(OLD_RUN)
+    fakes.comfy["down_until"] = time.monotonic() + 3
+    t0 = time.monotonic()
+    files = await app.state.hub.comfy.run({"9": {"class_type": "SaveImage", "inputs": {}}}, timeout=60)
+    assert len(files) == 1 and time.monotonic() - t0 >= 2.5
+
+
+def test_comfyui_starts_without_pinned_memory_and_side_streams():
+    """0.115.3: twice ComfyUI's copy engine (SDMA0) read memory no longer mapped for the card while weights moved."""
+    start = (PUMP.parent / "start.sh").read_text()
+    line = start[start.index("exec python /opt/logpump.py"):]
+    assert "--disable-pinned-memory" in line and "--disable-async-offload" in line
+    assert line.index("--disable-async-offload") < line.index("${COMFY_ARGS:-}")   # the owner's flags come last

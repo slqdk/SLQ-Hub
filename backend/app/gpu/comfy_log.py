@@ -21,6 +21,11 @@ from pathlib import Path
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ")
 MAX_READ = 16 * 1024 * 1024
+# 0.115.3: lines that say ComfyUI died. On 2026-12-04 it aborted on a GPU memory access fault and took seven
+# minutes to end; its socket stayed open and silent, so the Hub waited its 300 s before giving the clip up.
+CRASH_MARKS = ("Memory access fault by GPU", "Fatal Python error", "Segmentation fault", "===== stopped by",
+               "===== exited with code")
+CRASH_SCAN = 4 * 1024 * 1024
 NONE_YET = ("(No ComfyUI log yet. ComfyUI's container writes it from 0.77.0 on: update.sh rebuilds its image and "
             "starts it again - on the VM the log is in /srv/slq-hub/data/logs/comfyui.)")
 
@@ -78,6 +83,33 @@ def _last_lines(path: Path, n: int) -> list[str]:
             if len(lines) >= n or start == 0 or size - start >= MAX_READ:
                 return [x.decode("utf-8", "replace") for x in lines[-n:]]
             step *= 4
+
+
+def mark(path: Path) -> tuple[int, int]:
+    """Where the log ends now - its file and size: what is written after this, a job about to run hears of."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return (0, 0)                                    # no log yet: all of it, once there, is new
+    return (st.st_ino, st.st_size)
+
+
+def crash_since(path: Path, where: tuple[int, int]) -> str | None:
+    """The first line written since `where` that says ComfyUI died (CRASH_MARKS), cleaned; None when there is
+    none. A log moved aside since (comfyui.log.1) or cut short: the new file from its start. The last 4 MB at most."""
+    f = _open(path)
+    if f is None:
+        return None
+    with f:
+        st = os.fstat(f.fileno())
+        start = where[1] if st.st_ino == where[0] and st.st_size >= where[1] else 0
+        f.seek(max(start, st.st_size - CRASH_SCAN))
+        data = f.read(CRASH_SCAN)
+    for raw in data.decode("utf-8", "replace").split("\n"):
+        line = clean(raw)
+        if any(m in line for m in CRASH_MARKS):
+            return line
+    return None
 
 
 def tail(path: Path, n: int) -> str | None:

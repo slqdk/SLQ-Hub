@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.115.3 - 2026-12-04
+
+- ComfyUI starts with `--disable-pinned-memory --disable-async-offload`.
+  Twice it crashed on the card while it moved model weights between the
+  card and RAM ("Memory access fault by GPU"; the VM's kernel named the
+  copy engine). Model swaps take a little longer.
+- When ComfyUI dies under a job, the job says so at once with the line
+  from ComfyUI's log, instead of failing after 300 s with "ComfyUI has not
+  answered" (a dying ComfyUI can stay silent for minutes).
+
 ## 0.115.2 - 2026-12-04
 
 - Add from Hugging Face: for a model that needs a newer llama.cpp, the Hub

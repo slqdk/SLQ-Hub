@@ -441,6 +441,15 @@ def _saved_videos(graph: dict, pid: str) -> list[tuple[str, str, str]]:
     return out
 
 
+# ComfyUI's log as its container wrote it when ComfyUI died under a clip (2026-12-04, Søren's VM)
+CRASH_LINES = (
+    "2026-12-04 16:56:01 \x1b[32m[INFO]\x1b[0m Unloaded partially: 1720.00 MB freed, 2723.00 MB remains loaded, "
+    "280.00 MB buffer reserved, lowvram patches: 0\n"
+    "2026-12-04 16:56:01 Memory access fault by GPU node-1 (Agent handle: 0x49564cf0) on address 0x727c54901000. "
+    "Reason: Page not present or supervisor privilege.\n"
+    "2026-12-04 16:56:01 Fatal Python error: Aborted\n")
+
+
 def make_comfy(state: dict) -> FastAPI:
     app = FastAPI()
     state.setdefault("prompts", [])
@@ -499,9 +508,15 @@ def make_comfy(state: dict) -> FastAPI:
         state.setdefault("queue_edits", []).append(await request.json())
         return {}
 
+    def down() -> bool:
+        """0.115.3: not answering - dying (`down`) or busy for a while (`down_until`, a time.monotonic())."""
+        return bool(state.get("down")) or time.monotonic() < state.get("down_until", 0)
+
     @app.get("/queue")
     async def queue_list():
         """A job queued less than `running_s` ago is running; with `lost` ComfyUI has none (it restarted)."""
+        if down():
+            return JSONResponse({"error": "not answering"}, status_code=503)
         running = [[i + 1, f"p{i + 1}", {}, {}, []] for i, at in enumerate(state.get("queued_at", []))
                    if not state.get("lost") and time.monotonic() - at < state.get("running_s", 0)]
         return {"queue_running": running, "queue_pending": []}
@@ -529,6 +544,10 @@ def make_comfy(state: dict) -> FastAPI:
                                         status_code=400)
         state["prompts"].append(body["prompt"])
         state.setdefault("queued_at", []).append(time.monotonic())
+        if state.get("crash_log"):                            # 0.115.3: it dies under the job, as on 2026-12-04
+            with open(state["crash_log"], "a", encoding="utf-8") as f:
+                f.write(CRASH_LINES)
+            state["down"] = True
         pid = f"p{len(state['prompts'])}"
         sounds = _saved_audios(body["prompt"], pid)
         videos = _saved_videos(body["prompt"], pid)
@@ -551,6 +570,8 @@ def make_comfy(state: dict) -> FastAPI:
 
     @app.get("/history/{pid}")
     async def history(pid: str):
+        if down():
+            return JSONResponse({"error": "not answering"}, status_code=503)
         n = int(pid[1:]) if pid[1:].isdigit() else 0
         if state.get("lost") or (0 < n <= len(state.get("queued_at", [])) and
                                  time.monotonic() - state["queued_at"][n - 1] < state.get("running_s", 0)):

@@ -5193,7 +5193,12 @@ whether the work lives up to what is expected.
   between the two tries), so the second graph - the same but for the
   decode's tile size - runs only the decode, with the card to itself. Twice
   short, or the sampling short, is an error as before. ComfyUI's log says the flag "will be removed soon": a ComfyUI
-  update has to be checked with a video from a picture. Unknown on the 7900 XTX:
+  update has to be checked with a video from a picture. 0.115.3: ComfyUI 0.42.3 also turns on pinned memory and two
+  side streams for weight copies on AMD; twice it aborted while weights moved ("Memory access fault by GPU", the
+  VM's kernel naming SDMA0, the copy engine, reading unmapped pages - 2026-11-07, 2026-12-04), so start.sh passes
+  `--disable-pinned-memory --disable-async-offload`; and as a dying ComfyUI kept its socket open and silent for
+  minutes, the Hub reads ComfyUI's own log whenever ComfyUI does not answer during a job and ends the job at once on
+  a crash line. Unknown on the 7900 XTX:
   the 14B pair's time, fast and full, and whether it fits the VM's RAM; the fp8 experts on gfx1100; and the 14B pair's memory -
   ComfyUI loads the high-noise expert, then the low-noise one (14.3 GB each),
   which with the 6.7 GB text encoder is about 35 GB of weights for the VM's

@@ -86,7 +86,7 @@ def build_hub(env: Env, transports: Transports | None = None) -> Hub:
     tokens.use(settings)                     # download sign-ins from Settings (0.64.0), as db is configured above
     catalog = Catalog(env.models_dir, env.data_dir / "models.override.json")
     runner = Runner(env.llm_url, env.internal_token, env.llm_host, transport=t.runner)
-    comfy = Comfy(env.comfy_url, transport=t.comfy, files=env.comfy_files)
+    comfy = Comfy(env.comfy_url, transport=t.comfy, files=env.comfy_files, log=env.comfy_log)
     backend = GpuBackend(runner, comfy, catalog)
     q = settings.get("queue")
     scheduler = Scheduler(backend, affinity_window=float(q.get("affinity_window_s", 20)),

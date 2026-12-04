@@ -15,6 +15,8 @@ from typing import Awaitable, Callable
 
 import httpx
 
+from . import comfy_log
+
 try:  # websockets >= 13
     from websockets.asyncio.client import connect as ws_connect
 except ImportError:  # pragma: no cover
@@ -33,6 +35,13 @@ ProgressFn = Callable[[int, int, str | None], Awaitable[None] | None]
 
 QUIET_S = 300                   # a ComfyUI that answers nothing for this long while a job runs is given up on
 LOST = ("ComfyUI no longer has the job: it restarted, or the job was taken out of its queue, while the job ran")
+
+
+def crashed(line: str) -> str:
+    """0.115.3: what a job says when ComfyUI's own log shows it died under the job."""
+    line = line if len(line) <= 300 else line[:297] + "..."
+    return (f"ComfyUI crashed while it worked - its log says: \"{line}\". It starts again by itself, which can take "
+            "a few minutes; then try again. The whole log: Settings -> System -> Logs -> ComfyUI.")
 LOADERS = {"LoadImage": "image", "LoadImageMask": "image", "LoadAudio": "audio",   # node -> its file input
            "LoadVideo": "file"}
 OUTPUT_KINDS = ("images", "audio", "3d")    # what saving nodes put in a job's history
@@ -51,8 +60,9 @@ def input_images(graph: dict) -> list[str]:
 
 class Comfy:
     def __init__(self, url: str, transport: httpx.AsyncBaseTransport | None = None, use_ws: bool = True,
-                 files: Path | None = None):
+                 files: Path | None = None, log: Path | None = None):
         self.url = url.rstrip("/")
+        self.log = log                # ComfyUI's own log as its container writes it (0.115.3: a crash is seen there)
         self._transport = transport
         self.use_ws = use_ws and ws_connect is not None and transport is None
         self.files = files            # ComfyUI's input/ and output/ folders as mounted in the Hub (None: not mounted)
@@ -172,8 +182,9 @@ class Comfy:
             if self.use_ws:
                 prompt_id = await self._run_ws(graph, client_id, on_progress, timeout, queued)
             else:
+                mark = self._log_mark()
                 prompt_id = queued["id"] = await self.queue(graph, client_id)
-                await self._poll(prompt_id, timeout)
+                await self._poll(prompt_id, timeout, mark=mark)
             hist = await self.history(prompt_id)
             status = hist.get("status") or {}
             if status.get("status_str") == "error":
@@ -217,8 +228,9 @@ class Comfy:
             if self.use_ws:
                 prompt_id = await self._run_ws(graph, client_id, on_progress, timeout, queued)
             else:
+                mark = self._log_mark()
                 prompt_id = queued["id"] = await self.queue(graph, client_id)
-                await self._poll(prompt_id, timeout)
+                await self._poll(prompt_id, timeout, mark=mark)
             hist = await self.history(prompt_id)
             status = hist.get("status") or {}
             if status.get("status_str") == "error":
@@ -289,10 +301,25 @@ class Comfy:
             except OSError as exc:
                 log.warning("could not delete ComfyUI's %s/%s: %s", kind, name, exc)
 
-    async def _poll(self, prompt_id: str, timeout: float, quiet: float = QUIET_S) -> None:
+    def _log_mark(self) -> tuple[int, int] | None:
+        return comfy_log.mark(self.log) if self.log is not None else None
+
+    async def _crash(self, mark: tuple[int, int] | None) -> str | None:
+        """0.115.3: ComfyUI's log, since the job was queued, says it died - asked while it does not answer. A
+        dying ComfyUI can keep its socket open and silent for minutes (seven on 2026-12-04): its log has the
+        reason within a second."""
+        if mark is None or self.log is None:
+            return None
+        try:
+            return await asyncio.to_thread(comfy_log.crash_since, self.log, mark)
+        except OSError:
+            return None
+
+    async def _poll(self, prompt_id: str, timeout: float, quiet: float = QUIET_S,
+                    mark: tuple[int, int] | None = None) -> None:
         """Until the job ends. A ComfyUI that does not answer for a while (loading a large model) is asked again;
-        one that has not answered for `quiet` seconds is given up on, and a job it no longer has (it restarted)
-        ends at once."""
+        one that has not answered for `quiet` seconds is given up on, one whose log says it died (since `mark`)
+        at once, and a job it no longer has (it restarted) ends at once."""
         deadline = time.monotonic() + timeout
         answered = time.monotonic()
         looked = 0.0
@@ -300,6 +327,9 @@ class Comfy:
             try:
                 hist = await self.history(prompt_id)
             except ComfyError as exc:
+                crash = await self._crash(mark)
+                if crash:
+                    raise ComfyError(crashed(crash)) from exc
                 if time.monotonic() - answered > quiet:
                     raise ComfyError(f"ComfyUI has not answered for {int(quiet)} s ({exc})") from exc
                 log.info("ComfyUI did not answer while job %s runs (%s); waiting on", prompt_id, exc)
@@ -335,6 +365,7 @@ class Comfy:
     async def _run_ws(self, graph: dict, client_id: str, on_progress: ProgressFn | None, timeout: float,
                       queued: dict | None = None) -> str:
         queued = queued if queued is not None else {}
+        mark = self._log_mark()
         ws_url = self.url.replace("http://", "ws://").replace("https://", "wss://") + f"/ws?clientId={client_id}"
         try:
             # No keepalive pings. In the second test run the socket closed during a 14B video job, 162 s after
@@ -345,7 +376,7 @@ class Comfy:
             ws = await ws_connect(ws_url, max_size=64 * 1024 * 1024, open_timeout=10, ping_interval=None)
         except Exception:                       # no websocket: poll instead
             prompt_id = queued["id"] = await self.queue(graph, client_id)
-            await self._poll(prompt_id, timeout)
+            await self._poll(prompt_id, timeout, mark=mark)
             return prompt_id
         async with ws:
             prompt_id = queued["id"] = await self.queue(graph, client_id)
@@ -361,6 +392,9 @@ class Comfy:
                     try:
                         hist = await self.history(prompt_id)   # missed the end?
                     except ComfyError as exc:              # busy (loading a model): the socket is still open
+                        crash = await self._crash(mark)    # - or dying, its socket open (0.115.3)
+                        if crash:
+                            raise ComfyError(crashed(crash)) from exc
                         if time.monotonic() - heard > QUIET_S:
                             raise ComfyError(f"ComfyUI has not answered for {QUIET_S} s ({exc})") from exc
                         log.info("ComfyUI did not answer while job %s runs (%s); waiting on", prompt_id, exc)
@@ -374,7 +408,7 @@ class Comfy:
                 except Exception as exc:                    # the socket closed: follow the job by asking instead
                     log.warning("ComfyUI's websocket closed while job %s runs (%s: %s); asking about the job instead",
                                 prompt_id, exc.__class__.__name__, exc)
-                    await self._poll(prompt_id, max(1.0, deadline - time.monotonic()))
+                    await self._poll(prompt_id, max(1.0, deadline - time.monotonic()), mark=mark)
                     return prompt_id
                 heard = time.monotonic()
                 if isinstance(msg, bytes):
