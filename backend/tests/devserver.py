@@ -653,6 +653,32 @@ HF_DEMO["repos"]["ornith-ai/Ornith-1.5-9B-GGUF"] = {
             + [_hf_file("README.md", 0.00001)],
     "gguf": {"architecture": "qwen35", "context_length": 262144, "total": 9_200_000_000,
              "chat_template": "{% if tools %}<tools>{% endif %}{% if enable_thinking %}<think>{% endif %}"}}
+# Qwen4 (0.113.0): unsloth/Qwen4-35B-A3B-GGUF's quants as listed on 2026-12-04, each in two parts - the second the
+# n-gram table alone (11.5 GB; 21.8 in Q8_K_XL), whose header the lookup reads
+
+
+def _gguf_table_part() -> bytes:
+    def s(text: str) -> bytes:
+        return struct.pack("<Q", len(text)) + text.encode()
+    kv = s("split.no") + struct.pack("<IH", 2, 1) + s("split.count") + struct.pack("<IH", 2, 2)
+    tensor = s("per_layer_token_embd.weight") + struct.pack("<IQQIQ", 2, 2048, 10_000_000, 20, 0)
+    return b"GGUF" + struct.pack("<IQQ", 3, 1, 2) + kv + tensor + b"\0" * 64
+
+
+_QWEN4 = {"tree": [], "files": {},
+          "gguf": {"architecture": "qwen4exp", "context_length": 1_048_576, "total": 56_400_000_000,
+                   "chat_template": "{% if tools %}<tools>{% endif %}{% if enable_thinking %}<think>{% endif %}"}}
+for _q, _gb in (("UD-IQ1_S", 21.3), ("UD-IQ1_M", 22.3), ("UD-IQ2_XXS", 23.4), ("UD-IQ2_M", 26.6),
+                ("UD-Q3_K_XL", 30.9), ("UD-IQ4_XS", 32.0), ("UD-IQ4_NL", 33.1), ("UD-Q4_K_S", 34.2),
+                ("UD-Q4_K_M", 35.2), ("UD-Q4_K_XL", 36.2), ("UD-Q5_K_M", 42.4), ("UD-Q8_K_XL", 62.3)):
+    _table = 21.8 if _q == "UD-Q8_K_XL" else 11.5
+    _one, _two = (f"{_q}/Qwen4-35B-A3B-{_q}-0000{_n}-of-00002.gguf" for _n in (1, 2))
+    _QWEN4["tree"] += [{"type": "file", "oid": "x", "size": int((_gb - _table) * 1e9), "path": _one},
+                       {"type": "file", "oid": "x", "size": int(_table * 1e9), "path": _two}]
+    _QWEN4["files"][_two] = _gguf_table_part()
+_QWEN4["tree"] += [{"type": "file", "oid": "x", "size": 858_000_000, "path": "mmproj-F16.gguf"},
+                   {"type": "file", "oid": "x", "size": 2_010_000_000, "path": "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"}]
+HF_DEMO["repos"]["unsloth/Qwen4-35B-A3B-GGUF"] = _QWEN4
 HF_DEMO["listing"] = [
     {"id": "ornith-ai/Ornith-1.5-9B-GGUF", "downloads": 48210, "likes": 312, "tags": ["gguf"],
      "createdAt": "2026-09-30T10:00:00.000Z"},

@@ -69,7 +69,7 @@ services:
     build:
       context: ../services/llm
       args:
-        LLAMA_IMAGE: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-rocm-b11783}
+        LLAMA_IMAGE: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-rocm-b12973}
     image: slq-hub-llm:latest
     container_name: slq-hub-llm
     restart: unless-stopped

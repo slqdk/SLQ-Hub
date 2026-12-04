@@ -198,6 +198,44 @@ def describe(path: Path) -> dict | None:
         return out or None
 
 
+def tensor_names(data: bytes) -> list[str] | None:
+    """The tensor names in a GGUF header held in `data`, the start of a file (0.113.0: which part of a split model
+    holds only Qwen4's n-gram table). None when it is not a GGUF, or its header goes on past the data."""
+    import io
+    f = io.BytesIO(data)
+    try:
+        if _read(f, 4) != b"GGUF":
+            return None
+        (version,) = struct.unpack("<I", _read(f, 4))
+        if version < 2:
+            return None
+        tensors, kvs = struct.unpack("<QQ", _read(f, 16))
+        if tensors > 1_000_000 or kvs > 100_000:
+            return None
+        for _ in range(kvs):
+            (n,) = struct.unpack("<Q", _read(f, 8))
+            if n > 4096:
+                return None
+            _read(f, n)
+            (vtype,) = struct.unpack("<I", _read(f, 4))
+            _value(f, vtype)
+            if f.tell() > len(data):
+                return None
+        names = []
+        for _ in range(tensors):                         # name, dimensions, type, offset
+            (n,) = struct.unpack("<Q", _read(f, 8))
+            if n > 4096:
+                return None
+            names.append(_read(f, n).decode("utf-8", "replace"))
+            (dims,) = struct.unpack("<I", _read(f, 4))
+            if dims > 8:
+                return None
+            _read(f, 8 * dims + 12)
+        return names
+    except (_Short, struct.error, ValueError, UnicodeDecodeError):
+        return None
+
+
 def is_projector(facts: dict | None) -> bool:
     """A vision projector (mmproj) for a language model, not a model itself."""
     return bool(facts) and (facts.get("architecture") == "clip" or str(facts.get("type") or "").lower() == "mmproj")

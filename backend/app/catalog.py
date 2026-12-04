@@ -54,10 +54,25 @@ def clean_sampling(values) -> dict:
     return out
 
 
+# 0.113.0: Qwen4-35B-A3B's card (qwen4exp) - no presence penalty while it thinks
+QWEN4_SAMPLING = {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0},
+                  "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5}}
+
+
 def family_sampling(architecture: str | None) -> dict | None:
-    if (architecture or "").lower().startswith("qwen3"):          # qwen3, qwen3moe, qwen35, qwen35moe, qwen3next
+    arch = (architecture or "").lower()
+    if arch.startswith("qwen3"):                                  # qwen3, qwen3moe, qwen35, qwen35moe, qwen3next
         return copy.deepcopy(QWEN3_SAMPLING)
+    if arch.startswith("qwen4"):                                  # qwen4exp
+        return copy.deepcopy(QWEN4_SAMPLING)
     return None
+
+
+# 0.113.0: tables llama.cpp reads from the model's file as each token needs their rows, kept off the card: Qwen4's
+# n-gram table (per_layer_token_embd, 20.5B parameters - 11.5 GB in most of its GGUFs). The flags of llama.cpp b12973,
+# as unsloth's Qwen4 guide gives them. Left out when the owner's own flags (Server settings) set any of them.
+DISK_TABLES = {"qwen4exp": ["--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU"]}
+DISK_TABLE_FLAGS = {"--load-mode", "--lazy-mode", "-ot", "--override-tensor"}
 # The catalog's groups: language models, CPU helpers, picture models (ComfyUI), and sound - music and sound effects
 # (ComfyUI) and speech (the speech service) -, video, and 3D models from a picture (0.67.0, ComfyUI).
 GROUPS = ("llm", "aux", "comfy", "audio", "video", "model3d")
@@ -431,6 +446,9 @@ class Catalog:
             # title on the other slot made its next message read 30K tokens again (chat 11). Idle slots stay on
             # the card instead, until the room is needed.
             args.append("--no-cache-idle-slots")
+        table = DISK_TABLES.get(str(m.get("architecture") or "").lower())
+        if table and not DISK_TABLE_FLAGS & set(extra):
+            args += table
         return args + extra
 
     def aux_args(self, aux_id: str, container_models_dir: str = "/models") -> list[str]:

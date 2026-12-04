@@ -383,11 +383,15 @@ export interface ImageLookup { site: "hf" | "civitai"; url: string; title: strin
   suggested: { id: string; name: string; preset: string }; freeDisk: number; tokens: { hf: boolean; civitai: boolean } }
 
 /** GET /hub/api/models/hf: a Hugging Face repository's GGUF files, grouped. */
-export interface HFChoice { key: string; label: string; split: boolean; size: number; files: { path: string; size: number }[] }
+export interface HFChoice { key: string; label: string; split: boolean; size: number; files: { path: string; size: number }[];
+  /** 0.113.0: bytes of its parts llama.cpp reads from the disk, not the card (Qwen4's n-gram table) */
+  disk?: number }
 export interface HFLookup { repo: string; url: string; choices: HFChoice[];
   mmproj: { path: string; size: number; label: string }[];
   meta: { architecture?: string | null; context_length?: number | null; parameters?: number | null;
-    tools?: boolean | null; thinking?: boolean | null };
+    tools?: boolean | null; thinking?: boolean | null;
+    /** 0.113.0: the llama.cpp build the architecture needs, and the one the Hub's .env names (null: unknown) */
+    llama_needs?: number; llama_build?: number | null };
   suggested: { id: string; name: string }; freeDisk: number; vram: number }
 export interface ModelsData { llm: ModelEntry[]; aux: ModelEntry[]; comfy: ModelEntry[]; audio?: ModelEntry[];
   video?: ModelEntry[]; /** 3D models from a picture (0.67.0) */ model3d?: ModelEntry[]; current: string | null;

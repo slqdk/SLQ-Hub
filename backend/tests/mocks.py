@@ -842,7 +842,8 @@ def make_hf(state: dict) -> FastAPI:
     """The bits of huggingface.co the Hub uses: the tree and model-info APIs and
     file downloads. state["repos"][repo] = {"tree": [...], "gguf": {...}} or
     {"status": 401}; downloads serve b"g" * size, or a .safetensors file when
-    the tree entry has a "header"; Range requests get their part. A repo with
+    the tree entry has a "header", or state["repos"][repo]["files"][path] (0.113.0: a GGUF's start, which the lookup
+    reads); Range requests get their part. A repo with
     "gated" (0.61.0: FLUX.2 klein 9B's) is listed to anyone, as the real one is,
     but its files are served only with "Authorization: Bearer <its token>" -
     401 without one, 403 with another."""
@@ -919,6 +920,9 @@ def make_hf(state: dict) -> FastAPI:
             state.setdefault("downloaded", []).append(f"{owner}/{name}/{path}")
         if f.get("header") is not None:
             return _ranged(safetensors_bytes(f["header"]), request)
+        if (r.get("files") or {}).get(path) is not None:
+            state.setdefault("ranges", []).append((f"{owner}/{name}/{path}", rng))
+            return _ranged(r["files"][path], request)
         size = 1024 if state.get("tiny_downloads") else int(f.get("size") or 0)
         return _ranged(b"g" * size, request)
 

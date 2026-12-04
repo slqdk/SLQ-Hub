@@ -2,7 +2,7 @@
 import { LEVEL_OPTIONS } from "../lib/effort";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, ClipboardPaste, Copy, Download, Menu, Plus, RefreshCw, Upload, X } from "lucide-react";
-import { api, type ApiKey, type Person, type HFLookup, type HFSearchHit, type ImageLookup, type McpCatalogEntry, type McpFound,
+import { api, type ApiKey, type Person, type HFChoice, type HFLookup, type HFSearchHit, type ImageLookup, type McpCatalogEntry, type McpFound,
   type McpServerConfig, type McpStatus,
   type MemoryFile, type ModelEntry, type Sampling, type SdxlChoices, type SdxlSettings, type Settings, type UsageData,
   type UsageRow } from "../lib/api";
@@ -594,6 +594,12 @@ function RenameModel({ model, onClose, onSaved }: { model: ModelEntry; onClose: 
 const GiB = 1024 ** 3;
 const CONTEXTS = [8192, 16384, 32768, 65536, 131072, 262144];
 
+/** What a choice puts on the card: its weights without what llama.cpp reads from the disk (0.113.0: Qwen4's n-gram
+ *  table), and the vision projector, which goes on the card too. */
+function onCard(c: HFChoice, projector: number): number {
+  return c.size - (c.disk ?? 0) + projector;
+}
+
 /** Whether the weights leave room on the card for the context and compute buffers. */
 function fitOf(size: number, vram: number): { lamp: LampState; text: string } {
   if (!vram) return { lamp: "off", text: "" };
@@ -659,14 +665,15 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     try {
       const r = await api<HFLookup>("/hub/api/models/hf", { query: { repo: which.trim() } });
       setHits(null);
+      const proj = r.mmproj.find((m) => /^F16$/i.test(m.label)) ?? r.mmproj[0];
       // Q8_0 when it fits with room (nearly the answers of 16-bit at half the size and faster), else Q4_K_M.
-      const roomy = r.choices.filter((c) => fitOf(c.size, r.vram).lamp === "run");
-      const fitting = r.choices.filter((c) => fitOf(c.size, r.vram).lamp !== "fault");
+      const roomy = r.choices.filter((c) => fitOf(onCard(c, proj?.size ?? 0), r.vram).lamp === "run");
+      const fitting = r.choices.filter((c) => fitOf(onCard(c, proj?.size ?? 0), r.vram).lamp !== "fault");
       const pick = roomy.find((c) => /^Q8_0$/i.test(c.label)) ?? fitting.find((c) => /(^|-)Q4_K_M\b/i.test(c.label))
         ?? fitting[fitting.length - 1] ?? r.choices[0];
       setFound(r);
       setFile(pick?.key ?? "");
-      setMmproj((r.mmproj.find((m) => /^F16$/i.test(m.label)) ?? r.mmproj[0])?.path ?? "");
+      setMmproj(proj?.path ?? "");
       setName(r.suggested.name);
       setId(r.suggested.id);
       const limit = r.meta.context_length ?? 262144;
@@ -740,13 +747,20 @@ function AddFromHF({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
       {found && (<>
         <div className="muted small"><a href={found.url} target="_blank" rel="noreferrer">{found.repo}</a>
           {facts.length > 0 && <> · {facts.join(" · ")}</>}</div>
+        {!!meta.llama_needs && !!meta.llama_build && meta.llama_build < meta.llama_needs && (
+          <div className="callout small" style={{ color: "var(--fault)" }}>{meta.architecture} needs llama.cpp
+            b{meta.llama_needs} or newer, and the Hub's .env names b{meta.llama_build}. Set{" "}
+            <code className="mono">LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b{meta.llama_needs}</code> in
+            /srv/slq-hub/.env, then <code className="mono">sudo bash update.sh compose up -d --build llm</code> on the
+            VM - until then the model does not load.</div>)}
         <div className="list" role="radiogroup" aria-label="Size" style={{ maxHeight: 260, overflow: "auto" }}>
           {found.choices.map((c) => {
-            const fit = fitOf(c.size, found.vram);
+            const fit = fitOf(onCard(c, mm?.size ?? 0), found.vram);
             return (
               <label key={c.key} className="list-row choice-row">
                 <input type="radio" name="hf-file" checked={file === c.key} onChange={() => setFile(c.key)} />
                 <span className="choice-main"><b>{c.label}</b>{c.split && <span className="meta"> · in {c.files.length} parts</span>}
+                  {!!c.disk && <span className="meta"> · {bytes(c.size - c.disk)} on the card, its n-gram table ({bytes(c.disk)}) read from the disk</span>}
                   {/^(BF16|F16|F32)$/i.test(c.label) && <span className="meta"> · twice the size of Q8_0 and slower, for nearly the same answers</span>}</span>
                 <span className="meta num">{bytes(c.size)}</span>
                 <span className="row choice-state" style={{ minWidth: 210 }}><Lamp state={fit.lamp} size="sm" /><span className="meta">{fit.text}</span></span>

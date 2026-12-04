@@ -1,7 +1,7 @@
 # llama.cpp (ROCm) plus a small supervisor that starts and stops one
 # llama-server per model when the Hub tells it to. The image is upstream's
 # prebuilt ROCm server image (gfx1100 included), pinned by build tag in .env.
-ARG LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b11783
+ARG LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b12973
 FROM ${LLAMA_IMAGE}
 
 # Upstream sets LLAMA_ARG_HOST/LLAMA_ARG_PORT for its single-server

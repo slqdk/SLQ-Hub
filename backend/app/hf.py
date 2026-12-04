@@ -10,13 +10,14 @@ sent along for gated ones (app/tokens.py).
 """
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import os
 import re
 
 import httpx
 
-from . import tokens
+from . import gguf, tokens
 
 HF = "https://huggingface.co"
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
@@ -24,6 +25,22 @@ SEGMENT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]{0,200}$")
 SPLIT_RE = re.compile(r"^(?P<stem>.+)-(?P<n>\d{5})-of-(?P<total>\d{5})\.gguf$", re.I)
 QUANT_RE = re.compile(r"(?i)(?:^|[-_.])((?:UD-)?(?:I?Q\d[A-Z0-9_]*|BF16|F16|F32|MXFP4(?:_MOE)?|TQ\d_\d))$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
+
+
+# 0.113.0: Qwen4 (architecture qwen4exp) has a 20.5B-parameter n-gram table (per_layer_token_embd) that llama.cpp reads
+# from the file as each token needs its rows - it is not put on the card (catalog.DISK_TABLES). The GGUFs split it into
+# a part of its own; such parts are left out of the size on the card.
+DISK_TABLE_ARCHS = {"qwen4exp": "per_layer_token_embd"}
+# the llama.cpp build an architecture needs at least (Qwen4: ggml-org/llama.cpp#33626, 3 December 2026 - b12973 runs it)
+LLAMA_NEEDS = {"qwen4exp": 12973}
+HEADER_BYTES = 256 * 1024                 # a part holding one table: its header is well under a kilobyte
+
+
+def llama_build(image: str | None = None) -> int | None:
+    """The llama.cpp build of the Hub's llm image by its tag in .env (LLAMA_IMAGE=...:server-rocm-b12973, which the
+    Hub's container sees too); None for an image named otherwise."""
+    m = re.search(r"-b(\d+)$", (image if image is not None else os.environ.get("LLAMA_IMAGE", "")).strip())
+    return int(m.group(1)) if m else None
 
 
 class HFError(Exception):
@@ -206,15 +223,52 @@ def suggest(repo: str) -> dict:
     return {"id": mid, "name": re.sub(r"[-_]+", " ", name).strip()}
 
 
+async def _table_only(c: httpx.AsyncClient, repo: str, path: str, table: str) -> bool:
+    """Whether a part of a split model holds nothing but the table - by the tensor names in its header, the start of
+    the file (a range; a server that sends the whole file anyway is read no further)."""
+    data = b""
+    try:
+        async with c.stream("GET", f"{HF}/{repo}/resolve/main/{path}",
+                            headers={**_headers(), "Range": f"bytes=0-{HEADER_BYTES - 1}"}) as r:
+            if r.status_code not in (200, 206):
+                return False
+            async for chunk in r.aiter_bytes():
+                data += chunk
+                if len(data) >= HEADER_BYTES:
+                    break
+    except httpx.HTTPError:
+        return False
+    names = gguf.tensor_names(data[:HEADER_BYTES])
+    return bool(names) and all(n.startswith(table) for n in names)
+
+
+async def _disk_parts(c: httpx.AsyncClient, repo: str, choices: list[dict], table: str) -> None:
+    """choice["disk"]: the bytes of its parts that hold only the table - read from the disk, not put on the card."""
+    gate = asyncio.Semaphore(6)
+
+    async def one(choice: dict) -> None:
+        disk = 0
+        for f in choice["files"][1:]:                    # the first part has the model's metadata and its layers
+            async with gate:
+                if await _table_only(c, repo, f["path"], table):
+                    disk += f["size"]
+        if disk:
+            choice["disk"] = disk
+    await asyncio.gather(*(one(ch) for ch in choices if ch["split"]))
+
+
 async def lookup(repo: str, transport: httpx.AsyncBaseTransport | None = None) -> dict:
     async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=15), follow_redirects=True,
                                  transport=transport) as c:
         try:
             items = await _tree(c, repo)
             meta = await _meta(c, repo)
+            choices, mmproj = group(items)
+            table = DISK_TABLE_ARCHS.get(str(meta.get("architecture") or ""))
+            if table and choices:
+                await _disk_parts(c, repo, choices, table)
         except httpx.HTTPError as exc:
             raise HFError(f"Could not reach Hugging Face ({exc.__class__.__name__}).", 502)
-    choices, mmproj = group(items)
     if not choices:
         raise HFError(f"{repo} has no GGUF model files. The Hub runs GGUF models with llama.cpp; look for a "
                       "repository ending in -GGUF (unsloth, bartowski and ggml-org publish many).")
@@ -222,6 +276,9 @@ async def lookup(repo: str, transport: httpx.AsyncBaseTransport | None = None) -
     if isinstance(params, (int, float)) and params > 0 and min(c["size"] for c in choices) * 8 / params > 40:
         meta = {**meta, "parameters": None}     # more bits/param than even F32 (32): HF counted a small side file,
         #                                         e.g. an MTP head - not these weights. (A real F32 repo clears 40.)
+    needs = LLAMA_NEEDS.get(str(meta.get("architecture") or ""))
+    if needs:                                  # 0.113.0: an architecture newer than an older Hub's llama.cpp
+        meta = {**meta, "llama_needs": needs, "llama_build": llama_build()}
     return {"repo": repo, "url": f"{HF}/{repo}", "choices": choices, "mmproj": mmproj, "meta": meta,
             "suggested": suggest(repo)}
 

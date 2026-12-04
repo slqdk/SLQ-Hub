@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.113.0 - 2026-12-04
+
+- Qwen4 (Qwen4-35B-A3B from Hugging Face): llama-server keeps its 20.5B
+  n-gram table off the card and reads its rows from the disk as they are
+  needed, so a 4-bit Qwen4 takes about 20 GB of the card instead of 32.
+- Add from Hugging Face shows what goes on the card: without a part that
+  holds only that table, and with the vision projector, which goes on the
+  card too. For Qwen4 on a 24 GB card the 4-bit files now fit.
+- llama.cpp b12973 (3 December 2026), which Qwen4 needs. A Hub installed
+  before keeps the version its .env names: set
+  `LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-rocm-b12973` in
+  /srv/slq-hub/.env before updating (or afterwards, then
+  `sudo bash update.sh compose up -d --build llm`). The dialog says so for a
+  Qwen4 model while the .env names an older one.
+- Qwen4's own sampling from its model card.
+
 ## 0.112.0 - 2026-12-04
 
 - Movies: talking shots. Tick Talking shot on a shot and its clip moves the

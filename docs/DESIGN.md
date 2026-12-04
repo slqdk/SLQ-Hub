@@ -489,6 +489,45 @@ llama-server flags (`--temp`, `--top-p`, `--top-k`, `--min-p`,
 `--presence-penalty`, ...) wins: the request then leaves that value out.
 The Qwen3.8 template accepts only `reasoning_effort` = `low`, `medium` or
 `xhigh` and fails on anything else, so the Hub never sends any other value.
+Qwen4 (architecture `qwen4exp`, 0.113.0) gets its own card's values: the same,
+but no presence penalty while it thinks.
+
+**Qwen4 and llama.cpp b12973 (0.113.0).** Søren, with unsloth/Qwen4-35B-A3B-GGUF
+in the Hugging Face dialog, which offered only the 1-bit files: "Kan jeg køre
+den her?" Of Qwen4-35B-A3B's 56.4B parameters 20.5B are a per-layer n-gram
+table (`per_layer_token_embd`) that only gives a few rows per token; llama.cpp
+reads those rows from the model's file as they are needed, with the table kept
+off the card. unsloth's GGUFs put the table in a part of its own (11.5 GB; 21.8
+in Q8_K_XL), so a 4-bit Qwen4 needs about 20.5 GB on the card, not 32.
+- **The dialog** (`hf.lookup`): for an architecture in `DISK_TABLE_ARCHS` it
+  reads the first 256 KB of each split choice's later parts (a range request;
+  `gguf.tensor_names`) and marks a part that holds nothing but the table as
+  read from the disk (`choice.disk`). The size on the card - and the lamp - is
+  the weights without those parts, plus the chosen vision projector (which
+  llama.cpp also puts on the card; before 0.113.0 the dialog left it out for
+  every model). On a 24 GB card UD-IQ4_XS and UD-IQ4_NL then fit with a
+  shorter context, as unsloth recommends.
+- **llama-server** (`catalog.DISK_TABLES`): a `qwen4exp` model starts with
+  `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU` (unsloth's
+  Qwen4 guide; b12973's own help: lazy mode reads such tensors' rows from the
+  disk on demand) - left out when the owner's extra flags set any of those.
+- **llama.cpp** moved from b11783 (October) to b12973 (3 December 2026,
+  `server-rocm-b12973`, its image checked on ghcr.io): Qwen4 needs llama.cpp
+  from ggml-org/llama.cpp#33626 (merged 3 December); b11783 knew `qwen4exp`
+  only as Qwen3.8-Flash-Next (b10660, August). Checked on b12973 built from
+  source on the CPU here: every command line the Hub builds (both bundled chat
+  models, the three helpers on the CPU and on the card, a Qwen4 model with and
+  without the owner's own flags) parses and stops only at the missing model
+  file; with a tiny random model, reasoning control as the Hub uses it (Stop
+  thinking: the Hub's own `end_reasoning`, the budget message, the answer
+  after it) with Qwen3.5's and Qwen4-35B-A3B's chat templates; the stream's
+  last chunks (usage and timings in a chunk without choices), `/tokenize`,
+  `/metrics` and `/v1/embeddings` as before. `.env` pins the image
+  (`LLAMA_IMAGE`) and install.sh wrote b11783 there, so a Hub installed before
+  0.113.0 keeps b11783 until its owner changes that line - the dialog says so
+  for a Qwen4 model (`meta.llama_needs`, `meta.llama_build` from the Hub's own
+  environment). Not built: MTP drafting (Qwen4's built-in head), and the
+  larger table some people swap in (`--ple`, Q8_0, 20 GB on the disk).
 
 **Aliases.** Ollama-style names (`qwen3.8:27b`, `qwen3.8:latest`, …) and a
 configurable fallback map onto catalog ids, so an app with an old model name
@@ -5121,6 +5160,11 @@ whether the work lives up to what is expected.
   wrong one right, a character training's time on klein 9B in 8 bit (4.4 s a step was measured on klein 4B), whether
   a LoRA from these pictures pulls pictures toward their plain grey and white backgrounds, and how two people's jobs
   share the card in practice (both at priority normal).
+- **Qwen4 and llama.cpp b12973** (0.113.0, §4): not run on the card. b12973 ran here on the CPU only (command
+  lines, reasoning control, the stream). Unknown: b12973 with ROCm on the 7900 XTX and Søren's other models (Qwen3.8
+  27B, Qwen3.6 35B-A3B, gemma, the helpers), Qwen4-35B-A3B's speed and memory with the table on the disk (the VM's
+  disk and page cache serve its rows), whether its tool calls and thinking parse as the Hub expects, and whether
+  UD-IQ4_NL leaves enough room at 32K with the projector. If b12973 is worse on the card: LLAMA_IMAGE back to b11783.
 - **Talking shots** (0.112.0, §8): not run on the card; the graph ran in a CPU ComfyUI with stand-ins only. Unknown:
   the S2V model's time and memory on the 7900 XTX (16.4 GB of 8-bit weights; whether a 10 s clip of two chunks at 480p
   fits beside the 6 GB ComfyUI keeps free, and whether the decode needs the smaller tiles), how well the English
