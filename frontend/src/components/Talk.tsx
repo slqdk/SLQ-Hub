@@ -1,0 +1,203 @@
+/** Talk (0.130.0): the bar above a chat's composer while you talk with the chat's model - what it is doing, hands-free
+ *  or push to talk, its voice, and what each step of a turn took. */
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { Mic, MicOff, Volume2, X } from "lucide-react";
+import { linkProps } from "../lib/router";
+import { Talk, talkStatus, type TalkMode, type TalkState, type TalkStatus, type TalkTimes, type TalkTurn } from "../lib/talk";
+import { Lamp, type LampState } from "./ui";
+
+const MODE_KEY = "slq.talk.mode";
+const VOICE_KEY = "slq.talk.voice";
+
+const SAYS: Record<TalkState, [LampState, string]> = {
+  starting: ["wait", "Starting the microphone"],
+  listening: ["run", "Listening - just talk"],
+  hearing: ["act", "Hearing you"],
+  sending: ["act", "Getting your words"],
+  thinking: ["wait", "Thinking"],
+  speaking: ["run", "Speaking - talk to stop it"],
+};
+
+function stored(key: string, fallback: string): string {
+  try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+}
+
+function store(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* private mode */ }
+}
+
+const secs = (s?: number) => (s === undefined ? "-" : `${s.toFixed(1)} s`);
+/** A voice's name as it is shown: "bill_boerst" is Bill Boerst. */
+const voiceName = (v: string) => v.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+
+export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first }: {
+  engine: MutableRefObject<Talk | null>;           // the chat page feeds it the answers
+  onHeard: (text: string, turn: TalkTurn) => Promise<string | null>;
+  onInterrupt: () => void;
+  onClose: () => void;
+  onError: (message: string) => void;
+  first?: { text: string; turn: TalkTurn };       // words heard on the page before (a new chat's first)
+}) {
+  const [status, setStatus] = useState<TalkStatus | null>(null);
+  const [state, setState] = useState<TalkState>("starting");
+  const [mode, setMode] = useState<TalkMode>(() => (stored(MODE_KEY, "hands-free") === "push" ? "push" : "hands-free"));
+  const [voice, setVoice] = useState(() => stored(VOICE_KEY, ""));
+  const [times, setTimes] = useState<TalkTimes>({});
+  const [level, setLevel] = useState(-90);
+  const [failed, setFailed] = useState("");
+  const calls = useRef({ onHeard, onInterrupt, onError });
+  calls.current = { onHeard, onInterrupt, onError };
+
+  useEffect(() => {
+    let gone = false;
+    let talk: Talk | null = null;
+    talkStatus().then(async (s) => {
+      if (gone) return;
+      setStatus(s);
+      if (!s.ready || !s.voice) return;
+      const voices = s.voice.voices;
+      const v = voices.includes(voice) ? voice : voices[0] ?? "";
+      setVoice(v);
+      talk = new Talk({
+        state: setState,
+        heard: (text, turn) => calls.current.onHeard(text, turn),
+        interrupt: () => calls.current.onInterrupt(),
+        times: setTimes,
+        error: (m) => calls.current.onError(m),
+        level: setLevel,
+      }, mode, v);
+      engine.current = talk;
+      try {
+        await talk.start();
+        if (first) talk.continueWith(first.text, first.turn);
+      } catch (e) {
+        const name = (e as Error).name;
+        setFailed(name === "NotAllowedError" ? "The browser was not allowed to use the microphone - allow it for this " +
+          "site (the lock in the address bar) and start Talk again."
+          : name === "NotFoundError" ? "No microphone was found." : (e as Error).message);
+        talk.stop();
+        engine.current = null;
+      }
+    }, (e) => setFailed((e as Error).message));
+    return () => {
+      gone = true;
+      talk?.stop();
+      if (engine.current === talk) engine.current = null;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // push to talk: Space, when no text field has the keyboard
+  useEffect(() => {
+    if (mode !== "push") return;
+    const typing = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || typing(e)) return;
+      e.preventDefault();
+      engine.current?.hold(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || typing(e)) return;
+      e.preventDefault();
+      engine.current?.hold(false);
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [mode, engine]);
+
+  const pickMode = (m: TalkMode) => {
+    setMode(m);
+    store(MODE_KEY, m);
+    engine.current?.setMode(m);
+  };
+  const pickVoice = (v: string) => {
+    setVoice(v);
+    store(VOICE_KEY, v);
+    if (engine.current) {
+      engine.current.voice = v;
+      engine.current.sample(`Hello, I'm ${voiceName(v)}. This is how I sound.`);
+    }
+  };
+
+  if (status && !status.ready) {
+    return (
+      <div className="talk-bar">
+        <div className="talk-row">
+          <Lamp state="off" />
+          <span className="talk-says">Talk needs two models first</span>
+          <button type="button" className="btn small talk-end" onClick={onClose}><X size={14} /> Close</button>
+        </div>
+        {status.missing.map((m) => <div key={m} className="small">{m}</div>)}
+        <div className="small"><a {...linkProps({ name: "settings", tab: "models" })}>Settings - Models</a>: under
+          Sound, music and speech.</div>
+      </div>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="talk-bar">
+        <div className="talk-row">
+          <Lamp state="fault" />
+          <span className="talk-says">Talk could not start</span>
+          <button type="button" className="btn small talk-end" onClick={onClose}><X size={14} /> Close</button>
+        </div>
+        <div className="small">{failed}</div>
+      </div>
+    );
+  }
+  const [lamp, says] = mode !== "push" ? SAYS[state]
+    : state === "listening" ? ["run" as LampState, "Hold the button and talk"]
+    : state === "speaking" ? ["run" as LampState, "Speaking - hold the button to talk over it"]
+    : SAYS[state];
+  const meter = Math.max(0, Math.min(1, (level + 70) / 55));
+  const holdProps = {
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      engine.current?.hold(true);
+    },
+    onPointerUp: () => engine.current?.hold(false),
+    onPointerCancel: () => engine.current?.hold(false),
+  };
+  return (
+    <div className="talk-bar" aria-live="polite">
+      <div className="talk-row">
+        <Lamp state={lamp} pulse={state === "listening" || state === "speaking"} />
+        <span className="talk-says">{says}</span>
+        <span className="talk-meter" aria-hidden="true"><span style={{ width: `${Math.round(meter * 100)}%` }} /></span>
+        <div className="talk-modes" role="group" aria-label="How you talk">
+          <button type="button" className={`btn small${mode === "hands-free" ? " on" : ""}`} aria-pressed={mode === "hands-free"}
+            onClick={() => pickMode("hands-free")} title="It hears when you pause, and stops when you talk over it">
+            <Mic size={14} /> Hands-free</button>
+          <button type="button" className={`btn small${mode === "push" ? " on" : ""}`} aria-pressed={mode === "push"}
+            onClick={() => pickMode("push")} title="It hears only while you hold the button (or Space)">
+            <MicOff size={14} /> Push to talk</button>
+        </div>
+        <button type="button" className="btn small talk-end" onClick={onClose}><X size={14} /> End talk</button>
+      </div>
+      {mode === "push" && (
+        <button type="button" className={`btn talk-hold${state === "hearing" ? " held" : ""}`} {...holdProps}
+          title="Or hold Space, on a keyboard">
+          <Mic size={16} /> {state === "hearing" ? "Talking - let go to send" : "Hold to talk"}</button>
+      )}
+      <div className="talk-row small">
+        {status?.voice && (
+          <label className="talk-voice"><Volume2 size={14} /> Voice
+            <select value={voice} onChange={(e) => pickVoice(e.target.value)}>
+              {status.voice.voices.map((v) => <option key={v} value={v}>{voiceName(v)}</option>)}
+            </select>
+          </label>
+        )}
+        <span className="faint talk-times" title="From the end of what you said">
+          Words back {secs(times.heard)} · answer begins {secs(times.firstWords)} · first sound {secs(times.firstSound)}
+        </span>
+      </div>
+      <div className="small faint">English. A headset keeps its own voice out of the microphone.</div>
+    </div>
+  );
+}

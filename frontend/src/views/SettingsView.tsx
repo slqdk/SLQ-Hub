@@ -1609,6 +1609,10 @@ function AgentTab({ s }: { s: S }) {
                 "its end is cut short.") },
         { key: "speech_model", label: "Voice model for other languages", type: "select", options: soundOptions("speech", "other"),
           help: "Used when it speaks the language; otherwise a model that does." },
+        ...(soundModels.some((m) => (m.abilities ?? []).includes("hear")) ? [
+          { key: "hear_model", label: "Talk: hearing what you say", type: "select" as const, options: soundOptions("hear"),
+            help: "Talk in a chat (the Talk button under the message box) hears your English with this model, on the " +
+              "CPU. Small is about three times faster; Medium makes fewer mistakes." }] : []),
       ]} />}
       {soundModels.some((m) => (m.abilities ?? []).includes("speech")) && <SpeechSamples />}
       <SectionForm s={s} section="images" title="Images" fields={[

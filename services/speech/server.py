@@ -7,6 +7,13 @@ stays loaded on the card, so a short sentence costs seconds instead of a model s
     POST /speak    one text -> one audio file, as NDJSON lines: {"event": "progress", ...} per piece of text,
                    then {"event": "done", "audio": <base64>, ...} or {"event": "error", "message": ...}
     POST /free     forget every loaded model
+    POST /hear     0.130.0, live talk: one spoken turn (a WAV) -> its text, by an English speech recognition model
+    POST /say      0.130.0, live talk: a sentence or two -> its sound, by Kyutai's Pocket TTS in one of its voices
+
+Live talk (0.130.0) has its own worker thread and models, so a person talking in a chat does not wait behind a
+long /speak (an episode's lines): /hear {"model": {"key", "dir": Moonshine Streaming's folder}, "audio": base64 WAV}
+-> {"text", "seconds", "compute"}; /say {"model": {"key", "dir": Pocket TTS's folder}, "text", "voice": a name
+from its folder's embeddings/, "format"} -> the sound, its length and the time it took in X-Seconds and X-Compute.
 
 A /speak body:
 
@@ -417,6 +424,151 @@ def inside_models(path: str) -> Path:
     if not p.exists():
         raise ValueError(f"{path} is missing - download the model again (Settings -> Models)")
     return p
+
+
+# ---------------------------------------------------------------- live talk (0.130.0)
+
+TALK_CHARS = 600                    # a /say: a sentence or two of a spoken reply
+HEAR_SECONDS = 60                   # a /hear: one turn of a conversation
+HEAR_MAX_BYTES = 8 * 1024 * 1024    # 60 s of 16 kHz 16-bit mono is 1.9 MB; a browser's 48 kHz float WAV 11.5 MB...
+                                    # ... so the page sends 16 kHz 16-bit
+VOICE_NAME = re.compile(r"[a-z0-9_]{1,40}")
+
+
+class Ear:
+    """English speech recognition for a live conversation: Moonshine Streaming (Useful Sensors, MIT) in a folder,
+    on the CPU. Small hears 5 s in 0.9 s on two threads of a 2.3 GHz Xeon, Medium in 2.5 s (measured 2026-12-05)."""
+
+    def __init__(self, folder: Path):
+        import torch
+        from transformers import AutoProcessor, MoonshineStreamingForConditionalGeneration
+        self.torch = torch
+        self.processor = AutoProcessor.from_pretrained(str(folder))
+        self.model = MoonshineStreamingForConditionalGeneration.from_pretrained(str(folder)).float().eval()
+
+    def hear(self, wav16k: np.ndarray) -> str:
+        if wav16k.size < 16000 // 5:                     # under 0.2 s: nothing said
+            return ""
+        inp = self.processor(wav16k.astype(np.float32), sampling_rate=16000, return_tensors="pt")
+        cap = int(len(wav16k) / 16000 * 6.5) + 10          # the model card's ceiling: 6.5 tokens a second
+        with self.torch.inference_mode():
+            ids = self.model.generate(**inp, max_new_tokens=cap)
+        return str(self.processor.batch_decode(ids, skip_special_tokens=True)[0]).strip()
+
+
+class Pocket:
+    """Kyutai's Pocket TTS (MIT), English: 100M parameters, faster than real time on two CPU threads (5 s of speech
+    in 2.2 s on a 2.3 GHz Xeon, measured 2026-12-05) - the voice of a live conversation. The weights are Kyutai's
+    release without voice cloning: its voices are the states Kyutai saved from their voice prompts, one
+    .safetensors file each in the folder's embeddings/."""
+
+    def __init__(self, folder: Path):
+        import tempfile
+
+        import torch
+        import yaml
+        from pocket_tts import TTSModel
+        from pocket_tts.models import tts_model
+        base = Path(tts_model.__file__).resolve().parent.parent / "config" / "english.yaml"
+        cfg = yaml.safe_load(base.read_text())
+        cfg["weights_path"] = str(folder / "model.safetensors")          # the local files, not hf:// paths
+        cfg.pop("weights_path_without_voice_cloning", None)
+        cfg["flow_lm"]["lookup_table"]["tokenizer_path"] = str(folder / "tokenizer.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pocket.yaml"
+            path.write_text(yaml.safe_dump(cfg))
+            self.model = TTSModel.load_model(config=str(path))
+        self.torch = torch
+        self.folder = folder
+        self.states: dict[str, object] = {}
+        if self.model.sample_rate != SR:
+            raise ValueError(f"Pocket TTS speaks at {self.model.sample_rate} Hz, not {SR}")
+
+    def voices(self) -> list[str]:
+        return sorted(p.stem for p in (self.folder / "embeddings").glob("*.safetensors"))
+
+    def say(self, text: str, voice: str) -> np.ndarray:
+        path = self.folder / "embeddings" / f"{voice}.safetensors"
+        if not VOICE_NAME.fullmatch(voice or "") or not path.is_file():
+            raise ValueError(f"{voice!r} is not one of its voices: {', '.join(self.voices())}")
+        state = self.states.get(voice)
+        if state is None:
+            state = self.states[voice] = self.model.get_state_for_audio_prompt(path)
+        # Not under inference_mode: the package generates in a thread of its own (under no_grad), and its in-place
+        # updates fail on tensors made in inference mode ("Inplace update to inference tensor outside InferenceMode").
+        audio = self.model.generate_audio(state, text)                 # (the state is copied, kept for the next)
+        return audio.reshape(-1).float().numpy()
+
+
+def read_wav_16k(data: bytes) -> np.ndarray:
+    """A spoken turn (a WAV) -> mono float32 at 16 kHz, at most HEAR_SECONDS."""
+    x, rate = parse_wav(data, max_seconds=HEAR_SECONDS)
+    if rate != 16000:
+        import soxr
+        x = soxr.resample(x.astype(np.float32), rate, 16000)
+    return x.astype(np.float32)
+
+
+class Talk:
+    """Live talk's own models (one ear, one voice) and worker thread: a turn waits for nothing but the turn before
+    it. The models are small (Pocket 0.2 GB, Moonshine Small 0.6 GB in float32) and dropped with the others when
+    idle."""
+
+    def __init__(self):
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="talk")
+        self.lock = asyncio.Lock()
+        self._mutex = threading.Lock()
+        self.ear: tuple[str, Ear] | None = None
+        self.voice: tuple[str, Pocket] | None = None
+        self.last_used = 0.0
+
+    def _folder(self, spec: dict, needs: str) -> Path:
+        if not isinstance(spec, dict):
+            raise ValueError("model is {\"key\": ..., \"dir\": its folder}")
+        folder = inside_models(str(spec.get("dir") or ""))
+        if not folder.is_dir() or not (folder / needs).is_file():
+            raise ValueError(f"{spec.get('dir')} is not the model's folder (no {needs})")
+        return folder
+
+    def get_ear(self, spec: dict) -> Ear:
+        folder = self._folder(spec, "config.json")
+        with self._mutex:
+            if self.ear and self.ear[0] == str(folder):
+                return self.ear[1]
+        t0 = time.time()
+        ear = Ear(folder)
+        log.info("loaded the ear %s in %.1f s", spec.get("key") or folder.name, time.time() - t0)
+        with self._mutex:
+            self.ear = (str(folder), ear)
+        return ear
+
+    def get_voice(self, spec: dict) -> Pocket:
+        folder = self._folder(spec, "model.safetensors")
+        with self._mutex:
+            if self.voice and self.voice[0] == str(folder):
+                return self.voice[1]
+        t0 = time.time()
+        voice = Pocket(folder)
+        log.info("loaded the voice %s in %.1f s", spec.get("key") or folder.name, time.time() - t0)
+        with self._mutex:
+            self.voice = (str(folder), voice)
+        return voice
+
+    def _names(self) -> list[str]:
+        return [name for name, have in (("ear", self.ear), ("talk voice", self.voice)) if have]
+
+    def loaded(self) -> list[str]:
+        with self._mutex:
+            return self._names()
+
+    def free(self) -> int:
+        with self._mutex:
+            n = len(self._names())
+            self.ear = self.voice = None
+        return n
+
+    async def run(self, fn, *args):
+        return await asyncio.get_running_loop().run_in_executor(self.pool, fn, *args)
 
 
 # ---------------------------------------------------------------- models
@@ -904,20 +1056,100 @@ def seed_all(seed: int) -> None:
 
 # ---------------------------------------------------------------- HTTP
 
-def make_app(speaker: Speaker):
+def make_app(speaker: Speaker, talk: Talk | None = None):
     from aiohttp import web
     cpu = cpu_name()
+    talk = talk or Talk()
 
     async def health(_request):
         import torch
         return web.json_response({"ok": True, "torch": torch.__version__, "threads": speaker.threads, "cpu": cpu,
-                                  "loaded": speaker.loaded(), "voices": speaker.voices(), "busy": speaker.busy,
+                                  "loaded": speaker.loaded() + talk.loaded(), "voices": speaker.voices(),
+                                  "busy": speaker.busy,
                                   "voxcpm_dtype": VOXCPM_DTYPE})
 
     async def free(_request):
         async with speaker.lock:
             n = speaker.free()
+        async with talk.lock:
+            n += talk.free()
+        give_back_memory()
         return web.json_response({"freed": n})
+
+    async def hear(request):
+        """One spoken turn -> its text (0.130.0)."""
+        t0 = time.time()
+        try:
+            body = await request.json()
+            if not isinstance(body, dict) or not body.get("audio"):
+                raise ValueError("the body is {\"model\": ..., \"audio\": base64 WAV}")
+            data = base64.b64decode(body["audio"], validate=True)
+            if len(data) > HEAR_MAX_BYTES:
+                raise ValueError(f"the turn is over {HEAR_MAX_BYTES // 2**20} MB; send 16 kHz 16-bit mono")
+            spec = body.get("model") or {}
+            talk._folder(spec, "config.json")
+            wav = read_wav_16k(data)
+        except (ValueError, TypeError, OSError, json.JSONDecodeError, base64.binascii.Error) as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        talk.last_used = time.time()
+        try:
+            async with talk.lock:
+                ear = await talk.run(talk.get_ear, spec)
+                t1 = time.time()
+                text = await talk.run(ear.hear, wav)
+        except Exception as exc:  # noqa: BLE001 - the Hub gets the reason, the log the trace
+            log.exception("hear failed")
+            return web.json_response({"error": f"{exc.__class__.__name__}: {exc}"[:500]}, status=500)
+        finally:
+            talk.last_used = time.time()
+        return web.json_response({"text": text, "seconds": round(len(wav) / 16000, 2),
+                                  "compute": round(time.time() - t1, 3), "total": round(time.time() - t0, 3)})
+
+    async def say(request):
+        """A sentence or two -> its sound (0.130.0)."""
+        t0 = time.time()
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("the body must be a JSON object")
+            text = " ".join(str(body.get("text") or "").split())
+            if not text:
+                raise ValueError("there is no text to say")
+            if len(text) > TALK_CHARS:
+                raise ValueError(f"the text is {len(text)} characters; at most {TALK_CHARS} per /say")
+            fmt = str(body.get("format") or "mp3").lower()
+            if fmt not in FORMATS:
+                raise ValueError(f"format is one of {', '.join(FORMATS)}")
+            voice = str(body.get("voice") or "")
+            spec = body.get("model") or {}
+            talk._folder(spec, "model.safetensors")
+        except (ValueError, TypeError, OSError, json.JSONDecodeError) as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        talk.last_used = time.time()
+        try:
+            async with talk.lock:
+                model = await talk.run(talk.get_voice, spec)
+                t1 = time.time()
+                wav = await talk.run(model.say, text, voice)
+                compute = time.time() - t1
+            wav = trim(wav)
+            if wav.size == 0:
+                raise ValueError("the model produced no sound for this text")
+            peak = float(np.max(np.abs(wav)))
+            if peak > 0.98:
+                wav = (wav * (0.98 / peak)).astype(np.float32)
+            data = await talk.run(encode, wav, fmt)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("say failed")
+            return web.json_response({"error": f"{exc.__class__.__name__}: {exc}"[:500]}, status=500)
+        finally:
+            talk.last_used = time.time()
+        mime = {"mp3": "audio/mpeg", "ogg": "audio/ogg", "flac": "audio/flac", "wav": "audio/wav"}[fmt]
+        return web.Response(body=data, content_type=mime, headers={
+            "X-Seconds": f"{len(wav) / SR:.2f}", "X-Compute": f"{compute:.3f}", "X-Total": f"{time.time() - t0:.3f}",
+            "Cache-Control": "no-store"})
 
     async def speak(request):
         try:
@@ -1057,7 +1289,8 @@ def make_app(speaker: Speaker):
         return resp
 
     app = web.Application(client_max_size=40 * 1024 * 1024)
-    app.add_routes([web.get("/health", health), web.post("/free", free), web.post("/speak", speak)])
+    app.add_routes([web.get("/health", health), web.post("/free", free), web.post("/speak", speak),
+                    web.post("/hear", hear), web.post("/say", say)])
 
     async def idle(_app):
         async def loop():
@@ -1066,6 +1299,10 @@ def make_app(speaker: Speaker):
                 if speaker.loaded() and not speaker.busy and time.time() - speaker.last_used > IDLE_MIN * 60:
                     async with speaker.lock:
                         log.info("idle for %d minutes: freeing %d model(s)", IDLE_MIN, speaker.free())
+                if talk.loaded() and not talk.lock.locked() and time.time() - talk.last_used > IDLE_MIN * 60:
+                    async with talk.lock:
+                        log.info("no talk for %d minutes: freeing %d model(s)", IDLE_MIN, talk.free())
+                        give_back_memory()
         task = asyncio.get_running_loop().create_task(loop())
         yield
         task.cancel()

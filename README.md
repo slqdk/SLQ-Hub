@@ -24,6 +24,9 @@ other app on the network calls models through the Hub's queue.
   2.1 on ComfyUI, Qwen3 embeddings for document libraries; optional sound
   models - Røst v3 and Chatterbox for speech (on the CPU), ACE-Step 1.5 for
   songs and Stable Audio 3 for sound effects (on the card).
+- **Talk**: a spoken conversation with the chat's model, in English - it
+  hears you (Moonshine Streaming) and says the answer as it is written
+  (Pocket TTS), both on the CPU while the chat model keeps the card.
 
 | Document | |
 |---|---|

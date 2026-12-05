@@ -1643,3 +1643,24 @@ div.tests-result-head { cursor: default; }
   .v3d-tab { padding: 4px 9px 5px; font-size: 12.5px; }
   .v3d-heads-row { justify-content: center; }
 }
+
+/* ------------------------------------------------------------ Talk (0.130.0) */
+.hint-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.hint-row > span { flex: 1; min-width: 0; }
+.talk-open { flex: none; }
+.talk-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); }
+.talk-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.talk-says { font-weight: 600; }
+.talk-meter { width: 70px; height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; flex: none; }
+.talk-meter > span { display: block; height: 100%; background: var(--run); transition: width 0.1s linear; }
+.talk-modes { display: flex; gap: 4px; margin-left: auto; }
+.talk-modes .btn.on { border-color: var(--run); background: color-mix(in srgb, var(--run) 14%, transparent); }
+.talk-end { flex: none; }
+.talk-hold { width: 100%; justify-content: center; padding: 14px; font-weight: 600; touch-action: none;
+  user-select: none; -webkit-user-select: none; }
+.talk-hold.held { border-color: var(--act); background: color-mix(in srgb, var(--act) 16%, transparent); }
+.talk-voice { display: inline-flex; align-items: center; gap: 6px; }
+.talk-voice select { padding: 2px 6px; }
+.talk-times { margin-left: auto; }
+.msg-note svg { vertical-align: -2px; }

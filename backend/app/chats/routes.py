@@ -239,6 +239,7 @@ class MessageIn(BaseModel):
     refs: list[str] = []                 # files of the chat's working folder (the project's files)
     options: dict = {}                   # model, thinking, effort for this turn
     answers: list[dict] = []             # 0.43.0: the user's answers to chosen skills' questions
+    spoken: bool = False                 # 0.130.0: said aloud in Talk - the model answers as speech
 
 
 def _start(request: Request, chat_id: int, options: dict) -> str:
@@ -281,7 +282,7 @@ async def post_message(chat_id: int, body: MessageIn, request: Request):
     wd = agent.workdir(chat)
     blocks: list[dict] = []
     if body.text.strip():
-        blocks.append({"type": "text", "text": body.text})
+        blocks.append({"type": "text", "text": body.text, **({"spoken": True} if body.spoken else {})})
     blocks.extend(answers)                               # a skill's fixed questions, answered on its card
     for sha in body.attachments[:50]:
         up = store.get_upload(sha)

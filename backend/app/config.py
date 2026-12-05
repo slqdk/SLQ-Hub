@@ -212,6 +212,8 @@ DEFAULTS: dict = {
         "sound_model": "",
         "speech_model_da": "",             # Danish speech
         "speech_model": "",                # every other language
+        "hear_model": "",                  # 0.130.0: Talk's ear (English speech recognition)
+        "talk_model": "",                  # 0.130.0: Talk's voice
     },
     "video": {                             # "" = the first downloaded one that can (Settings -> Models order)
         "t2v_model": "",                   # from a description

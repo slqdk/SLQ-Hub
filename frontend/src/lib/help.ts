@@ -15,7 +15,8 @@ export interface HelpCaps {
   mcp: number;
   handover: boolean;
   images: { generate: boolean; edit: boolean; cutout: boolean };
-  sound: { speech: boolean; music: boolean; sound: boolean; voice: boolean; separate: boolean };
+  sound: { speech: boolean; music: boolean; sound: boolean; voice: boolean; separate: boolean;
+    talk: boolean };           // 0.130.0: Talk's ear and voice downloaded
   video: { t2v: boolean; i2v: boolean; flf2v: boolean };
   model3d: boolean;           // 0.67.0: TRELLIS.2 downloaded
   workflows: number;          // the owner's ComfyUI workflows (0 in a person's chats)
@@ -24,7 +25,7 @@ export interface HelpCaps {
 
 export type Need = "code" | "windows" | "browser" | "libraries" | "mcp" | "handover"
   | "images.generate" | "images.edit" | "images.cutout"
-  | "sound.speech" | "sound.music" | "sound.sound" | "sound.voice" | "sound.separate"
+  | "sound.speech" | "sound.music" | "sound.sound" | "sound.voice" | "sound.separate" | "sound.talk"
   | "video.t2v" | "video.i2v" | "video.flf2v" | "model3d" | "workflows" | "git";
 
 export interface Example {
@@ -73,6 +74,7 @@ export const NEEDS: Record<Need, { missing: string; get: string; tab?: string }>
   "sound.sound": { missing: "Needs a sound effects model", get: "Download Stable Audio 3 Medium under Settings, Models, Sound, music and speech.", tab: "models/sound" },
   "sound.voice": { missing: "Needs Seed-VC", get: "Download Seed-VC (and Mel-Band RoFormer vocals, for songs) under Settings, Models, Sound, music and speech.", tab: "models/sound" },
   "sound.separate": { missing: "Needs Mel-Band RoFormer vocals", get: "Download it under Settings, Models, Sound, music and speech.", tab: "models/sound" },
+  "sound.talk": { missing: "Needs an ear and a voice for Talk", get: "Download Moonshine Streaming Small and Pocket TTS under Settings, Models, Sound, music and speech.", tab: "models/sound" },
   "video.t2v": { missing: "Needs a video model", get: "Download Wan 2.2 5B Turbo (fast), Wan 2.2 5B or Wan 2.2 14B text to video under Settings, Models, Video models.", tab: "models/video" },
   "video.i2v": { missing: "Needs a video model for pictures", get: "Download Wan 2.2 5B Turbo (fast), Wan 2.2 5B or Wan 2.2 14B picture to video under Settings, Models, Video models.", tab: "models/video" },
   "video.flf2v": { missing: "Needs Wan 2.2 14B picture to video", get: "Download it under Settings, Models, Video models.", tab: "models/video" },
@@ -175,6 +177,23 @@ export const SECTIONS: HelpSection[] = [
           "Under the last answer: copy it, or the circular arrow for a new answer.",
           "The pencil under a message you sent changes it and sends it again; the chat goes on from there.",
           "Search your chats from the sidebar.",
+        ],
+      },
+      {
+        id: "talk",
+        owner: true,
+        needs: ["sound.talk"],
+        title: "Talk with it, in English",
+        what: "Talk with the chat's model as on the phone: Talk, under the message box, listens to you and says the "
+          + "answer aloud as it is written. What you say goes into the chat as your message, so the conversation is "
+          + "kept, and the model can use its tools as in any chat.",
+        how: [
+          "Hands-free: just talk - it sends what you said when you pause. Talk over an answer to stop it.",
+          "Push to talk: hold the button - or Space, when the cursor is not in the message box - and let go to send.",
+          "Choose the voice in the bar: it says a sentence in the new voice.",
+          "Use a headset: from speakers, its own voice can come back into the microphone.",
+          "English only, both ways. Hearing and speaking run on the Hub's processor, so the graphics card keeps the "
+            + "chat model; Words back, answer begins and first sound show what each step took.",
         ],
       },
       {

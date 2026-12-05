@@ -1,0 +1,525 @@
+/** Talk (0.130.0): a live conversation in a chat, in English. The microphone is heard here - when you pause
+ *  (hands-free) or while you hold the button (push to talk) - each turn goes to the Hub to be heard (speech
+ *  recognition on its CPU), its words are sent as the chat's next message, and the answer is said sentence by
+ *  sentence as it streams in (Pocket TTS, also on the CPU). Speaking while it answers stops it (hands-free). */
+import { api } from "./api";
+
+export type TalkState = "starting" | "listening" | "hearing" | "sending" | "thinking" | "speaking";
+export type TalkMode = "hands-free" | "push";
+export interface TalkTimes {
+  heard?: number;          // the turn's words back from the Hub, seconds after it ended
+  firstWords?: number;     // the answer's first words streaming in
+  firstSound?: number;     // the first sentence playing
+}
+export interface TalkStatus { ready: boolean; missing: string[]; ear: { id: string; name: string } | null;
+  voice: { id: string; name: string; voices: string[] } | null }
+/** A turn heard: when it ended (performance.now) and what its words took - carried to a new chat's page. */
+export interface TalkTurn { ended: number; times: TalkTimes }
+
+interface Events {
+  state(s: TalkState): void;
+  heard(text: string, turn: TalkTurn): Promise<string | null>;  // send it as the chat's next message: the turn
+                                                                // that answers it (null: none to say here)
+  interrupt(): void;                       // the person spoke over the answer: stop the turn at work
+  times(t: TalkTimes): void;
+  error(message: string): void;
+  level?(db: number): void;                // the microphone's loudness, for the meter
+}
+
+const RATE = 16000;
+const FRAME = 320;                         // 20 ms at 16 kHz
+const PREROLL = 20;                        // frames kept before speech starts (0.4 s)
+const START = 4;                           // loud frames in a row that start a turn (80 ms)
+const BARGE = 13;                          // ... while it answers (0.26 s, louder too): you spoke over it
+const MIN_VOICED = 15;                     // a turn with less than 0.3 s of voice is a cough or a click
+const MAX_FRAMES = 30 * 50;                // a turn is at most 30 s
+const SAY_CHARS = 220;                     // a sentence longer than this is said in parts
+const SAY_FIRST = 100;                     // ... the answer's first one sooner: the first sound comes quicker
+
+/** The worklet that hands the microphone's samples to the page (an AudioWorklet from a Blob; a ScriptProcessor
+ *  where that is refused). */
+const WORKLET = `class SlqTalk extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor("slq-talk", SlqTalk);`;
+
+/** A low-pass filter for `rate` that keeps speech (below 7 kHz) and takes away what 16 kHz cannot hold (a windowed
+ *  sinc, Blackman): without it, sounds above 8 kHz would come back as noise in the speech. */
+export function lowpassTaps(rate: number, cutoff = 7000, n = 63): Float32Array {
+  const t = new Float32Array(n);
+  const m = (n - 1) / 2;
+  const fc = Math.min(cutoff, rate / 2) / rate;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const k = i - m;
+    const sinc = k === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * k) / (Math.PI * k);
+    const w = 0.42 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)) + 0.08 * Math.cos((4 * Math.PI * i) / (n - 1));
+    t[i] = sinc * w;
+    sum += t[i];
+  }
+  for (let i = 0; i < n; i++) t[i] /= sum;
+  return t;
+}
+
+/** The microphone's samples at its own rate, as 16 kHz samples: filtered, then read in between (linearly). Fed block
+ *  by block; what one block leaves over is used with the next. */
+export class Resampler {
+  private step: number;
+  private taps: Float32Array;
+  private hist: Float32Array;              // the last samples before this block, for the filter
+  private last = 0;                        // the previous block's last filtered sample
+  private pos = 0;                         // where the next 16 kHz sample is, in this block (-1 to 0: before it)
+
+  constructor(rate: number) {
+    this.step = rate / RATE;
+    this.taps = rate > RATE ? lowpassTaps(rate) : new Float32Array([1]);
+    this.hist = new Float32Array(this.taps.length - 1);
+  }
+
+  push(x: Float32Array): Float32Array {
+    const n = this.taps.length;
+    const buf = new Float32Array(this.hist.length + x.length);
+    buf.set(this.hist);
+    buf.set(x, this.hist.length);
+    const y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) {
+      let acc = 0;
+      for (let k = 0; k < n; k++) acc += this.taps[k] * buf[i + k];
+      y[i] = acc;
+    }
+    this.hist = buf.slice(buf.length - (n - 1));
+    const out: number[] = [];
+    let pos = this.pos;
+    while (pos <= y.length - 1) {
+      const i = Math.floor(pos);
+      const a = i < 0 ? this.last : y[i];
+      const b = i + 1 < y.length ? y[i + 1] : a;
+      out.push(a + (b - a) * (pos - i));
+      pos += this.step;
+    }
+    this.pos = pos - y.length;
+    if (y.length) this.last = y[y.length - 1];
+    return Float32Array.from(out);
+  }
+}
+
+/** 16-bit PCM mono WAV of 16 kHz samples. */
+export function wavOf(samples: Float32Array): Blob {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const w = (at: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+/** The part of an answer that is said: fenced code left out (and anything after a fence that is still open). */
+export function sayable(text: string): string {
+  let out = "";
+  let rest = text;
+  for (;;) {
+    const open = rest.indexOf("```");
+    if (open < 0) return out + rest;
+    out += rest.slice(0, open) + " ";
+    const close = rest.indexOf("```", open + 3);
+    if (close < 0) return out;                     // still open: wait for the rest
+    rest = rest.slice(close + 3);
+  }
+}
+
+/** A full stop that ends an abbreviation or an initial, not a sentence ("Dr. Hansen", "e.g. this", "J. R."). */
+const ABBREVIATION = /(?:^|[\s(])(?:mr|mrs|ms|dr|st|jr|sr|prof|vs|etc|approx|ca|e\.g|i\.e)\.$/i;
+const INITIAL = /(?:^|[\s(])[A-Z]\.$/;
+const notAnEnd = (text: string, i: number) => text[i] === "."
+  && (ABBREVIATION.test(text.slice(Math.max(0, i - 7), i + 1)) || INITIAL.test(text.slice(Math.max(0, i - 2), i + 1)));
+
+/** Whole sentences in `text` from `from`: [sentences, where the next one starts]. `done`: the rest is one too.
+ *  A sentence longer than SAY_CHARS (the answer's first: SAY_FIRST) is cut at a comma, else at a space. */
+export function sentences(text: string, from: number, done: boolean): [string[], number] {
+  const out: string[] = [];
+  let pos = from;
+  const end = /[.!?…;](?=\s)|\n/g;
+  for (;;) {
+    const limit = from === 0 && !out.length ? SAY_FIRST : SAY_CHARS;
+    end.lastIndex = pos;
+    let m = end.exec(text);
+    while (m && notAnEnd(text, m.index)) m = end.exec(text);
+    let cut = m ? m.index + 1 : -1;
+    if (cut < 0 || cut - pos > limit) {            // a long one: at a comma or a space within reach
+      if (text.length - pos <= limit) break;
+      const part = text.slice(pos, pos + limit);
+      const comma = part.lastIndexOf(", ");
+      const space = part.lastIndexOf(" ");
+      cut = pos + (comma > 40 ? comma + 1 : space > 40 ? space + 1 : limit);
+    }
+    const s = text.slice(pos, cut).trim();
+    pos = cut;
+    if (/[\p{L}\p{N}]/u.test(s)) out.push(s);
+  }
+  if (done) {
+    const s = text.slice(pos).trim();
+    if (/[\p{L}\p{N}]/u.test(s)) out.push(s);
+    pos = text.length;
+  }
+  return [out, pos];
+}
+
+type Clip = { text: string; audio?: Promise<AudioBuffer | null> };
+
+export class Talk {
+  mode: TalkMode;
+  voice: string;
+  private ev: Events;
+  private ctx: AudioContext | null = null;
+  private stream: MediaStream | null = null;
+  private nodes: AudioNode[] = [];
+  private stopped = false;
+  private state: TalkState = "starting";
+  // the microphone, at 16 kHz
+  private resampler: Resampler | null = null;
+  private pending = new Float32Array(0);   // samples not yet a whole frame
+  private ring: Float32Array[] = [];       // the frames before a turn starts
+  private turn: Float32Array[] = [];
+  private loud = 0;                        // loud frames in a row
+  private quiet = 0;                       // quiet frames in a row, inside a turn
+  private voiced = 0;
+  private inTurn = false;
+  private floor = -60;                     // the room's noise, dB
+  private holding = false;                 // push to talk: the button is held
+  private frames = 0;
+  // the answer
+  private runId = "";
+  private said = 0;                        // where the next sentence starts in the answer's sayable text
+  private queue: Clip[] = [];
+  private playing: AudioBufferSourceNode | null = null;
+  private pumping = 0;                     // the gen whose next() waits for its sound (0: none)
+  private answerDone = false;
+  private gen = 0;                         // a new answer or an interruption makes older sound stale
+  private times: TalkTimes = {};
+  private turnEnded = 0;                   // when the last turn ended (performance.now)
+  private wordsAt = 0;
+
+  constructor(ev: Events, mode: TalkMode, voice: string) {
+    this.ev = ev;
+    this.mode = mode;
+    this.voice = voice;
+  }
+
+  async start(): Promise<void> {
+    this.set("starting");
+    this.ctx = new AudioContext();
+    await this.ctx.resume();
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true,
+      autoGainControl: true, channelCount: 1 } });
+    if (this.stopped) return this.stop();
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    this.resampler = new Resampler(this.ctx.sampleRate);
+    const take = (x: Float32Array) => this.samples(x);
+    // A node is only run when the speakers pull it: it goes to them through a muted gain (it adds no sound).
+    const mute = this.ctx.createGain();
+    mute.gain.value = 0;
+    mute.connect(this.ctx.destination);
+    try {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+      await this.ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      const node = new AudioWorkletNode(this.ctx, "slq-talk");
+      node.port.onmessage = (e) => take(e.data as Float32Array);
+      src.connect(node).connect(mute);
+      this.nodes = [src, node, mute];
+    } catch {
+      const node = this.ctx.createScriptProcessor(2048, 1, 1);    // (deprecated, but everywhere)
+      node.onaudioprocess = (e) => take(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(node).connect(mute);
+      this.nodes = [src, node, mute];
+    }
+    this.set("listening");
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.silence();
+    for (const n of this.nodes) n.disconnect();
+    this.nodes = [];
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.ctx?.close().catch(() => undefined);
+    this.ctx = null;
+  }
+
+  setMode(mode: TalkMode): void {
+    this.mode = mode;
+    this.resetTurn();
+    if (this.state === "hearing") this.set("listening");
+  }
+
+  /** Push to talk: the button is pressed (it stops an answer) or let go (the turn is sent). */
+  hold(down: boolean): void {
+    if (this.mode !== "push" || this.stopped) return;
+    if (down && !this.holding) {
+      this.holding = true;
+      if (this.busy()) this.interrupt();
+      this.resetTurn();
+      this.inTurn = true;
+      this.set("hearing");
+    } else if (!down && this.holding) {
+      this.holding = false;
+      this.endTurn();
+    }
+  }
+
+  /** The answer of a turn so far (its text, as streamed); done: the turn has ended. Only the turn that answers
+   *  what was said is said aloud - not one started by writing. */
+  feed(runId: string, text: string, done: boolean): void {
+    if (this.stopped || !runId || runId !== this.runId || this.answerDone) return;
+    const say = sayable(text);
+    if (say.trim() && !this.wordsAt) {
+      this.wordsAt = performance.now();
+      this.times.firstWords = (this.wordsAt - this.turnEnded) / 1000;
+      this.ev.times({ ...this.times });
+    }
+    const [parts, next] = sentences(say, this.said, done);
+    this.said = next;
+    for (const p of parts) this.enqueue(p);
+    if (done) {
+      this.answerDone = true;
+      if (!this.queue.length && !this.playing && this.state !== "hearing") this.set("listening");
+    }
+  }
+
+  /** A turn heard on the page before (a new chat's first words: sending them opened the chat's own page). */
+  continueWith(text: string, turn: TalkTurn): void {
+    if (this.stopped) return;
+    this.turnEnded = turn.ended;
+    this.times = { ...turn.times };
+    this.wordsAt = 0;
+    this.ev.times({ ...this.times });
+    void this.answer(text);
+  }
+
+  /** Whether the answer of this turn is said here (it is not also read aloud another way). */
+  owns(runId: string): boolean {
+    return !!runId && runId === this.runId;
+  }
+
+  /** Say a sentence now, outside a turn (the voice's sample). */
+  sample(text: string): void {
+    this.silence();
+    this.runId = "";
+    this.answerDone = true;
+    this.enqueue(text);
+  }
+
+  // ------------------------------------------------------------ hearing
+  private samples(x: Float32Array) {
+    if (this.stopped || !this.resampler) return;
+    const out = this.resampler.push(x);
+    const all = new Float32Array(this.pending.length + out.length);
+    all.set(this.pending);
+    all.set(out, this.pending.length);
+    let at = 0;
+    for (; at + FRAME <= all.length; at += FRAME) this.frame(all.slice(at, at + FRAME));
+    this.pending = all.slice(at);
+  }
+
+  private frame(f: Float32Array) {
+    let sum = 0;
+    for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+    const db = Number.isFinite(sum) ? 10 * Math.log10(sum / f.length + 1e-10) : -100;
+    if (++this.frames % 5 === 0) this.ev.level?.(db);    // ten times a second is enough for a meter
+    if (this.mode === "push") {
+      if (this.holding && this.inTurn) {
+        this.turn.push(f);
+        if (this.turn.length >= MAX_FRAMES) this.hold(false);
+      }
+      return;
+    }
+    // hands-free: the room's noise floor follows quiet frames down fast and up slowly
+    if (!this.inTurn) this.floor = db < this.floor ? db : Math.min(this.floor + 0.05, -20);
+    const answering = this.state === "thinking" || this.state === "speaking";
+    const threshold = answering ? Math.max(this.floor + 18, -40) : Math.max(this.floor + 12, -52);
+    const isLoud = db > threshold;
+    if (!this.inTurn) {
+      this.ring.push(f);
+      if (this.ring.length > PREROLL) this.ring.shift();
+      this.loud = isLoud ? this.loud + 1 : 0;
+      if (this.loud >= (answering ? BARGE : START)) {
+        if (answering) this.interrupt();
+        this.inTurn = true;
+        this.turn = [...this.ring];
+        this.voiced = this.loud;
+        this.quiet = 0;
+        this.ring = [];
+        this.set("hearing");
+      }
+      return;
+    }
+    this.turn.push(f);
+    if (isLoud) {
+      this.voiced++;
+      this.quiet = 0;
+    } else {
+      this.quiet++;
+    }
+    if (this.quiet >= 40 || this.turn.length >= MAX_FRAMES) this.endTurn();     // 0.8 s of quiet ends a turn
+  }
+
+  private resetTurn() {
+    this.inTurn = false;
+    this.turn = [];
+    this.ring = [];
+    this.loud = this.quiet = this.voiced = 0;
+  }
+
+  private busy(): boolean {
+    return this.state === "thinking" || this.state === "speaking" || this.state === "sending";
+  }
+
+  private async endTurn() {
+    const frames = this.turn;
+    const voiced = this.mode === "push" ? frames.length : this.voiced;
+    this.resetTurn();
+    if (voiced < MIN_VOICED) {
+      this.set(this.queue.length || this.playing ? "speaking" : "listening");
+      return;
+    }
+    const all = new Float32Array(frames.length * FRAME);
+    frames.forEach((f, i) => all.set(f, i * FRAME));
+    this.turnEnded = performance.now();
+    this.times = {};
+    this.wordsAt = 0;
+    this.set("sending");
+    const form = new FormData();
+    form.append("file", wavOf(all), "turn.wav");
+    try {
+      const r = await api<{ text: string }>("/hub/api/talk/hear", { form });
+      if (this.stopped) return;
+      this.times.heard = (performance.now() - this.turnEnded) / 1000;
+      this.ev.times({ ...this.times });
+      const text = r.text.trim();
+      if (!/[\p{L}\p{N}]/u.test(text)) {
+        this.set("listening");
+        return;
+      }
+      await this.answer(text);
+    } catch (e) {
+      this.ev.error((e as Error).message);
+      this.set("listening");
+    }
+  }
+
+  /** The words of a turn go to the chat; the turn that answers them is said. */
+  private async answer(text: string) {
+    this.silence();
+    this.runId = "";
+    this.set("thinking");
+    const run = await this.ev.heard(text, { ended: this.turnEnded, times: { ...this.times } });
+    if (this.stopped) return;
+    if (!run) {
+      this.set("listening");
+      return;
+    }
+    this.runId = run;                           // its answer is fed from the start: nothing streamed is lost
+    this.said = 0;
+    this.answerDone = false;
+  }
+
+  // ------------------------------------------------------------ speaking
+  private interrupt() {
+    this.silence();
+    this.answerDone = true;
+    this.runId = "";
+    this.ev.interrupt();
+  }
+
+  /** Stop what is said and forget the sentences still to come. */
+  private silence() {
+    this.gen++;
+    this.queue = [];
+    if (this.playing) {
+      this.playing.onended = null;
+      try { this.playing.stop(); } catch { /* already over */ }
+      this.playing = null;
+    }
+  }
+
+  private enqueue(text: string) {
+    const clip: Clip = { text };
+    this.queue.push(clip);
+    this.fetchAhead();
+    if (!this.playing && this.pumping !== this.gen) void this.next();    // one next() at a time
+  }
+
+  private fetchAhead() {
+    for (const c of this.queue.slice(0, 2)) if (!c.audio) c.audio = this.fetch(c.text, this.gen);
+  }
+
+  private async fetch(text: string, gen: number): Promise<AudioBuffer | null> {
+    try {
+      const res = await fetch("/hub/api/talk/say", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, voice: this.voice }) });
+      if (!res.ok) {
+        let why = `HTTP ${res.status}`;
+        try { why = (await res.json()).detail ?? why; } catch { /* not JSON */ }
+        if (gen === this.gen && res.status !== 400) this.ev.error(String(why));
+        return null;
+      }
+      const data = await res.arrayBuffer();
+      if (gen !== this.gen || !this.ctx) return null;
+      return await this.ctx.decodeAudioData(data);
+    } catch (e) {
+      if (gen === this.gen) this.ev.error((e as Error).message);
+      return null;
+    }
+  }
+
+  private async next(): Promise<void> {
+    const clip = this.queue[0];
+    if (!clip) {
+      this.playing = null;
+      this.pumping = 0;
+      if (this.answerDone && this.state !== "hearing" && this.state !== "sending") this.set("listening");
+      return;
+    }
+    const gen = this.gen;
+    this.pumping = gen;
+    clip.audio ??= this.fetch(clip.text, gen);
+    const buf = await clip.audio;
+    if (gen !== this.gen || this.stopped) return;     // stale: silence() began a new gen (and maybe a new next())
+    this.pumping = 0;
+    this.queue.shift();
+    this.fetchAhead();
+    if (!buf || !this.ctx) return this.next();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.ctx.destination);
+    src.onended = () => {
+      if (this.playing === src) {
+        this.playing = null;
+        void this.next();
+      }
+    };
+    this.playing = src;
+    if (this.state !== "hearing" && this.state !== "sending") this.set("speaking");
+    if (this.times.firstSound === undefined && this.turnEnded) {
+      this.times.firstSound = (performance.now() - this.turnEnded) / 1000;
+      this.ev.times({ ...this.times });
+    }
+    src.start();
+  }
+
+  private set(s: TalkState) {
+    if (this.state === s) return;
+    this.state = s;
+    this.ev.state(s);
+  }
+}
+
+export function talkStatus(): Promise<TalkStatus> {
+  return api<TalkStatus>("/hub/api/talk");
+}

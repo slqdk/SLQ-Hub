@@ -20,7 +20,7 @@ async def test_the_owner_learns_what_works_here(signed_in, app, fakes):
     assert (h["member"], h["code"], h["memory"], h["projects"], h["windows"], h["browser"], h["internet_asks"]) == \
         (False, True, True, True, False, False, False)
     assert h["images"] == {"generate": True, "edit": True, "cutout": True}         # Qwen-Image 2.1 (conftest)
-    assert h["sound"] == dict.fromkeys(("speech", "music", "sound", "voice", "separate"), False)
+    assert h["sound"] == dict.fromkeys(("speech", "music", "sound", "voice", "separate", "talk"), False)
     assert h["video"] == {"t2v": False, "i2v": False, "flf2v": False}
     assert h["handover"] is True                                                   # Qwen3.8 27B by default
     assert h["libraries"] is True and h["mcp"] == 0
@@ -33,6 +33,11 @@ async def test_the_owner_learns_what_works_here(signed_in, app, fakes):
     h = (await signed_in.get("/hub/api/help")).json()
     assert h["video"] == {"t2v": True, "i2v": True, "flf2v": False}
     assert (h["sound"]["speech"], h["sound"]["music"], h["sound"]["voice"]) == (True, True, False)
+    assert h["sound"]["talk"] is False                         # 0.130.0: Talk needs both its ear and its voice
+    install(app, "moonshine-streaming-small")
+    assert (await signed_in.get("/hub/api/help")).json()["sound"]["talk"] is False
+    install(app, "pocket-tts-en")
+    assert (await signed_in.get("/hub/api/help")).json()["sound"]["talk"] is True
     assert (h["windows"], h["browser"], h["internet_asks"], h["handover"]) == (True, True, True, False)
 
 
@@ -76,7 +81,7 @@ async def test_every_need_in_the_help_is_answered(signed_in):
     text = _help_text()
     union = re.search(r"export type Need = ([^;]+);", text).group(1)
     needs = re.findall(r'"([a-z.0-9]+)"', union)
-    assert len(needs) == 20
+    assert len(needs) == 21                                      # 0.130.0: sound.talk
     h = (await signed_in.get("/hub/api/help")).json()
     for n in needs:
         group, _, key = n.partition(".")

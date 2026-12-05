@@ -252,6 +252,11 @@ def responder(body: dict) -> dict:
     if "continues in a new chat" in low:      # Continue in a new chat (0.27.0): the notes, slowly enough to watch
         return {"content": "## Goal\n- Carry on with the work of the chat before.\n## Decisions and facts\n"
                            "- Everything that mattered there.\n## Next\n- The next step.", "delay": 1.5}
+    if "(said aloud in a voice conversation" in low:       # Talk (0.130.0): plain sentences, streamed to be said
+        heard = text.rsplit(")", 1)[-1].strip()
+        return {"content": f"I heard you say {heard!r}. The pump on line two has run for six hours without a fault. "
+                           "Its pressure is steady at three bar. Do you want me to look at the log as well?",
+                "delay": 0.8, "content_pace": 0.05}
     system = str(msgs[0].get("content") or "") if msgs and msgs[0]["role"] == "system" else ""
     persona = re.match(r"You are ([^,.]+)[^\n]*? You are chatting with", system)
     if persona and "short title" not in low:       # Personas (0.74.0): in character; "husk"/"remember" notes it
@@ -926,7 +931,8 @@ def main() -> None:
     _install_fake_models(models, {"qwen3.8-27b", "qwen3.6-35b-a3b", "embed-text", "rerank", "embed-vl",
                                   "qwen-image-2.1", "qwen-image-2.1-turbo", "ernie-image-turbo", "z-image-turbo",
                                   "roest-v3", "roest-v3-turbo", "ace-step-1.5-xl-turbo", "stable-audio-3-medium",
-                                  "wan2.2-5b", "wan2.2-s2v-14b", "flux2-klein-4b"})
+                                  "wan2.2-5b", "wan2.2-s2v-14b", "flux2-klein-4b",
+                                  "moonshine-streaming-small", "pocket-tts-en"})
     _seed_loras(data, models)
     for model in ("roest-v3", "roest-v3-turbo"):
         for name, hz in (("mic", 118), ("nic", 205)):          # the voices: a low one and a high one, as WAV

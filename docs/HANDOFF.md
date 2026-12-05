@@ -4,7 +4,27 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.129.1)
+## Next session - start here (written 2026-12-05, at 0.130.0)
+
+**0.130.0 (2026-12-05): Talk - a spoken conversation with the chat's model, in English - pushed, not yet installed.**
+Søren, 20:40: "Haru 4B er det rigtigt at jeg kan snakke med en model lige som den her nærmst live?", then (English only)
+"Vi kører med den klogeste løsning så", and of the ways to talk "1 og 2": hands-free AND push to talk, the chat's own
+model now AND Haru 4B later if it runs on his AMD card (not started: test it on the card first). Built: see DESIGN
+"Talk (0.130.0)" - Moonshine Streaming Small/Medium and Pocket TTS on the CPU in the speech service (own lane), the
+page's VAD and push to talk, sentences said as the answer streams, SPOKEN with the message, talking over it, a new
+chat's first words carried to its page. Tested: test_talk.py (status, hear, say, `speakable`, a spoken message and its
+note, the self-test), test_help.py (`sound.talk`); the speech service with the real models in the sandbox (both ears
+heard the page's own 48->16 kHz resampling of a Pocket sentence correctly; Pocket RTF 0.5-0.6 on two Xeon threads);
+the whole page in headless Chrome against the dev server with a fake microphone (a WAV): hands-free (a turn, the
+answer's four sentences said in order, two fetched ahead), talking over the answer (a looping microphone), push to
+talk with the button and with Space, a new chat from the home page, the voice list and its sample, at 1280 and 390 px.
+Found that way: an AudioWorklet that nothing pulls never runs, and the first resampler read one sample before each
+block (NaN) - both fixed. **Not verified on the VM**: the speeds on the 5950X (`selftest --speech` reports them),
+the latency of a whole turn with Gemma 4 31B at Quick, echo and talking over the answer with speakers instead of a
+headset (thresholds: 12 dB over the room's floor to start a turn, 18 dB while it answers), his microphone's level,
+Android Chrome and Firefox/Safari (Firefox's MediaStream rates, Safari's AudioContext without a click are untried).
+To try it: download Moonshine Streaming Small and Pocket TTS (Settings -> Models -> Sound, music and speech), update
+(the speech image is rebuilt), `selftest --speech`, then Talk under a chat's message box.
 
 **0.129.1 (2026-12-05): a talking shot stays in one place - pushed, not yet installed.** Søren, 20:17, with the export
 of "Nisserier" (series GV38, made with 0.129.0): "Kan du se noget galt her? Jeg syntes nogen gange den ikke gør helt

@@ -1,6 +1,6 @@
 // A chat: history, the live turn, and the composer.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { Archive, ArchiveRestore, Box, Cloud, Copy, Download, FileText, FolderInput, FolderOpen, Menu, MessageSquarePlus, MoreHorizontal, NotebookPen, Pencil, RotateCcw, ShieldCheck, Sparkles, Square, Trash2, Volume2 } from "lucide-react";
+import { Archive, ArchiveRestore, Box, Cloud, Copy, Download, FileText, FolderInput, FolderOpen, Menu, MessageSquarePlus, Mic, MoreHorizontal, NotebookPen, Pencil, RotateCcw, ShieldCheck, Sparkles, Square, Trash2, Volume2 } from "lucide-react";
 import { archiveWithUndo, unarchive } from "../lib/archive";
 import { api, mediaUrl, runInTab, type ArtifactRef, type Block, type ChatData, type ChatSettings, type Library, type Message, type ModelEntry, type ProducedFile, type RunEvent, type RunRecord, type Settings, type Lora, type LoraList, type Skill, type Upload, type AnswersBlock, answeredIn } from "../lib/api";
 import { clearDraftSkills, peekDraftSkills, setDraft as setMessageDraft } from "../lib/draft";
@@ -8,11 +8,13 @@ import { levelOf } from "../lib/effort";
 import { energy, money, seconds, tokens } from "../lib/format";
 import { answerKey, playAnswer, stopPlaying, unlockAudio, usePlaying } from "../lib/personas";
 import { linkProps, navigate } from "../lib/router";
-import { buildTurns, isContinue, liveSegments, newLive, reduceLive, toolLabel, unfinished, waitsForAnswer, type AssistantTurn,
+import { buildTurns, isContinue, liveSegments, newLive, reduceLive, toolLabel, unfinished, waitsForAnswer, type AssistantTurn, type Item,
   type LiveRun } from "../lib/turns";
 import { useApp } from "../state";
 import { Avatar } from "../components/Avatar";
 import { Composer, type ComposerSettings } from "../components/Composer";
+import { TalkBar } from "../components/Talk";
+import type { Talk, TalkTurn } from "../lib/talk";
 import { FilesCard, producedFiles, UnfinishedNote, type FileHandlers } from "../components/FilesCard";
 import { Items } from "../components/Turn";
 import { Markdown } from "../components/Markdown";
@@ -33,6 +35,10 @@ async function loadSettings(): Promise<Settings> {
 export function forgetSettings() {
   settingsCache = null;
 }
+
+/** Talk (0.130.0) on a new chat: its first words open the chat's own page, which is a new ChatView - they are carried
+ *  there, and Talk goes on there. */
+let talkHandOver: { chat: number; text: string; turn: TalkTurn; at: number } | null = null;
 
 export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel, pinned }: { chatId?: number; projectId?: number;
   openPanel: (p: PanelState) => void;
@@ -63,6 +69,14 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
   const [showMove, setShowMove] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // Talk (0.130.0): the bar is open; a new chat's first words, said on the page before
+  const [handOver] = useState(() => (talkHandOver && talkHandOver.chat === chatId && Date.now() - talkHandOver.at < 30_000
+    ? talkHandOver : null));
+  const [talking, setTalking] = useState(!!handOver);
+  const talk = useRef<Talk | null>(null);
+  useEffect(() => {
+    if (handOver && talkHandOver === handOver) talkHandOver = null;
+  }, [handOver]);
   const seenArtifacts = useRef(0);
   const seenDesigns = useRef(new Set<string>());
 
@@ -201,11 +215,13 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
         window.setTimeout(() => attachRef.current?.(runId), 1000);
         return;
       }
+      const spoken = !!talk.current?.owns(runId);              // Talk says it (a persona does not read it too)
+      talk.current?.feed(runId, answerOf(liveRef.current?.items ?? []), true);    // the rest of a spoken answer
       liveRef.current = null;
       setLive(null);
       refreshLists();
       if (err) toast(err, "fault");
-      else if (d && answered) autoSay.current(d, runId);
+      else if (d && answered && !spoken) autoSay.current(d, runId);
       // A message that came after the turn's last step (or with Stop) has started the next turn.
       if (d?.run && d.run.id !== runId) attachRef.current?.(d.run.id);
     };
@@ -307,8 +323,13 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
     }
   };
 
-  const send = async (text: string, uploads: Upload[], answers: AnswersBlock[] = []): Promise<boolean> => {
-    if (data?.persona?.read_aloud) unlockAudio();     // the answer is read aloud later, from this key press or tap
+  const send = async (text: string, uploads: Upload[], answers: AnswersBlock[] = []): Promise<boolean> =>
+    !!(await post(text, uploads, answers));
+
+  /** A message sent: the turn that answers it ("" when it went into the turn at work; null when it failed). */
+  const post = async (text: string, uploads: Upload[], answers: AnswersBlock[] = [],
+    spoken = false): Promise<string | null> => {
+    if (data?.persona?.read_aloud && !spoken) unlockAudio();   // the answer is read aloud later, from this key press
     try {
       await saveOpenDesign();                          // the open design as it is now (0.93.0)
       let id = chatId;
@@ -317,30 +338,65 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
           settings: draft } });
         id = created.id;
       }
+      // Talk (0.130.0): said aloud - the model answers as speech, without thinking first (it is waited for)
       const r = await api<{ message: Message | null; run_id: string; queued?: string }>(`/hub/api/chats/${id}/messages`, {
-        body: { text, attachments: uploads.map((u) => u.sha), refs, answers } });
+        body: { text, attachments: uploads.map((u) => u.sha), refs, answers, ...(spoken
+          ? { spoken: true, options: { level: "quick" } } : {}) } });
       onRefs(pinned ? [pinned] : []);                 // the open design goes with the next one too
       if (r.queued || !r.message) {                    // the turn at work reads it after the step it is on
         stick.current = true;
-        return true;
+        return "";
       }
       if (!chatId) {
         refreshLists();
         keepPanel();
         navigate({ name: "chat", id }, true);
-        return true;
+        return r.run_id;
       }
       const message = r.message;
       const wasArchived = !!data?.chat.archived;      // a new message puts it back in the list (0.69.0)
       setData((d) => (d ? { ...d, messages: [...d.messages, message], chat: { ...d.chat, archived: 0 } } : d));
       if (wasArchived) refreshLists();
       attach(r.run_id);
-      return true;
+      return r.run_id;
     } catch (e) {
       toast((e as Error).message, "fault");
-      return false;
+      return null;
     }
   };
+
+  /** Talk: a turn heard. A turn still at work was talked over - it is stopped first, and the new one answers. */
+  const sendSpoken = async (text: string, turn: TalkTurn): Promise<string | null> => {
+    if (!chatId) {                                   // a new chat: saved, and Talk goes on on its own page
+      try {
+        const created = await api<{ id: number }>("/hub/api/chats", { body: { project_id: projectId ?? null,
+          settings: draft } });
+        talkHandOver = { chat: created.id, text, turn, at: Date.now() };
+        refreshLists();
+        keepPanel();
+        navigate({ name: "chat", id: created.id }, true);
+      } catch (e) {
+        toast((e as Error).message, "fault");
+      }
+      return null;
+    }
+    const busy = liveRef.current;
+    if (busy) {
+      await api(`/hub/api/runs/${busy.runId}/stop`, { method: "POST" }).catch(() => undefined);
+      for (let i = 0; i < 50 && liveRef.current?.runId === busy.runId; i++) {
+        await new Promise((ok) => window.setTimeout(ok, 100));
+      }
+    }
+    return (await post(text, [], [], true)) || null;
+  };
+  const talkedOver = () => {
+    const busy = liveRef.current;
+    if (busy) api(`/hub/api/runs/${busy.runId}/stop`, { method: "POST" }).catch(() => undefined);
+  };
+  // the answer as it streams, for Talk to say
+  useEffect(() => {
+    if (live && talk.current) talk.current.feed(live.runId, answerOf(live.items), false);
+  }, [live]);
 
   const stop = async () => {
     if (!live) return;
@@ -652,6 +708,8 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
 
       <div className="composer-wrap">
         <div className="column">
+          {talking && <TalkBar engine={talk} onHeard={sendSpoken} onInterrupt={talkedOver} first={handOver ?? undefined}
+            onClose={() => setTalking(false)} onError={(m) => toast(m, "fault")} />}
           <Composer running={running} onSend={send} onStop={stop} settings={effective} onSettings={changeSettings}
             simple={!!persona} showLibraries={!persona}
             answered={answeredIn(data?.messages ?? [])}
@@ -662,13 +720,28 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
             refs={folder ? refs : []} onRemoveRef={(p) => onRefs((r) => r.filter((x) => x !== p))} onOpenRef={(p) => showFiles(p)}
             onBrowseFiles={folder ? () => showFiles() : undefined} browseLabel={project ? "Project files" : "This chat's files"}
             onManageSkills={() => navigate({ name: "skills" })} />
-          <div className="hint">{running ? "What you send now is read after the step it is working on. The square stops it."
-            : <>Enter sends, Shift+Enter makes a new line. Paste or drop files to attach them
-            {folder ? <>, or put {project ? "project" : "the chat's"} files in the message from <b>Files</b>.</> : "."}</>}</div>
+          <div className="hint hint-row">
+            <span>{running ? "What you send now is read after the step it is working on. The square stops it."
+              : <>Enter sends, Shift+Enter makes a new line. Paste or drop files to attach them
+              {folder ? <>, or put {project ? "project" : "the chat's"} files in the message from <b>Files</b>.</> : "."}</>}</span>
+            {!talking && <button type="button" className="btn small talk-open" onClick={() => setTalking(true)}
+              title="Talk with the chat's model, in English: it hears you and answers aloud">
+              <Mic size={14} /> Talk</button>}
+          </div>
         </div>
       </div>
     </div>
   );
+}
+
+/** Talk: the answer's text in a live turn - after the last message written into it. */
+function answerOf(items: Item[]): string {
+  let out: string[] = [];
+  for (const it of items) {
+    if (it.kind === "user") out = [];
+    else if (it.kind === "text") out.push(it.text);
+  }
+  return out.join("\n\n");
 }
 
 /** Long enough that a fresh chat would answer better (0.27.0): condensed, or its last request over 60 % full. */
@@ -725,6 +798,7 @@ export function UserMessage({ message, editing, canEdit, onEdit, onCancel, onSav
   const files = message.content.filter((b) => b.type === "image" || b.type === "file" || b.type === "file_ref");
   const answers = message.content.filter((b): b is AnswersBlock => b.type === "answers");
   const whileWorking = message.content.some((b) => b.type === "text" && b.while_working);
+  const spoken = message.content.some((b) => b.type === "text" && b.spoken);
   const [value, setValue] = useState(text);
   if (isContinue(message)) return <div className="msg-continued" role="note">
     {message.content.some((b) => b.type === "continue" && b.cloud) ? "Continued in the cloud" : "Continued"}</div>;
@@ -737,6 +811,7 @@ export function UserMessage({ message, editing, canEdit, onEdit, onCancel, onSav
   return (
     <div className="msg-user">
       {whileWorking && <div className="msg-note">Sent while it worked</div>}
+      {spoken && <div className="msg-note"><Mic size={12} /> Said in Talk</div>}
       {files.length > 0 && (
         <div className="attachments">
           {files.map((b, i) => b.type === "image" ? (

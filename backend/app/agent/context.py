@@ -171,6 +171,14 @@ def _prompt_left_out(arguments: str) -> str:
     return arguments
 
 
+# Talk (0.130.0): a message said aloud and heard by speech recognition; the answer is read aloud sentence by sentence
+# as it streams. With the message, not the system prompt: the prompt cache stays as it was for the chat's turns.
+SPOKEN = ("(Said aloud in a voice conversation and heard by speech recognition - a word may be misheard. Your answer "
+          "is read aloud as it comes: answer as you would speak, in short plain sentences; no Markdown, lists, "
+          "tables, code or links unless asked; numbers and symbols as they are said. Keep it short unless asked "
+          "for more.)")
+
+
 def to_model_messages(rows: list[dict], current_run: str | None = None, keep_images_from: int = 0,
                       vision: bool = True, keep_results_from: int = 0, task: bool = False) -> list[dict]:
     """Stored rows -> OpenAI-format messages. Images older than message id
@@ -225,6 +233,8 @@ def to_model_messages(rows: list[dict], current_run: str | None = None, keep_ima
                 t = b.get("type")
                 if t == "text" and b.get("text"):
                     text = b["text"]
+                    if b.get("spoken"):                   # Talk (0.130.0): heard, and the answer is said aloud
+                        text = SPOKEN + "\n" + text
                     if b.get("while_working"):
                         text = "(The user wrote this while you were working - take it into account:)\n" + text
                     parts.append({"type": "text", "text": text})

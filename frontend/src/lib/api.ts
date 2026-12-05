@@ -111,7 +111,8 @@ export interface AuthStatus { signedIn: boolean; user: User | null; version: str
   internetAsks?: boolean }                     // Settings -> Web: the internet asks first
 
 export type Block =
-  | { type: "text"; text: string; while_working?: boolean }   // while_working: sent while a turn worked
+  | { type: "text"; text: string; while_working?: boolean; spoken?: boolean }   // while_working: sent while a turn
+                                                                             // worked; spoken: said in Talk (0.130.0)
   | { type: "thinking"; text: string }
   | { type: "notice"; text: string }          // a note from the Hub in an answer (shown, never sent to the model)
   | { type: "image"; sha: string; mime?: string; name?: string; path?: string; size?: number; ref?: boolean }

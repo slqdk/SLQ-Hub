@@ -3367,6 +3367,88 @@ Hub's own (`services/comfyui/nodes/slq_audio`, installed by the ComfyUI image):
   clip). Not checked: anything with the real weights - the sound, the time
   and memory on the card.
 
+### Talk (0.130.0)
+
+Søren, 2026-12-05 20:40: "Haru 4B er det rigtigt at jeg kan snakke med en
+model lige som den her nærmst live?" - in English only ("Nej jeg vil bare
+snakke engelsk"), then "Vi kører med den klogeste løsning så", and of the
+ways to talk "1 og 2": hands-free and push to talk; the chat's own model
+now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
+
+- **A cascade, not a speech-to-speech model.** The page hears, the chat's
+  own model answers - with its tools, skills, memory and the chat's history
+  - and the page says the answer. A speech-to-speech model (Haru 4B, Moshi)
+  would be a second model on the card beside the chat model (the scheduler
+  keeps one resident) and far weaker than Gemma 4 31B. The price is three
+  steps of latency; each is measured and shown (Words back, answer begins,
+  first sound).
+- **Both on the CPU, in the speech service** (no GPU on purpose: the chat
+  model keeps the card). The ear: **Moonshine Streaming** (Useful Sensors,
+  MIT; Small 123M, Medium 245M; transformers 5.2's
+  `MoonshineStreamingForConditionalGeneration`, a whole turn at a time,
+  at most 6.5 tokens a second of audio). The voice: **Kyutai's Pocket TTS**
+  (100M, English, 21 voices; MIT code, CC-BY 4.0 weights; the release without
+  voice cloning - its voices are the states Kyutai saved, one
+  `.safetensors` each, pinned to a revision in the catalog). The package is
+  installed without its declared dependencies (its server, and numpy 2,
+  which what the Hub uses does not need); it must not generate under
+  `torch.inference_mode`. Measured in the sandbox on two threads of a
+  2.3 GHz Xeon: Small hears 5 s in 0.9 s, Medium in 2.5 s; Pocket speaks
+  2.9 s in 1.6 s.
+- **Its own lane.** Talk has its own worker thread and its own models in the
+  speech service (`Talk`): a turn waits only for the turn before it - not
+  for a Danish read-aloud or a movie's line on the other worker. Both are
+  freed with the others when idle.
+- **A turn.** The browser's microphone (echo cancellation, noise
+  suppression, auto gain) -> an AudioWorklet (a ScriptProcessor where it is
+  refused), pulled by the speakers through a muted gain (a node nothing
+  pulls is never run) -> a low-pass filter (63-tap Blackman windowed sinc,
+  7 kHz) and linear interpolation to 16 kHz -> 20 ms frames. Hands-free: a
+  frame is loud 12 dB over the room's noise floor; 80 ms of loud frames
+  start a turn (with 0.4 s from before), 0.8 s of quiet ends it, under
+  0.3 s of voice is a cough, 30 s at most. Push to talk: the frames while
+  the button (or Space, outside a text field) is held. The turn goes as a
+  16 kHz 16-bit WAV to `POST /hub/api/talk/hear`, and its words as the
+  chat's next message with `spoken: true` and level Quick - no thinking
+  first, it is waited for.
+- **The answer is said as it streams.** `sayable()` leaves out fenced code;
+  `sentences()` cuts whole sentences (not at "Dr.", "e.g." or an initial;
+  not at a colon; a long one at a comma, else a space - the answer's first
+  already past 100 characters, so the first sound comes sooner), and each
+  goes to `POST /hub/api/talk/say` (`speakable()`: links as their words, a
+  web address as "a link", no Markdown marks or bullets) -> an MP3, decoded
+  and played one after the other; two are fetched ahead, and one playing
+  loop runs at a time.
+- **The note with the message, not the system prompt.** A spoken text block
+  gets `SPOKEN` before it in `to_model_messages`: heard by speech recognition
+  (a word may be misheard), the answer is read aloud as it comes - short
+  plain sentences, no Markdown, lists, code or links unless asked, numbers
+  as they are said. In the message, the prompt cache stays as it was. The
+  page marks such a message "Said in Talk".
+- **Talking over it.** Hands-free, speech while it thinks or speaks - 18 dB
+  over the floor for 0.26 s, so its own voice from speakers is less likely
+  to - stops the sound and the turn at work, and the new turn answers.
+  Push to talk: pressing the button does. Only the turn that answers what
+  was heard is said (its run id): a turn started by writing is not, and an
+  older turn's late text is not.
+- **A new chat's first words** save the chat and open its page, which is a
+  new ChatView: the words and their times are carried there (a module
+  variable, 30 s) and Talk goes on there, from the words.
+- A persona that reads aloud (0.74.0) does not read a Talk answer again.
+- **The owner's.** A person's chats are on her device (PersonApp has no
+  Talk, and `/hub/api/talk` is not among MEMBER_ROUTES).
+- **Settings.** Settings -> Assistant -> Sound -> "Talk: hearing what you
+  say" (`hear_model`; empty: the first downloaded, Small). The voice is
+  chosen in the bar and kept in the browser; a new one says a sentence.
+- **`selftest --speech`** says two sentences with Pocket (the first loads
+  it) and hears the second back twice with the chosen ear: real-time factor
+  and loading time, WARN when the voice is slower than real time.
+- Why whole turns over HTTP and not a stream (WebSocket, partial words):
+  the ear hears a whole turn in a fraction of its length, and a turn ends
+  with 0.8 s of quiet anyway; streaming would cut "Words back" to almost
+  nothing but needs a socket through the proxy and a streaming decoder. Do
+  it if the measured Words back is what is felt.
+
 ### Video (0.19.0)
 
 Søren asked for video: from a picture, and from a description. One tool,

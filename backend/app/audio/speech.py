@@ -79,6 +79,32 @@ class SpeechClient:
         return done
 
 
+    # ------------------------------------------------------------ live talk (0.130.0)
+    async def _post(self, path: str, body: dict, timeout: float) -> httpx.Response:
+        try:
+            async with self._client(httpx.Timeout(timeout, connect=5)) as c:
+                r = await c.post(self.url + path, json=body)
+        except httpx.HTTPError as exc:
+            raise SpeechError(NOT_RUNNING.format(exc.__class__.__name__)) from exc
+        if r.status_code != 200:
+            try:
+                message = r.json().get("error") or r.text
+            except ValueError:
+                message = r.text or f"HTTP {r.status_code}"
+            raise SpeechError(str(message)[:500])
+        return r
+
+    async def hear(self, body: dict, timeout: float = 120) -> dict:
+        """One spoken turn -> {"text", "seconds", "compute", "total"} (POST /hear)."""
+        return (await self._post("/hear", body, timeout)).json()
+
+    async def say(self, body: dict, timeout: float = 120) -> tuple[bytes, str, dict]:
+        """A sentence or two -> (the sound, its MIME type, {"seconds", "compute"}) (POST /say)."""
+        r = await self._post("/say", body, timeout)
+        return r.content, r.headers.get("content-type", "audio/mpeg"), {
+            "seconds": float(r.headers.get("x-seconds") or 0), "compute": float(r.headers.get("x-compute") or 0)}
+
+
 # ---------------------------------------------------------------- voices
 
 _PITCH: dict[tuple[str, float], float | None] = {}

@@ -684,6 +684,26 @@ def make_speech(state: dict) -> FastAPI:
 
         return StreamingResponse(gen(), media_type="application/x-ndjson")
 
+    # Talk (0.130.0): one turn heard, a sentence said
+    @app.post("/hear")
+    async def hear(request: Request):
+        body = await request.json()
+        state.setdefault("heard", []).append(body)
+        if state.get("refuse"):
+            return JSONResponse({"error": state["refuse"]}, status_code=400)
+        return {"text": state.get("hear_text", "hello there"), "seconds": 1.5, "compute": 0.31, "total": 0.33}
+
+    @app.post("/say")
+    async def say(request: Request):
+        from fastapi.responses import Response as _Response
+        body = await request.json()
+        state.setdefault("said", []).append(body)
+        if state.get("refuse"):
+            return JSONResponse({"error": state["refuse"]}, status_code=400)
+        seconds = round(max(0.5, len(body.get("text", "")) / 14), 2)
+        return _Response(content=silent_mp3(seconds), media_type="audio/mpeg",
+                         headers={"X-Seconds": f"{seconds:.2f}", "X-Compute": "0.420", "X-Total": "0.43"})
+
     return app
 
 

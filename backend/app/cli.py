@@ -361,6 +361,7 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
         rep.line("SKIP", "speech models", "run with --speech to speak one sentence with each downloaded voice model"
                  if models else "none downloaded (Settings -> Models -> Sound, music and speech)")
         return
+    _talk(rep, c, env, cat)
     from .audio.pipeline import role_files, speech_files
     sentences = {"da": ("Hej.", "Og her kommer en sætning mere, så farten kan måles."),
                  "en": ("Hello.", "And here is one more sentence, to measure the speed.")}
@@ -413,6 +414,82 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
         rep.line("PASS", "speech files", f"{len(samples)} samples, the same sentence and seed with each voice model: "
                  "listen under Settings -> Assistant -> Sound")
     _speech_check(rep, c, env, cat, [e for e in models if "da" in (e.get("languages") or [])], body_for)
+
+
+TALK_TEXTS = ("Hello there.", "The weather looks grey today, but it should clear up by the weekend. Shall I check?")
+
+
+def _talk(rep, c, env, cat) -> None:
+    """0.130.0: Talk on this machine - its voice says two sentences (the first loads it, the second is the speed), its
+    ear hears the second back twice (loading, then the speed): what a turn costs before the chat model answers."""
+    import base64 as b64
+    import io
+    import wave
+
+    from .audio.pipeline import role_files
+    ears = [e for e in cat.entries("audio") if "hear" in (e.get("abilities") or []) and cat.installed(e)]
+    voices = [e for e in cat.entries("audio") if "talk" in (e.get("abilities") or []) and cat.installed(e)]
+    if not ears or not voices:
+        rep.line("SKIP", "talk", "download Moonshine Streaming Small and Pocket TTS (Settings -> Models -> Sound, "
+                 "music and speech) for Talk in a chat")
+        return
+
+    def folder(e: dict, role: str) -> str:
+        return f"{env.speech_models}/{Path(role_files(e, role)[0]['dest']).parent.as_posix()}"
+    voice = voices[0]
+    name = next((f["talkvoice"] for f in role_files(voice, "talkvoice")), "")
+    said = []
+    try:
+        for text in TALK_TEXTS:
+            r = c.post(env.speech_url + "/say", json={"model": {"key": voice["id"], "dir": folder(voice, "model")},
+                                                      "text": text, "voice": name, "format": "wav"}, timeout=300)
+            if r.status_code != 200:
+                raise RuntimeError(r.text[:300])
+            said.append(r)
+    except Exception as exc:  # noqa: BLE001
+        rep.line("FAIL", f"talk: {voice['id']}", str(exc), "bash update.sh compose logs speech")
+        return
+    secs, took = float(said[1].headers.get("x-seconds") or 0), float(said[1].headers.get("x-compute") or 0)
+    first = float(said[0].headers.get("x-total") or 0)
+    rep.line("PASS" if took < secs else "WARN", f"talk: {voice['id']}",
+             f"{secs:.1f} s of speech in {took:.2f} s (real-time factor {took / max(secs, 0.01):.2f}; the first "
+             f"sentence {first:.1f} s with loading)" + ("" if took < secs else " - slower than real time: the answer "
+                                                         "would wait between sentences"))
+    with wave.open(io.BytesIO(said[1].content)) as w:          # 24 kHz 16-bit -> 16 kHz, as the page sends a turn
+        rate, raw = w.getframerate(), w.readframes(w.getnframes())
+    import numpy as np
+    x = np.frombuffer(raw, np.int16).astype(np.float32)
+    y = np.interp(np.arange(0, len(x), rate / 16000), np.arange(len(x)), x).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(y.tobytes())
+    ear = next((e for e in ears if e["id"] == (cat_setting(env, "hear_model") or "")), ears[0])
+    heard = []
+    try:
+        for _ in range(2):
+            r = c.post(env.speech_url + "/hear", json={"model": {"key": ear["id"], "dir": folder(ear, "ear")},
+                                                       "audio": b64.b64encode(buf.getvalue()).decode()}, timeout=300)
+            if r.status_code != 200:
+                raise RuntimeError(r.text[:300])
+            heard.append(r.json())
+    except Exception as exc:  # noqa: BLE001
+        rep.line("FAIL", f"talk: {ear['id']}", str(exc), "bash update.sh compose logs speech")
+        return
+    rep.line("PASS", f"talk: {ear['id']}", f"heard {float(heard[1]['seconds']):.1f} s in "
+             f"{float(heard[1]['compute']):.2f} s (the first {float(heard[0]['total']):.1f} s with loading): "
+             f"\"{heard[1]['text']}\"")
+
+
+def cat_setting(env, key: str) -> str:
+    """A Sound setting from settings.json (the self-test runs beside the Hub, not in it)."""
+    try:
+        data = json.loads((Path(env.data_dir) / "settings.json").read_text(encoding="utf-8"))
+        return str(((data.get("sound") or {}).get(key)) or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 CHECK_TEXT = "Hvor er mon Alberte og Johanne?"       # Røst v3 Turbo's "... og Joh" (0.118.0)

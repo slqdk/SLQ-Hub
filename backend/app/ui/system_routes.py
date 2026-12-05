@@ -570,7 +570,7 @@ def in_use(hub, entry: dict, group: str) -> str:
             return "Stuck turns are handed over to it. Choose another model first (Assistant, When the model gets stuck)."
     chosen = {"comfy": [("images", "model", "Assistant, Images")],
               "audio": [("sound", k, "Assistant, Sound") for k in ("music_model", "sound_model", "speech_model_da",
-                                                                   "speech_model")],
+                                                                   "speech_model", "hear_model", "talk_model")],
               "video": [("video", k, "Assistant, Video") for k in ("t2v_model", "i2v_model")]}.get(group, [])
     for section, key, where in chosen:
         if st.get(section, key) == mid:

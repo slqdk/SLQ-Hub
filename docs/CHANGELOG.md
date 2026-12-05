@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.130.0 - 2026-12-05
+
+- Talk: talk with the chat's model, in English - the Talk button under the
+  message box. It hears you (Moonshine Streaming, on the Hub's processor)
+  and says the answer aloud as it is written, sentence by sentence (Kyutai's
+  Pocket TTS, 21 voices, also on the processor - the graphics card keeps
+  the chat model). Hands-free: it sends what you said when you pause, and
+  talking over an answer stops it. Push to talk: hold the button, or Space.
+  What you say goes into the chat as your message ("Said in Talk"), and the
+  model answers in short spoken sentences, with its tools as in any chat.
+  The bar shows what each step took. A headset keeps its voice out of the
+  microphone.
+- Settings -> Models -> Sound, music and speech: Moonshine Streaming Small
+  and Medium (Talk's ear) and Pocket TTS (its voice). Settings -> Assistant
+  -> Sound: which ear Talk uses.
+- `selftest --speech` also measures Talk: its voice says two sentences, and
+  its ear hears the second back.
+
 ## 0.129.1 - 2026-12-05
 
 - Movies: a talking shot keeps its speaker in one place - the speech-to-

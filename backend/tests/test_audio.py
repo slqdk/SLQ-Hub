@@ -74,6 +74,7 @@ async def test_the_sound_models_are_in_the_catalog_and_download(signed_in, app):
     r = await signed_in.get("/hub/api/models")
     audio = {m["id"]: m for m in r.json()["audio"]}
     assert list(audio) == ["roest-v3-turbo", "roest-v3", "chatterbox-multilingual-v3", "voxcpm2", "roest-v3-check",
+                           "moonshine-streaming-small", "moonshine-streaming-medium", "pocket-tts-en",   # Talk, 0.130.0
                            "ace-step-1.5-xl-turbo", "ace-step-1.5-turbo", "stable-audio-3-medium",
                            "mel-band-roformer-vocals", "seed-vc"]
     assert not any(m["installed"] for m in audio.values())
