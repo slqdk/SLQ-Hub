@@ -4,7 +4,17 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.125.0)
+## Next session - start here (written 2026-12-05, at 0.126.0)
+
+**0.126.0 (2026-12-05): new pictures replace the ones not chosen; the grid in the series' format - pushed, not yet
+installed.** Søren, 14:18, with a phone screenshot (0.125.0 on the VM: shot 2's keyframe being made, "Keyframes for
+shot 2 - step 2 of 4" under the grey Produce Now; thirteen square thumbnails of landscape pictures): "Når jeg beder
+den om at producere nye keyshots, så skal den slette de andre i listen.(Lad den der er valgt blive). Og den skal
+vise dem som landscape, portrait eller square, alt efter hvad indstillingen er for videoen." Built: see DESIGN "New
+pictures replace the ones not chosen" - also for sheets and sets (one grid, one rule; tell him if he objects).
+Tested: test_movies.py (shot 3's unchosen picture 200 before, 404 after; 3 left: two new and the chosen). Seen on the
+dev server at 390 px, portrait (three to a row) and landscape (two). Not verified on the VM. Still waiting from 0.125.0:
+his test of a talking shot at Full with a face-to-camera keyframe, and a new export.
 
 **0.125.0 (2026-12-05): talking shots - their own quality, a talking cue, the voice's start - pushed, not yet
 installed.** Søren's export (12:50) of "Jule nissens hilsen" (0.124.0 installed on the VM): shot 3 is the talking one

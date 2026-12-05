@@ -896,6 +896,8 @@ export const SECTIONS: HelpSection[] = [
             + "keyframe, kept clip and sound are all there, and blinks while it is being worked on.",
           "Each shot's tab has its sound at the bottom, step by step: 1 the voices of who speaks in it, 2 its lines "
             + "(who says what, their moods, each take), 3 what is heard and its effect.",
+          "Produce Now at a shot's keyframe, a sheet or a set makes new pictures in place of the ones not chosen - the "
+            + "chosen one stays until you choose another.",
           "Every button that sets the Hub to work says Produce Now, with the Hub's logo. Right under it: how far it "
             + "has come while it works - the button is grey meanwhile - or why it is grey: what has to come first.",
           "A change marks only what depends on it as made before a change - make it again, or keep it as it is.",

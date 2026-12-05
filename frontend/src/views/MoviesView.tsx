@@ -102,11 +102,12 @@ export function MoviesView({ id, episode }: { id?: string; episode?: string }) {
 
 // ---------------------------------------------------------------- small parts
 
-/** Pictures to choose from; the chosen one is marked. */
-function Pictures({ sid, variants, chosen, onPick }: { sid: string; variants: Variant[]; chosen: string;
-  onPick: (file: string) => void }) {
+/** Pictures to choose from; the chosen one is marked. 0.126.0: in the series' format - landscape, portrait or
+ *  square, as the video (Søren: "den skal vise dem som landscape, portrait eller square"), each whole. */
+function Pictures({ sid, variants, chosen, format, onPick }: { sid: string; variants: Variant[]; chosen: string;
+  format: string; onPick: (file: string) => void }) {
   return (
-    <div className="mv-pics">
+    <div className={`mv-pics fmt fmt-${format}`}>
       {variants.map((v) => (
         <button key={v.file} type="button" className={`mv-pic${v.file === chosen ? " chosen" : ""}`}
           onClick={() => v.file !== chosen && onPick(v.file)} aria-pressed={v.file === chosen}
@@ -422,14 +423,15 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
         {c && <VoiceRow series={series} c={c} base={base} act={act} />}
         {notes.map((n) => <div key={n} className="small warn-text">{cap(n)}.</div>)}
         <div className="row">
-          <ProduceButton what={item.variants.length ? "more pictures" : c ? `${c.name}'s sheet` : "the picture of the set"}
+          <ProduceButton what={item.variants.length ? "new pictures in place of the ones not chosen"
+            : c ? `${c.name}'s sheet` : "the picture of the set"}
             reason={series.jobs[key] ? "Being made now" : ""}
             onClick={() => act(() => api(`${base}/make`, { method: "POST" }))} />
         </div>
         <Status job={series.jobs[key]} here error={series.errors[key]}
           onStop={() => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key } }))} />
         {item.variants.length > 0 && <Pictures sid={sid} variants={item.variants} chosen={chosen}
-          onPick={(file) => act(() => api(`${base}/pick`, { body: { file } }))} />}
+          format={series.style.format} onPick={(file) => act(() => api(`${base}/pick`, { body: { file } }))} />}
       </div>
     </div>
   );
@@ -1152,12 +1154,13 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
             {sh.keyframe_error && <div className="small warn-text">{sh.keyframe_error}</div>}
             {notes.map((n) => <div key={n} className="small warn-text">{cap(n)}.</div>)}
             <div className="row mv-tools">
-              <ProduceButton what={sh.variants.length ? `more pictures for shot ${i + 1}` : `pictures for shot ${i + 1}`}
+              <ProduceButton what={sh.variants.length ? `new pictures for shot ${i + 1}, in place of the ones not chosen`
+                : `pictures for shot ${i + 1}`}
                 reason={why.pictures} onClick={() => act(() => api(`${base}/keyframes`, { body: { shots: [sh.id] } }))} />
             </div>
             <Status job={frames} here={making} waiting={framesWait} reason={why.pictures} onStop={() => stop("keyframes")} />
             {sh.variants.length > 0 && <Pictures sid={sid} variants={sh.variants} chosen={sh.keyframe}
-              onPick={(file) => act(() => api(`${sbase}/pick`, { body: { file } }))} />}
+              format={series.style.format} onPick={(file) => act(() => api(`${sbase}/pick`, { body: { file } }))} />}
           </div>
           <div className="mv-media">
             <div className="row small"><b>Clip</b>{sh.clip?.talk && <span className="tag">Lip sync</span>}<span className="grow" />

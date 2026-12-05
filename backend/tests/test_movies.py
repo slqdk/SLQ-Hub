@@ -278,15 +278,19 @@ async def test_keyframes_one_character_gets_his_lora_a_group_is_combined_from_th
     newest = s["cast"][1]["variants"][0]["file"]
     s = await ok(await signed_in.post(f"{API}/{sid}/cast/{x['mor']}/pick", json={"file": newest}, headers=ORIGIN))
     assert [sh["keyframe_state"] for sh in s["episodes"][0]["shots"]] == ["fresh", "stale", "stale"]
-    # again for one shot: its new pictures first, the chosen one kept; Keep as it is takes the change
+    # again for one shot: its new pictures in place of the ones not chosen (0.126.0), the chosen one kept after them;
+    # Keep as it is takes the change
+    dropped = shots[2]["variants"][1]["file"]                       # not chosen: it goes
+    assert (await signed_in.get(f"{API}/{sid}/file", params={"path": dropped})).status_code == 200
     fakes.comfy["prompts"].clear()
     await ok(await signed_in.post(f"{API}/{sid}/episodes/{eid}/keyframes", json={"shots": [h3]}, headers=ORIGIN))
     await done(app, sid, f"keyframes:{eid}")
     assert len(fakes.comfy["prompts"]) == 2
+    assert (await signed_in.get(f"{API}/{sid}/file", params={"path": dropped})).status_code == 404
     s = await ok(await signed_in.post(f"{API}/{sid}/episodes/{eid}/shots/{h2}/pick", json={"keep": True},
                                       headers=ORIGIN))
     shots = s["episodes"][0]["shots"]
-    assert len(shots[2]["variants"]) == 4 and shots[2]["keyframe"] == shots[2]["variants"][2]["file"]
+    assert len(shots[2]["variants"]) == 3 and shots[2]["keyframe"] == shots[2]["variants"][2]["file"]
     assert [sh["keyframe_state"] for sh in shots] == ["fresh", "fresh", "stale"]
     assert h1
 

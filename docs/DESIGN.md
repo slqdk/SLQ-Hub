@@ -3023,6 +3023,21 @@ routing), and the system prompt says what each costs.
     early, 4.828 s for a 5 s shot; `asetpts=N/SR/TB` after adelay
     (`test_the_voice_track_keeps_its_start`). The cut itself was measured
     right (its lines and effects land within 10 ms) and is unchanged.
+  - **New pictures replace the ones not chosen** (0.126.0). Søren: "Når jeg
+    beder den om at producere nye keyshots, så skal den slette de andre i
+    listen.(Lad den der er valgt blive). Og den skal vise dem som
+    landscape, portrait eller square, alt efter hvad indstillingen er for
+    videoen." Before, new pictures were put in front and the list kept the
+    newest twelve - his shot had a grid of thirteen. Now `_replace` (a
+    shot's keyframes, a sheet, a set): the new ones, then the chosen one;
+    the others leave the list when the new ones are stored, and `_tidy`
+    deletes their files as the series is saved. Not when asked: pictures
+    that fail leave the list as it was. The new first, as before - the page
+    reads the newest's LoRA notes from `variants[0]`. The theme's versions
+    keep their twelve (not pictures; not asked). The grid (`Pictures`,
+    `.mv-pics.fmt-<format>`) shows each picture whole in the series' format,
+    16:9, 9:16 or 1:1, as many to a row as fit (two landscape on a phone);
+    Characters and Personas keep their square grids.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

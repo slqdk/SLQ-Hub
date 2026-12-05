@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.126.0 - 2026-12-05
+
+- Movies: Produce Now at a shot's keyframe - and at a sheet or a set -
+  makes new pictures in place of the ones not chosen: when the new ones are
+  there, the others go (their files too) and the chosen one stays, after
+  the new. Pictures that fail leave the list as it was.
+- The pictures to choose from are shown in the series' format - landscape,
+  portrait or square - each whole, as many to a row as fit.
+
 ## 0.125.0 - 2026-12-05
 
 - Movies, talking shots: their own quality on the Look tab - Talking

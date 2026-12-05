@@ -1078,8 +1078,16 @@ class Studio(SoundJobs):
                     "stamp": p["stamp"], "seed": it.get("seed"), "made": _now(),
                     **({"notes": it["lora_notes"]} if it.get("lora_notes") else {})}
                    for i, (it, data) in enumerate(pictures)]
-            item["variants"] = self._trim(new + (item.get("variants") or []),
-                                          item.get("sheet") if kind == "cast" else item.get("picture"))
+            item["variants"] = self._replace(item.get("variants") or [], new,
+                                             (item.get("sheet") if kind == "cast" else item.get("picture")) or "")
+
+    @staticmethod
+    def _replace(old: list[dict], new: list[dict], chosen: str) -> list[dict]:
+        """New pictures to choose from in place of the ones not chosen (0.126.0, Søren: "Når jeg beder den om at
+        producere nye keyshots, så skal den slette de andre i listen. (Lad den der er valgt blive)") - the new first, as
+        before, then the chosen one; the others' files go when the series is saved (`_tidy`). They go when the new ones
+        are there: pictures that fail leave the list as it was."""
+        return new + [v for v in old if chosen and v["file"] == chosen][:1]
 
     @staticmethod
     def _trim(variants: list[dict], chosen: str) -> list[dict]:
@@ -1474,7 +1482,7 @@ class Studio(SoundJobs):
                         "stamp": p["stamp"], "seed": it.get("seed"), "method": p["method"], "made": _now(),
                         **({"notes": it["lora_notes"]} if it.get("lora_notes") else {})}
                        for i, (it, data) in enumerate(pictures)]
-                sh2["variants"] = self._trim(new + (sh2.get("variants") or []), sh2.get("keyframe") or "")
+                sh2["variants"] = self._replace(sh2.get("variants") or [], new, sh2.get("keyframe") or "")
                 sh2.pop("keyframe_error", None)
 
     async def _clips(self, sid: str, eid: str) -> None:

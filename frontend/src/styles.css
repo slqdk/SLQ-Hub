@@ -1078,6 +1078,12 @@ div.tests-result-head { cursor: default; }
 .mv-pic img { width: 92px; height: 92px; object-fit: cover; border-radius: 5px; background: var(--cabinet); }
 .mv-pic:hover { border-color: var(--rule); }
 .mv-pic.chosen { border-color: var(--run); cursor: default; }
+/* 0.126.0: a series' pictures to choose from in its format, each whole (contain), as many to a row as fit */
+.mv-pics.fmt { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--pic-w), 1fr)); }
+.mv-pics.fmt .mv-pic img { width: 100%; height: auto; aspect-ratio: var(--pic-ratio); object-fit: contain; }
+.mv-pics.fmt-landscape { --pic-w: 150px; --pic-ratio: 16 / 9; }
+.mv-pics.fmt-portrait { --pic-w: 86px; --pic-ratio: 9 / 16; }
+.mv-pics.fmt-square { --pic-w: 104px; --pic-ratio: 1; }
 .mv-pic-mark { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px;
   border-radius: 50%; background: var(--run); color: var(--sheet); }
 .mv-job { gap: 8px; }
