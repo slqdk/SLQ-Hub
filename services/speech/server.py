@@ -885,7 +885,8 @@ def make_app(speaker: Speaker):
     async def health(_request):
         import torch
         return web.json_response({"ok": True, "torch": torch.__version__, "threads": speaker.threads, "cpu": cpu,
-                                  "loaded": speaker.loaded(), "voices": speaker.voices(), "busy": speaker.busy})
+                                  "loaded": speaker.loaded(), "voices": speaker.voices(), "busy": speaker.busy,
+                                  "voxcpm_dtype": VOXCPM_DTYPE})
 
     async def free(_request):
         async with speaker.lock:

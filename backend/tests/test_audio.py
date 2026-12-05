@@ -447,7 +447,8 @@ def test_the_speech_self_test_measures_voxcpm2_with_a_described_voice(app, monke
     assert [b["text"] for b in sent] == ["Hej.", "Og her kommer en sætning mere, så farten kan måles."]
     assert all(b["model"] == {"key": "voxcpm2", "family": "voxcpm2", "files": {"dir": "/models/speech/voxcpm2"}}
                and b["style"] == cli.SELFTEST_VOICE and b["voice"] is None and b["timesteps"] == 10 for b in sent)
-    assert any(x[:2] == ("PASS", "speech: voxcpm2") and "real-time factor 6.09" in x[2] for x in lines), lines
+    assert any(x[:2] == ("PASS", "speech: voxcpm2") and "real-time factor 6.09; 20 patches (0.16 s each) in 19.0 s, "
+               "decoding included; bfloat16 (loading 20 s)" in x[2] for x in lines), lines
     assert (hub.env.data_dir / "selftest" / "speech-voxcpm2.mp3").is_file()
 
 

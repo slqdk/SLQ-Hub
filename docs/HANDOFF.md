@@ -4,7 +4,21 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.120.1)
+## Next session - start here (written 2026-12-05, at 0.120.2)
+
+**On the card, 2026-12-05 07:43: 0.120.1 installed and running** (`selftest --speech`: "SLQ Hub 0.120.1",
+all checks passed, one warning - the default model qwen3.8-27b not downloaded). So 0.115.5-0.120.1 run on the VM
+now, and the speech image with `voxcpm` built and speaks. Speech on 10 threads of the Ryzen 9 5950X (avx2),
+torch 2.11.0+cpu, the sentence "Og her kommer en sætning mere, så farten kan måles." (seed 1):
+- Røst v3 Turbo: 2.9 s of speech in 11.8 s, real-time factor 4.05 (T3 97 tokens 10.3 s, decoder 1.6 s; loading 17 s)
+- Røst v3: 3.4 s in 23.0 s, factor 6.78 (loading 22 s)
+- Chatterbox Multilingual V3: 2.7 s in 19.8 s, factor 7.38 (loading 19 s)
+- **VoxCPM2, bf16 (no native bf16 on Zen 3)**: 2.3 s in 18.3 s, factor **7.93**, 15 patches (loading 23 s) - here,
+  on 2 Xeon cores with AMX, it was about 6. float32 (`SPEECH_VOXCPM_DTYPE=float32`, about 10.5 GB, `SPEECH_MEM=16g`)
+  is not tried; RAM in the container not seen (`docker stats`).
+- The speech check: skipped - Røst v3 listening check not downloaded yet.
+0.120.2 only words the self-test's VoxCPM2 line (patches, decoding included, its dtype from the service's
+/health `voxcpm_dtype`) - its old line said "T3 15 tokens ... decoder 0.0 s".
 
 **0.120.1 (2026-12-05): 0.120.0 did not start on the VM - fixed, pushed, not yet installed.** Søren updated at
 06:45 from **0.115.4** (so 0.115.5 to 0.120.0 never ran on the VM: every "pushed, not yet installed" below still

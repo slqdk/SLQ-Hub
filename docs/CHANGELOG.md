@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.120.2 - 2026-12-05
+
+- `selftest --speech` describes VoxCPM2 as it works - patches of 0.16 s,
+  decoding included, and whether it runs in bfloat16 or float32 - instead
+  of a T3 and a decoder it does not have.
+
 ## 0.120.1 - 2026-12-05
 
 - The update to 0.120.0 did not start (the updater put the previous version

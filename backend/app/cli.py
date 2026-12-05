@@ -392,6 +392,9 @@ def _speech(rep, c, env, cat, try_it: bool) -> None:
         factor = took / max(secs, 0.01)
         where = f"; T3 {tokens} tokens in {t3:.1f} s ({tokens / max(t3, 0.01):.1f}/s), decoder {dec:.1f} s" \
             if t3 is not None and dec is not None and tokens else ""
+        if e.get("family") == "voxcpm2" and t3 is not None and tokens:   # no T3 and decoder of its own (0.120.2)
+            where = (f"; {tokens} patches (0.16 s each) in {t3:.1f} s, decoding included; "
+                     f"{h.get('voxcpm_dtype') or 'bfloat16'}")
         name = f"speech-{e['id']}.mp3"
         (out / name).write_bytes(base64.b64decode(done["audio"]))
         line = (f"{secs:.1f} s of speech in {took:.1f} s, real-time factor {factor:.2f}{where} "
