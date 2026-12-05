@@ -5,7 +5,7 @@ export type ResultState = "none" | "fresh" | "stale";
 
 export interface MovieStyle {
   model: string; lora: string; strength: number; words: string; format: string; variants: number;
-  video_model: string; quality: string; max_seconds: number; language: string; rules: string;
+  video_model: string; quality: string; talk_quality: string; max_seconds: number; language: string; rules: string;
   narrator_voice: string;
   // 0.120.0: the series' own voice model ("" Settings' choice), and the narrator's voice made from words
   speech_model: string; narrator_words: string; narrator_clip: string; narrator_clip_seconds?: number;

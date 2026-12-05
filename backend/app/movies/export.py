@@ -87,7 +87,7 @@ def _talking(studio, series: dict, episode: dict) -> list[dict]:
     as the shot) and the speech-to-video graph as the Hub builds it now, with the clip's seed and size."""
     from ..video import pipeline as V
     from ..video import workflows as W
-    from .studio import motion_prompt
+    from .studio import talk_prompt, talk_quality
     video = studio.hub.extras.get("video")
     out = []
     for n, sh in enumerate(episode["shots"], 1):
@@ -110,11 +110,12 @@ def _talking(studio, series: dict, episode: dict) -> list[dict]:
                            "model": (entry or {}).get("name"), "settings": settings}
             clip = sh.get("clip") or {}
             if entry and clip.get("talk"):
-                quality = (series.get("style") or {}).get("quality") or "fast"
+                quality = talk_quality(series)
+                item["s2v"]["quality"] = quality
                 mode = settings.get(quality) or {}
                 steps = int(mode.get("steps") or (4 if quality == "fast" else 20))
                 item["s2v"]["graph_now"] = W.wan_s2v(
-                    prompt=motion_prompt(series, sh), frames=frames, width=int(clip.get("width") or 0),
+                    prompt=talk_prompt(series, sh), frames=frames, width=int(clip.get("width") or 0),
                     height=int(clip.get("height") or 0), seed=int(clip.get("seed") or 0), image="(the keyframe)",
                     audio="(the voice track)", steps=steps, cfg=float(mode.get("cfg") or 1.0),
                     shift=float(settings.get("shift") or 8.0), sampler=str(settings.get("sampler") or "uni_pc"),

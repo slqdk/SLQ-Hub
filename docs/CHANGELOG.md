@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.125.0 - 2026-12-05
+
+- Movies, talking shots: their own quality on the Look tab - Talking
+  shots' quality: as the video quality, Fast or Full. Fast puts a 4-step
+  speed LoRA made for text to video on the speech-to-video model, and the
+  lips move much less with it; Full (20 steps) is many times slower. A
+  change makes only the talking shots' clips out of date.
+- A talking clip's words now say that its speaker talks ("Nissedreng is
+  talking, the mouth moving clearly with every word"), whatever the shot's
+  motion says; the storyboard is asked for the speaker's face towards the
+  camera, never in profile or "mouth closed".
+- Fixed: a talking shot with one line gave the model a voice 0.17 s short
+  at the start - the line came that much early, so the lips ran ahead of
+  the sound in the film.
+
 ## 0.124.0 - 2026-12-05
 
 - Movies: Export for troubleshooting, at the top of an episode - a ZIP with

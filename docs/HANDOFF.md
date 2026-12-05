@@ -4,7 +4,22 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.124.0)
+## Next session - start here (written 2026-12-05, at 0.125.0)
+
+**0.125.0 (2026-12-05): talking shots - their own quality, a talking cue, the voice's start - pushed, not yet
+installed.** Søren's export (12:50) of "Jule nissens hilsen" (0.124.0 installed on the VM): shot 3 is the talking one
+- 5 s, Nissedreng: "Kære Alberte og Johanne, glædelig jul til jer begge!" (2.78 s, at 0.3 s), keyframe "Close-up
+shot of Nissedreng from the side, his face partially obscured by his large red hat. He is looking at the scroll, his
+mouth closed.", motion "nods his head slightly while reading the scroll", quality fast. ComfyUI's log of the run
+(11:03 local): 4 steps at 49.7 s each, S2V 14B fp8 loaded partly (4.1 GB offloaded on the 24 GB card), 259 s in all,
+no LoRA key warnings. Measured here: the clip 78 frames at 16 fps (4.875 s) and the cut place it right; the mouth
+(crops of every frame, /home/claude/export1/vis/shot3-mouth.png) opens about three times - 0-0.25 s (before the line),
+0.8-1.0 s, 2.4-2.75 s - in a 17-syllable line; the voice track the Hub built was 4.828 s and the line in it 0.17 s
+early (reproduced with any LAME mp3, one line only). Fixed and built: see DESIGN "Talking shots: what the export
+showed". **Not verified on the VM** - asked Søren to set Talking shots' quality to Full, give shot 3 a keyframe with
+his face towards the camera (the picture text without "from the side" and "mouth closed"), make its clip again and
+send a new export. Full's time is an estimate from the log: 20 steps, each with CFG (twice the work), so roughly half
+an hour for 5 s on his card - not measured.
 
 **0.124.0 (2026-12-05): an episode's troubleshooting export, and the cut's Produce Now on The cut tab - pushed, not
 yet installed.** Søren, 11:07, with a phone screenshot of How it is cut (speech 1, effects 0,2, theme 0,1): "Jeg

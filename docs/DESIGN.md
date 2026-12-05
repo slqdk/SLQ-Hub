@@ -3001,6 +3001,28 @@ routing), and the system prompt says what each costs.
     clips, the film, the keyframes, the effects, the theme, the voices, the
     preview, earlier takes - until about 28 MB (one upload to a chat);
     `full=1` to 400 MB; the rest listed as left out, with why.
+  - **Talking shots: what the export showed** (0.125.0). Søren: "den scene
+    hvor læberne skulle følge talen, der virker det som om at læberne
+    snakker meget langsomt", and his export of "Jule nissens hilsen": shot
+    3, 5 s, one line of 17 syllables (2.78 s, 0.3 s in), Wan 2.2 S2V at
+    fast (4 steps, cfg 1, the lightx2v T2V LoRA), 78 frames at 16 fps.
+    Measured on its frames: the mouth opens about three times in the whole
+    clip, once before the line starts. Three causes, each dealt with:
+    (1) the speed LoRA - ComfyUI's S2V guide says it is not trained for S2V
+    (many keys do not match) and that motion and picture suffer noticeably
+    with it; so the talking shots have their own quality (`talk_quality`,
+    "" = as `quality`; in the clip stamp of talking shots only, so the
+    others do not go out of date); (2) the shot was written against
+    talking - the picture "from the side ... his mouth closed", the motion
+    "reading the scroll" - and the model follows the words too; so
+    `talk_prompt` adds "<name> is talking, the mouth moving clearly with
+    every word" (not in the stamp: the Hub's words, not the owner's) and
+    TALK_RULE asks for the face towards the camera, never "mouth closed";
+    (3) a bug: with one line (no amix) adelay's silence had no timestamp and
+    atrim cut the voice's first 0.17 s - the model got the line 0.17 s
+    early, 4.828 s for a 5 s shot; `asetpts=N/SR/TB` after adelay
+    (`test_the_voice_track_keeps_its_start`). The cut itself was measured
+    right (its lines and effects land within 10 ms) and is unchanged.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

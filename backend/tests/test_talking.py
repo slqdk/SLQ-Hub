@@ -81,7 +81,7 @@ def test_the_voice_is_the_speakers_lines_at_their_times():
     assert C.talk_state(series, {**shot, "characters": ["c1"], "lines": shot["lines"][:1]}, env) == "no_speaker"
     cmd = C.voice_command(C.talk_lines(series, shot), 6.0)
     assert cmd.startswith("ffmpeg -nostdin -v error -y -i v1.mp3 -i v2.mp3 -filter_complex ")
-    assert "adelay=delays=1750:all=1[a0]" in cmd and "adelay=delays=4000:all=1[a1]" in cmd
+    assert "adelay=delays=1750:all=1,asetpts=N/SR/TB[a0]" in cmd and "adelay=delays=4000:all=1,asetpts=N/SR/TB[a1]" in cmd
     assert "amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=6.000,atrim=duration=6.000[out]" in cmd
     assert cmd.endswith("-ac 1 -ar 16000 -c:a flac voice.flac")
     # a shot that does not talk keeps the stamp it always had
@@ -89,6 +89,22 @@ def test_the_voice_is_the_speakers_lines_at_their_times():
     st = {"style": {**S.DEFAULT_STYLE}, "cast": series["cast"]}
     assert S.clip_stamp(st, plain, {**S.env_of(st), "video": "v"}) == S._stamp(
         "clip", "e/k.png", "he waves", 5.0, S.DEFAULT_STYLE["words"], "v", "fast")
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_the_voice_track_keeps_its_start(tmp_path):
+    """0.125.0, from Søren's export: one line in a talking shot (no amix) made a voice track 4.828 s long for a 5 s
+    shot, its line 0.17 s early - adelay's silence had no timestamp, and atrim cut the start. An mp3 from LAME (it
+    starts 23 ms in, as the speech service's do) at 0.3 s in a 5 s shot: 5.000 s, the tone at 0.30 s."""
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=1000:duration=1:sample_rate=24000",
+                    "-c:a", "libmp3lame", "-b:a", "64k", "v1.mp3"], cwd=tmp_path, check=True)
+    subprocess.run(C.voice_command([{"start": 0.3}], 5.0), shell=True, cwd=tmp_path, check=True)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "voice.flac", "-f", "s16le", "-ac", "1", "-ar", "16000", "-"],
+                         cwd=tmp_path, capture_output=True, check=True).stdout
+    samples = [int.from_bytes(raw[i:i + 2], "little", signed=True) for i in range(0, len(raw), 2)]
+    assert len(samples) == 80000                                  # 5.000 s at 16 kHz
+    first = next(i for i, v in enumerate(samples) if abs(v) > 3000)
+    assert abs(first / 16000 - 0.3) < 0.01, first / 16000
 
 
 async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in, app, fakes, tmp_path):
@@ -186,6 +202,7 @@ async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in,
     wh = node(g, "WanSoundImageToVideo")[0]
     assert (wh["width"], wh["height"]) == (624, 624)        # 832 x 480's pixels in the square keyframe's shape
     assert "both lean in" in node(g, "CLIPTextEncode")[0]["text"]
+    assert "Mor is talking, the mouth moving clearly with every word." in node(g, "CLIPTextEncode")[0]["text"]
     assert not list((tmp_path / "comfy" / "input").iterdir())     # the keyframe and the voice left its input folder
     clip = sh["clip"]
     assert clip["talk"] is True and clip["fps"] == 16 and sh["clip_state"] == "fresh" and sh["talk_state"] == "ready"
@@ -211,6 +228,22 @@ async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in,
     assert node(s2v["graph_now"], "KSampler")[0]["seed"] == clip["seed"]
     assert talking[0]["voice_lines"][0]["start"] == 0.3 and "adelay=delays=300" in talking[0]["voice_command"]
     assert json.loads(z.read("cut.json"))["command"].startswith("ffmpeg ")
+    # 0.125.0: the talking shots' own quality - full: no speed LoRA, 20 steps at cfg 6; the clips that do not talk
+    # stay as they are, the talking one is from before a change
+    s = await ok(await signed_in.patch(f"{API}/{sid}", json={"style": {"talk_quality": "full"}}, headers=ORIGIN))
+    assert s["style"]["talk_quality"] == "full" and s["style"]["quality"] == "fast"
+    assert [x["clip_state"] for x in s["episodes"][0]["shots"][:2]] == ["fresh", "stale"]
+    before = len(fakes.comfy["prompts"])
+    await ok(await signed_in.post(f"{base}/clips", json={"shots": [hid]}, headers=ORIGIN))
+    await done(app, sid, f"clips:{eid}")
+    g = fakes.comfy["prompts"][before]
+    assert "WanSoundImageToVideo" in kinds(g) and not node(g, "LoraLoaderModelOnly")
+    assert (node(g, "KSampler")[0]["steps"], node(g, "KSampler")[0]["cfg"]) == (20, 6.0)
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    assert [x["clip_state"] for x in s["episodes"][0]["shots"][:2]] == ["fresh", "fresh"]
+    s = await ok(await signed_in.patch(f"{API}/{sid}", json={"style": {"talk_quality": ""}}, headers=ORIGIN))
+    assert s["episodes"][0]["shots"][1]["clip_state"] == "stale"
+    clip = s["episodes"][0]["shots"][1]["clip"]
     # Mor's line spoken again: the clip is from before a change
     line = sh["lines"][0]["id"]
     await ok(await signed_in.post(f"{base}/voices", json={"shots": [hid], "line": line}, headers=ORIGIN))

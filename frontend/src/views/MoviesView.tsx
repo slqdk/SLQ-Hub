@@ -595,6 +595,14 @@ function LookTab({ series, options, act }: { series: Series; options: MovieOptio
           </select>
           <small>{options.talk_model ? `${options.talk_model} makes the talking shots (lip sync).`
             : "Talking shots (lip sync) need a speech-to-video model: Settings -> Models."}</small></label>
+        {/* 0.125.0: the talking shots' own - fast's speed LoRA is not made for speech to video, and the lips suffer */}
+        {options.talk_model && <label className="field"><span>Talking shots' quality</span>
+          <select className="select" value={st.talk_quality || ""} onChange={(e) => save({ talk_quality: e.target.value })}>
+            <option value="">As the video quality ({st.quality === "full" ? "Full" : "Fast"})</option>
+            <option value="fast">Fast - 4 steps with a speed LoRA; the lips move less</option>
+            <option value="full">Full - 20 steps, many times slower; the lips follow the words better</option>
+          </select>
+          <small>Only the talking shots: a change makes just their clips out of date.</small></label>}
         <label className="field"><span>Longest episode (seconds)</span>
           <NumberDraft value={st.max_seconds} min={5} max={120} step={1} onSave={(v) => save({ max_seconds: v })} /></label>
         <label className="field"><span>Language of the lines</span>

@@ -72,9 +72,11 @@ OLD_RULES = (
 DEFAULT_RULES = (
     "One joke per episode: a setup in the first seconds, an escalation, a punchline near the end. Family-friendly. "
     "Mostly one or two characters in a shot, the whole family at most once. Simple, small movements.")
-TALK_RULE = ("A character who speaks in the picture faces the camera, and the shot is a talking shot (talking: true): "
-             "the video moves their lips with their lines. One speaker per talking shot; lines of anyone not in the "
-             "picture are heard over it.")
+TALK_RULE = ("A character who speaks in the picture faces the camera - from the front or three-quarter, the face and "
+             "mouth clearly seen, not from the side or looking down, and the picture never says the mouth is closed - "
+             "and the shot is a talking shot (talking: true): its motion says that they speak, and the video moves "
+             "their lips with their lines. One speaker per talking shot; lines of anyone not in the picture are heard "
+             "over it.")
 NO_TALK_RULE = ("A character who speaks is off-screen or seen from behind, or only mumbles with a closed mouth - the "
                 "video has no lip sync.")
 # 0.115.0: the look a new series starts with - asked when it is made (Søren: "Hvorfor laver den cartoons? Kan man
@@ -89,6 +91,7 @@ DEFAULT_STYLE = {
     "variants": 4,                         # pictures to choose from per shot, sheet and set
     "video_model": "",                     # "": Settings -> Assistant -> Video's model for a video from a picture
     "quality": "fast",
+    "talk_quality": "",                    # 0.125.0: the talking shots' ("": as "quality")
     "max_seconds": 30,
     "language": "Danish",                  # the spoken lines' language
     "rules": DEFAULT_RULES,
@@ -251,7 +254,7 @@ def clip_stamp(series: dict, shot: dict, env: dict | None = None) -> str:
     st = series["style"]
     env = env_of(series, env)
     parts = ["clip", shot.get("keyframe"), shot.get("motion"), shot.get("seconds"), st.get("words"), env["video"],
-             st.get("quality")]
+             talk_quality(series) if shot.get("talk") else st.get("quality")]
     if shot.get("talk"):                     # 0.112.0: a talking clip - its voice too (a shot that does not talk:
         parts.append(C.talk_stamp(series, shot, env))    # the stamp it always had)
     return _stamp(*parts)
@@ -259,6 +262,23 @@ def clip_stamp(series: dict, shot: dict, env: dict | None = None) -> str:
 
 def motion_prompt(series: dict, shot: dict) -> str:
     return " ".join(f"{(shot.get('motion') or '').strip().rstrip('.')}. {series['style'].get('words') or ''}".split())
+
+
+def talk_prompt(series: dict, shot: dict) -> str:
+    """A talking clip's words (0.125.0): the shot's motion, then that its speaker talks, then the look. The speech-to-
+    video model follows the words as well as the voice: Søren's Nissedreng shot, written as reading a scroll with his
+    mouth closed, opened his mouth three times in a line of 17 syllables."""
+    c = _by_id(series["cast"], C.talker(series, shot) or "")
+    who = c["name"] if c else "The one in the picture"
+    return " ".join(f"{(shot.get('motion') or '').strip().rstrip('.')}. {who} is talking, the mouth moving clearly "
+                    f"with every word. {series['style'].get('words') or ''}".split())
+
+
+def talk_quality(series: dict) -> str:
+    """The talking shots' quality (0.125.0): their own, or the clips'. Fast puts a 4-step speed LoRA made for text to
+    video on the speech-to-video model; ComfyUI's own guide says the motion suffers noticeably with it."""
+    st = series["style"]
+    return st.get("talk_quality") or st.get("quality") or "fast"
 
 
 def keyframe_state(series: dict, shot: dict, env: dict | None = None) -> str:
@@ -358,7 +378,7 @@ def view(series: dict, env: dict | None = None) -> dict:
     for k in s["sets"]:
         k["picture_state"] = ("none" if not k.get("picture") else
                               "fresh" if k.get("picture_stamp") == set_plan(series, k, env)["stamp"] else "stale")
-    for key in ("narrator_voice", "narrator_words", "narrator_clip", "speech_model"):
+    for key in ("narrator_voice", "narrator_words", "narrator_clip", "speech_model", "talk_quality"):
         s["style"].setdefault(key, "")
     th = C.theme_of(series)
     s["theme"] = {**{k: v for k, v in th.items() if k != "file_stamp"}, "state": C.theme_state(series, env)}
@@ -845,6 +865,8 @@ class Studio(SoundJobs):
                 out[key] = _whole(_given(value, "The number of pictures"), 1, 4, 4)
             elif key == "quality":
                 out[key] = value if value in QUALITIES else "fast"
+            elif key == "talk_quality":
+                out[key] = value if value in QUALITIES else ""
             elif key == "max_seconds":
                 out[key] = _whole(_given(value, "The longest episode"), 5, 120, 30)
             elif key == "language":
@@ -1520,10 +1542,9 @@ class Studio(SoundJobs):
                                         "The voice for the talking clip failed")
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        st = series["style"]
         return await self.hub.extras["video"].speak(
-            prompt=motion_prompt(series, shot), image=self.file(sid, shot["keyframe"]).read_bytes(), audio=voice,
-            seconds=seconds, quality=st["quality"], owner="movies", priority=PRIORITY,
+            prompt=talk_prompt(series, shot), image=self.file(sid, shot["keyframe"]).read_bytes(), audio=voice,
+            seconds=seconds, quality=talk_quality(series), owner="movies", priority=PRIORITY,
             on_progress=self._progress(key))
 
     # ------------------------------------------------------------ the preview

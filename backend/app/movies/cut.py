@@ -201,8 +201,10 @@ def voice_command(lines: list[dict], seconds: float, out: str = "voice.flac") ->
     times in the shot, silence between and after, as long as the shot - mono 16 kHz FLAC, which the speech model's
     wav2vec2 hears (ComfyUI resamples anything else to it)."""
     inputs = " ".join(f"-i v{n + 1}.mp3" for n in range(len(lines)))
+    # asetpts after adelay (0.125.0): adelay's silence came out without a timestamp, and with one line (no amix to
+    # set them again) atrim then cut the track's first 0.17 s - Søren's talking shot heard its line that much early
     chains = [f"[{n}:a]aresample=16000,aformat=sample_fmts=fltp:channel_layouts=mono,"
-              f"adelay=delays={round(p['start'] * 1000)}:all=1[a{n}]" for n, p in enumerate(lines)]
+              f"adelay=delays={round(p['start'] * 1000)}:all=1,asetpts=N/SR/TB[a{n}]" for n, p in enumerate(lines)]
     joined = "".join(f"[a{n}]" for n in range(len(lines)))
     mixed = f"{joined}amix=inputs={len(lines)}:duration=longest:normalize=0" if len(lines) > 1 else f"{joined}anull"
     graph = ";".join(chains) + f";{mixed},apad=whole_dur={seconds:.3f},atrim=duration={seconds:.3f}[out]"
