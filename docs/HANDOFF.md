@@ -4,7 +4,16 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.123.0)
+## Next session - start here (written 2026-12-05, at 0.123.1)
+
+**0.123.1 (2026-12-05): one Produce Now to a line - pushed, not yet installed.** Søren, 10:35, with a phone
+screenshot of 0.123.0 on the VM (so 0.123.0 is installed; the Produce Now buttons show as built - lit, grey and
+dashed when they cannot be pressed): "Hvorfor er der 2 produce now knapper i den her sektion?" - a shot's 2 Lines
+had one for the shot's lines not spoken yet (grey: "Every line here is spoken") and one on the line. Now only the
+line's: `LineRow` shows the voices job under itself while it speaks that line (`JobLine` with Stop) or while the
+line waits in the queue (the amber form); `ShotSound` says once above the lines what keeps them all grey (`blocked`:
+`sw.line` unless that is "Being spoken now" or "Waiting its turn"). The backend's `missing` (0.122.0) is kept, no
+longer sent by the page. Seen on the dev server at 390 px, dark, idle and with the jobs faked.
 
 **0.123.0 (2026-12-05): Produce Now - pushed, not yet installed.** Søren, 10:06, with a phone screenshot of 0.122.0
 on the VM (so 0.122.0 is installed: a shot's Sound with Nissedreng's voice made from "Male 9 years old" - Make

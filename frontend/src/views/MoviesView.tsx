@@ -1014,8 +1014,8 @@ function LineRow({ series, e, sh, ln, k, reason, act }: { series: Series; e: Epi
                   <ProduceButton what={ln.audio ? "a new take of this line" : "this line"} reason={reason}
                     onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], line: ln.id } }))} />
                 </div>
-                {(now || waiting) && <div className="mv-job row small"><Lamp state={now ? "run" : "wait"} size="sm" pulse={now} />
-                  <span>{now ? "Being spoken now" : "Waiting its turn"}</span></div>}
+                {job && (now || waiting) && <JobLine job={job} waiting={waiting}
+                  onStop={() => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: `voices:${e.id}` } }))} />}
                 {series.audio.designs && (
                   <label className="mv-mood small"><span className="faint">Mood</span>
                     <Draft value={ln.mood} maxLength={120} placeholder="how it is said, in English: heartfelt and slow"
@@ -1173,8 +1173,6 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
   const base = `/hub/api/movies/${sid}/episodes/${e.id}`;
   const sbase = `${base}/shots/${sh.id}`;
   const patch = (body: Record<string, unknown>) => act(() => api(sbase, { method: "PATCH", body }));
-  const stop = (what: string) =>
-    act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: `${what}:${e.id}` } }));
   const audio = series.audio;
   const sw = soundWhy(series, e, sh);
   const speakers: { who: string; lines: number }[] = [];
@@ -1187,9 +1185,9 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
   const stale = sh.lines.filter((ln) => ln.state === "stale").length;
   const here = (r: string) => r.replace(/ \((Cast|Look|Cast; the narrator's on Look|in the shots' Sound)\)$/, " (1 Voices, above)");
   const lineWhy = here(sw.line);
-  const speakWhy = here(reasonOf([!!sw.line, sw.line], [sh.lines.length > 0 && spoken === sh.lines.length,
-    "Every line here is spoken - Produce Now on a line makes a new take"]));
-  const voicesJob = series.jobs[`voices:${e.id}`];
+  // 0.123.1: what keeps the lines from being spoken, said once above them - that one is being spoken or waits, each
+  // line says itself (Søren: two Produce Now in one section; a line's own is the one left)
+  const blocked = sw.line === "Being spoken now" || sw.line === "Waiting its turn" ? "" : lineWhy;
   const effectDone = sh.sfx_state === "unwanted" || sh.sfx_state === "fresh";
   const linesDone = spoken === sh.lines.length;
   return (
@@ -1230,14 +1228,9 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
               placeholder="Name: what is said - one a line; empty when nobody speaks" /></label>
           {sh.lines.length > 0 && <>
             <p className="small faint">{audio.designs ? "Give each line a Mood - how it is said, in English: \"heartfelt and slow\", \"excited\", \"whispering\". Then " : ""}
-              Produce Now speaks the lines not spoken yet - listen to each; Produce Now on a line makes a new take of it.
-              At is where a line starts in the shot.</p>
-            <div className="row mv-tools">
-              <ProduceButton what={`the lines of shot ${i + 1} not spoken yet`} reason={speakWhy}
-                onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], missing: true } }))} />
-            </div>
-            <Status job={voicesJob} here={sw.speaking} waiting={!sw.speaking && queuedFor(voicesJob, sh.id)} reason={speakWhy}
-              onStop={() => stop("voices")} />
+              Produce Now on a line speaks it - listen to it; Produce Now again makes a new take. At is where a line
+              starts in the shot. Step 5, Sound, at the top speaks every line of the episode not spoken yet.</p>
+            <Why reason={blocked} />
             {stale > 0 && <button type="button" className="link-btn small"
               onClick={() => act(() => api(`${base}/keep`, { body: { what: "lines", shot: sh.id } }))}>
               Keep the {stale} from before a change</button>}

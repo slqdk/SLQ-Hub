@@ -2968,6 +2968,12 @@ routing), and the system prompt says what each costs.
     now: ..." while the section waits behind another), else why it is grey,
     else how the last one ended; the button is grey meanwhile. The list of
     jobs under the six steps is gone: each is under its step's button.
+    0.123.1, Søren: "Hvorfor er der 2 produce now knapper i den her
+    sektion?" - a shot's Lines had one for its lines not spoken yet and one
+    on each line. One Produce Now to a thing: the line's own stays (a shot
+    has a few lines; step 5 speaks all of the episode's at once), its status
+    in its row; why they are all grey is said once above them. The API's
+    `missing` (0.122.0) stays, unused by the page.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

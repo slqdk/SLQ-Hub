@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.123.1 - 2026-12-05
+
+- Movies: a shot's Lines had two Produce Now - one for the shot's lines not
+  spoken yet, one on each line. Now only each line has one: it speaks the
+  line, or makes a new take of it, with what it is doing right under it
+  (Stop included). What keeps all of them grey (a voice to make first) is
+  said once above the lines. Step 5, Sound, still speaks every line of the
+  episode not spoken yet in one go.
+
 ## 0.123.0 - 2026-12-05
 
 - Every button that sets the Hub to work now looks the same and says the
