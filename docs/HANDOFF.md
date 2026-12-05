@@ -4,7 +4,22 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.120.2)
+## Next session - start here (written 2026-12-05, at 0.121.0)
+
+**0.121.0 (2026-12-05): the tab The sound - pushed, not yet installed.** Søren, 08:12, with screenshots of the
+episode "Jule nissens hilsen" (Sound step: "Lines 0 of 4 spoken", Speak the lines grey with "make Nissedreng's
+voice first (Cast)"; a line "before a change" from Røst after he switched the series to VoxCPM2): "Jeg skal bruge
+flere instruktioner på skærmen angående hvordan jeg laver lyden... Så jeg kan huske det... Lav sound sektionen
+større, og lav det bedre..". Built (frontend only): `SoundTab` with `SoundStep`s 1 Voices (the episode's speakers
+in order of their first line, with `VoiceRow`/`NarratorVoice` in `compact` form), 2 Lines (`LineRow` by shot;
+Speak the lines; Keep the n from before a change), 3 Effects (each shot's words as a field, `EffectRow`), 4 Theme
+music (`ThemeSection bare`), 5 Hear it all (to The cut); a how-to callout at the top; the tab has a lamp (run when
+all sound is made, blinking while any sound job runs); the Sound step's link "All the sound, step by step".
+`soundWhy` gives the shot card and the tab the same reasons; the line's and the effect's rows are components now.
+Seen in headless Chrome (dev server, VoxCPM2 faked) at 1280 and 390 px. Also from his 08:12 self-test (0.120.1):
+**the listening check runs on the VM** - "roest-v3-turbo said 'Hvor er mon Alberte og Johanne?', heard back as
+'vormon ar bærde og janne'; said again 0x; 2.1 s of speech in 19.7 s" (the check passed it: the end was heard);
+VoxCPM2 again 7.97, Røst v3 8.32 this time.
 
 **On the card, 2026-12-05 07:43: 0.120.1 installed and running** (`selftest --speech`: "SLQ Hub 0.120.1",
 all checks passed, one warning - the default model qwen3.8-27b not downloaded). So 0.115.5-0.120.1 run on the VM

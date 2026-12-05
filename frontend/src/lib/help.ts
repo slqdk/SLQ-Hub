@@ -892,6 +892,8 @@ export const SECTIONS: HelpSection[] = [
         ],
         tips: ["The shots are tabs under the six steps, one shot at a time; each tab's lamp is green when its "
             + "keyframe, kept clip and sound are all there, and blinks while it is being worked on.",
+          "The tab The sound has all of an episode's sound in one place, step by step: the voices, the lines with "
+            + "their moods, the effects, the theme - each step says what it is for and what to press.",
           "A grey button says why under it - what has to come first, or that it is being made now.",
           "A change marks only what depends on it as made before a change - make it again, or keep it as it is.",
           "You can leave while it works: it goes on, and the page shows where it is when you come back.",

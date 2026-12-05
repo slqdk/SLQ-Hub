@@ -2922,6 +2922,17 @@ routing), and the system prompt says what each costs.
     description to another model is refused, a style left out with a note.
     `SPEECH_VOXCPM_DTYPE=float32` is there for CPUs where bf16 is slow (no
     native bf16: Zen 3), at about 10.5 GB.
+  - **The sound tab** (0.121.0). Søren: "Jeg skal bruge flere instruktioner
+    på skærmen angående hvordan jeg laver lyden ... Så jeg kan huske det ...
+    Lav sound sektionen større, og lav det bedre." An episode's sound was
+    spread over the Sound step card, every shot's tab and Cast/Look for the
+    voices. The tab The sound (beside the shots and The cut) gathers it in
+    the order it is made - voices of the episode's speakers (the same
+    controls as Cast and Look, `VoiceRow`/`NarratorVoice`, without their
+    long hints), lines by shot (`LineRow`), what each shot hears and its
+    effect (`EffectRow`), the theme (`ThemeSection`), then the cut - each
+    a numbered step that ticks when done, saying what it is for. The shot
+    cards keep their own sound section; the rows are the same components.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

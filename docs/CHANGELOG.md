@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.121.0 - 2026-12-05
+
+- Movies: a new tab, The sound, beside the shots: all of an episode's sound
+  in one place, in the order it is made - 1 Voices (everyone who speaks in
+  the episode, with their voice right there), 2 Lines (every line by shot,
+  with its mood, play, Again and Keep), 3 Effects (what is heard in each
+  shot, and its effect), 4 Theme music, 5 Hear it all. Each step says what
+  it is for and what to press, and how-to steps head the tab; what
+  "before a change" means is said there too.
+- The Sound step links to it: "All the sound, step by step".
+
 ## 0.120.2 - 2026-12-05
 
 - `selftest --speech` describes VoxCPM2 as it works - patches of 0.16 s,

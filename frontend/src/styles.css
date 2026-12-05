@@ -1099,6 +1099,20 @@ div.tests-result-head { cursor: default; }
 .mv-play.on { color: var(--run); }
 .mv-sound-row { gap: 8px; min-width: 0; }
 .mv-line { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rule-2); min-width: 0; }
+/* 0.121.0: The sound - an episode's sound in one tab, step by step */
+.mv-sound-tab { gap: 16px; }
+.mv-sound-intro ol { margin: 8px 0; padding-left: 1.3em; display: grid; gap: 3px; }
+.mv-sound-step { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--rule);
+  border-radius: 10px; background: var(--sheet); min-width: 0; }
+.mv-sound-step.done { border-color: color-mix(in srgb, var(--run) 50%, var(--rule)); }
+.mv-sound-step.done .mv-stage-n { background: var(--run); color: var(--sheet); }
+.mv-sound-step-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mv-sound-step-head h3 { margin: 0; font-size: 18px; }
+.mv-sound-step-head .mv-stage-n { width: 26px; height: 26px; align-self: center; }
+.mv-sound-how { margin: 0; max-width: 78ch; color: var(--ink-2); }
+.mv-sound-voices { gap: 12px; }
+.mv-sound-voice { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--rule-2); }
+.mv-sound-shot { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule-2); min-width: 0; }
 .mv-line-tools { gap: 6px; flex-wrap: wrap; }
 .mv-at { display: inline-flex; align-items: center; gap: 4px; }
 .mv-at .input { width: 66px; height: 28px; padding: 2px 6px; }
