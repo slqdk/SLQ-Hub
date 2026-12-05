@@ -919,6 +919,8 @@ export const SECTIONS: HelpSection[] = [
         how: [
           "Describe it and make four pictures - or use a picture of your own - and choose the anchor: everything after "
             + "it is made from that one picture.",
+          "Its voice: in words - VoxCPM2 makes it once - or a real voice from a clip. It speaks in it in "
+            + "every series it is in; how each line is said, its mood, is set in the shot.",
           "The pictures (Produce Now): 24 of the same character from the anchor - turned round, up close with expressions, "
             + "in poses, places and light. Check them: the chat model drops those that are not the same character. "
             + "Keep, drop or make again what you like.",

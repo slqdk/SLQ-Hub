@@ -17,8 +17,9 @@ export interface CastMember { id: string; name: string; look: string; lora: stri
   voice: string; voice_clip?: string; voice_clip_seconds?: number; expressiveness: number;
   voice_words: string;      // 0.120.0: the voice in words (VoxCPM2 makes it once into the clip)
   voice_made?: string;      // the words the clip was made from (none: a real voice)
-  /** 0.111.0: a character from Characters - its looks and LoRA follow it */
+  /** 0.111.0: a character from Characters - its looks and LoRA follow it; 0.127.0: and its voice */
   character?: string;
+  character_voice?: { file?: string; seconds?: number; made?: string; words: string };
   character_info?: { name: string; stage: CharacterStage; owner_name: string; mine: boolean; lora: string }
     | { gone: true } }
 export interface MovieSet { id: string; name: string; look: string; picture: string; picture_state: ResultState;
@@ -135,6 +136,8 @@ export interface Character extends CharacterItem {
   recipe: RecipeEntry[]; made: number; kept: number; min_keep: number; trigger: string; lora_name: string;
   can_edit: boolean; training_view: TrainingView | null;
   jobs: Record<string, CharacterJob>; errors: Record<string, string>;
+  /** 0.127.0: its voice - in words, and the clip made from them or a real voice (voice_made "") */
+  voice_words: string; voice_clip: string; voice_clip_seconds: number; voice_made: string;
 }
 export interface CharacterBase { id: string; label: string; family: string; ready: boolean; download_gb?: number;
   licence?: string; note?: string; gated?: string[] }
@@ -142,6 +145,7 @@ export interface CharacterOptions {
   models: { id: string; name: string; family: string }[]; default_model: { id: string; name: string };
   bases: CharacterBase[]; recipe: { slot: string; label: string }[]; min_keep: number; night: string;
   admin: boolean; can_check: boolean; training: boolean;
+  voice_model: string;      // 0.127.0: the speech model that makes a voice from words (VoxCPM2), "" when none
 }
 export interface CharacterList { mine: CharacterItem[]; others: CharacterItem[]; requests: CharacterRequest[];
   options: CharacterOptions }
@@ -185,6 +189,7 @@ export function characterJobText(job: CharacterJob): string {
     case "cast": return `Making pictures of ${job.name}${steps}`;
     case "pictures": return `Making "${job.label}"${of}${steps}`;
     case "check": return `${job.model ?? "The chat model"} is checking "${job.label ?? "the pictures"}"${of}`;
+    case "voice": return `Making ${job.name}'s voice - about ten seconds of speech`;
     default: return "Waiting for the graphics card";
   }
 }
@@ -234,7 +239,8 @@ export function unvoiced(series: Series, whos: string[]): string[] {
   const names: string[] = [];
   for (const who of whos) {
     const c = series.cast.find((x) => x.id === who);
-    const has = c ? c.voice === "clip" && !!c.voice_clip
+    const has = c?.character ? !!c.character_voice?.file          // 0.127.0: a character's, on its page
+      : c ? c.voice === "clip" && !!c.voice_clip
       : series.style.narrator_voice === "clip" && !!series.style.narrator_clip;
     const name = c ? c.name : "the narrator";
     if (!has && !names.includes(name)) names.push(name);
@@ -246,6 +252,19 @@ export function unvoiced(series: Series, whos: string[]): string[] {
  *  who speaks in it (also under Cast and Look). */
 export function voicesFirst(names: string[]): string {
   return `Make ${andList(names.map((n) => `${n}'s`))} voice${names.length > 1 ? "s" : ""} first (in the shots' Sound)`;
+}
+
+/** Why lines cannot be spoken yet for want of a voice - 0.127.0: a character from Characters gets its voice on its
+ *  page ("give Nisse a voice first (on its page under Characters)"), the others in the shots' Sound. "" when none. */
+export function voicesFirstFor(series: Series, whos: string[]): string {
+  const names = unvoiced(series, whos);
+  const there = names.filter((n) => series.cast.some((c) => c.name === n && c.character));
+  const here = names.filter((n) => !there.includes(n));
+  const parts: string[] = [];
+  if (here.length) parts.push(voicesFirst(here));
+  if (there.length) parts.push(`${here.length ? "give" : "Give"} ${andList(there)} a voice first (on `
+    + `${there.length > 1 ? "their pages" : "its page"} under Characters)`);
+  return parts.join("; ");
 }
 
 /** 1 / 1 and 2 / 1, 2 and 3. */

@@ -582,6 +582,12 @@ class Studio(SoundJobs):
             ch = lib.peek(c["character"]) if lib is not None and c.get("character") else None
             if ch is not None:
                 c["look"], c["lora"] = ch.get("look") or "", ch.get("lora") or ""
+                # 0.127.0: and its voice - set on its page, the same in every series (C.voice_of)
+                c["character_voice"] = ({"file": ch["voice_clip"], "seconds": ch.get("voice_clip_seconds") or 0,
+                                         "made": ch.get("voice_made") or "", "words": ch.get("voice_words") or ""}
+                                        if ch.get("voice_clip") else {"words": ch.get("voice_words") or ""})
+            else:
+                c.pop("character_voice", None)
         return data
 
     # ------------------------------------------------------------ whose (0.111.0)
@@ -633,9 +639,28 @@ class Studio(SoundJobs):
                 for c in s2["cast"]:
                     if c.get("character") == cid:
                         c["look"], c["lora"] = character.get("look") or "", character.get("lora") or ""
+                        self._own_voice(d.name, c, character)
                         c.pop("character", None)
             n += 1
         return n
+
+    def _own_voice(self, sid: str, c: dict, character: dict | None = None) -> None:
+        """A cast member that leaves its character keeps the character's voice, as a clip of its own (0.127.0)."""
+        lib = self.hub.extras.get("characters")
+        ch = character or (lib.peek(c["character"]) if lib is not None and c.get("character") else None)
+        c.pop("character_voice", None)
+        if ch is None or lib is None or not ch.get("voice_clip"):
+            return
+        try:
+            data = lib.voice_bytes(ch["id"], ch["voice_clip"])
+        except (MovieError, OSError):
+            return
+        c.update(voice="clip", voice_clip=self._put(sid, f"voices/{c['id']}-{secrets.token_hex(3)}.wav", data),
+                 voice_clip_seconds=ch.get("voice_clip_seconds") or 0, voice_words=ch.get("voice_words") or "")
+        if ch.get("voice_made"):
+            c["voice_made"] = ch["voice_made"]
+        else:
+            c.pop("voice_made", None)
 
     def _save(self, series: dict) -> None:
         d = self._dir(series["id"])
@@ -959,6 +984,9 @@ class Studio(SoundJobs):
                 and fields.get("character") != "":
             raise MovieError("Its looks and LoRA come from Characters - change them there, or let go of the "
                              "character first.")
+        if linked and (fields.get("voice") is not None or fields.get("voice_words") is not None) \
+                and fields.get("character") != "":
+            raise MovieError("Its voice is set on its page under Characters - the same in every series.")
         if fields.get("look") is not None:
             out["look"] = _text(fields["look"], WORDS_MAX)
         if kind == "cast":
@@ -989,6 +1017,7 @@ class Studio(SoundJobs):
             letting_go = kind == "cast" and fields.get("character") == "" and item.get("character")
             item.update(self._clean_member(s, kind, fields, iid))
             if letting_go:                          # 0.111.0: a cast member of its own, as it is now
+                self._own_voice(sid, item)
                 item.pop("character", None)
         return self.detail(sid)
 

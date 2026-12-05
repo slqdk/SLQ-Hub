@@ -44,12 +44,13 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from .. import auth
+from . import cut as C
 from .common import PRIORITY, MovieError, _now, _text, is_member, pipeline_pictures
 
 log = logging.getLogger(__name__)
 
 ID_RE = re.compile(r"^[a-z0-9]{2,16}$")
-FILE_RE = re.compile(r"^pics/[a-z0-9][a-z0-9-]{0,80}\.png$")
+FILE_RE = re.compile(r"^(pics/[a-z0-9][a-z0-9-]{0,80}\.png|voice/[a-z0-9][a-z0-9-]{0,80}\.wav)$")
 NAME_MAX, LOOK_MAX = 60, 600
 CAST_COUNT = 4                       # pictures per casting
 CAST_SIZE = (896, 1152)              # portrait, about a megapixel: the whole figure, with a face big enough to keep
@@ -60,7 +61,8 @@ MIN_KEEP = 10                        # kept pictures before a training (20 or mo
 STEPS = 1500                         # Training's default; 250-6000
 NIGHT = (1, 6)                       # tonight: a person's training starts between 01:00 and 06:00, local time
 TICK = 60
-JOBS = ("cast", "pictures", "check")
+JOBS = ("cast", "pictures", "check", "voice")
+VOICE_LANGUAGE = "Danish"            # 0.127.0: what a voice made from words says - a series' lines' language by default
 
 # The recipe: (slot, label, the words). The words go after the identity sentence in the change's prompt, and - with
 # the first letter small and the trigger word first - are the picture's caption for the training.
@@ -214,15 +216,18 @@ class Characters:
         out |= {p["file"] for p in (c.get("pictures") or {}).values() if p.get("file")}
         if c.get("anchor"):
             out.add(c["anchor"])
+        if c.get("voice_clip"):
+            out.add(c["voice_clip"])
         return out
 
     def _tidy(self, c: dict) -> None:
         keep = self._files(c)
-        folder = self._dir(c["id"]) / "pics"
-        if folder.is_dir():
-            for p in folder.iterdir():
-                if p.is_file() and not p.name.startswith(".") and f"pics/{p.name}" not in keep:
-                    p.unlink(missing_ok=True)
+        for sub in ("pics", "voice"):
+            folder = self._dir(c["id"]) / sub
+            if folder.is_dir():
+                for p in folder.iterdir():
+                    if p.is_file() and not p.name.startswith(".") and f"{sub}/{p.name}" not in keep:
+                        p.unlink(missing_ok=True)
 
     # ------------------------------------------------------------ who may do what
     @staticmethod
@@ -351,11 +356,17 @@ class Characters:
                "anchor": c.get("anchor") or "", "candidates": c.get("candidates") or [], "recipe": recipe,
                "made": len(fresh), "kept": len(self.kept(c)), "min_keep": MIN_KEEP, "trigger": c.get("trigger") or "",
                "lora_name": (lora or {}).get("name") or "", "can_edit": self.editable(c, user),
-               "training_view": self.training_view(c),
+               "training_view": self.training_view(c), **self.voice_view(c),
                "jobs": {key: {**self.live.get((cid, key), {}), "queued": list(self.queues.get((cid, key), []))}
                         for (x, key), task in self.tasks.items() if x == cid and not task.done()},
                "errors": {key: err for (x, key), err in self.errors.items() if x == cid}}
         return out
+
+    @staticmethod
+    def voice_view(c: dict) -> dict:
+        """Its voice (0.127.0): the words, the clip - made from the words, or a real voice given as a clip."""
+        return {"voice_words": c.get("voice_words") or "", "voice_clip": c.get("voice_clip") or "",
+                "voice_clip_seconds": c.get("voice_clip_seconds") or 0, "voice_made": c.get("voice_made") or ""}
 
     def list(self, user: dict | None) -> dict:
         mine, others, requests = [], [], []
@@ -378,7 +389,9 @@ class Characters:
         default = pipe.chosen(None) if pipe else ""
         entry = pipe.entry(default) if pipe else None
         bases = [b for b in (tr.bases() if tr else []) if b["id"] in BASE_OF.values()]
+        voice = self._voice_model()
         return {"models": models, "default_model": {"id": default, "name": (entry or {}).get("name") or default},
+                "voice_model": (voice or {}).get("name") or "",
                 "bases": bases, "recipe": [{"slot": s, "label": label} for s, label, _ in RECIPE],
                 "min_keep": MIN_KEEP, "night": f"{NIGHT[0]:02d}:00-{NIGHT[1]:02d}:00", "admin": self._admin(user),
                 "can_check": self._seer() is not None, "training": tr is not None}
@@ -393,7 +406,8 @@ class Characters:
         c = {"id": cid, "name": name, "look": _text(look, LOOK_MAX), "owner": user["id"],
              "owner_name": auth.display_name(user), "member": is_member(user), "shared": True, "photo": False,
              "model": "", "created": _now(), "updated": _now(), "candidates": [], "anchor": "", "anchor_id": "",
-             "pictures": {}, "trigger": "", "training": None, "lora": ""}
+             "pictures": {}, "trigger": "", "training": None, "lora": "", "voice_words": "", "voice_clip": "",
+             "voice_clip_seconds": 0, "voice_made": ""}
         self._save(c)
         return self.detail(cid, user)
 
@@ -409,6 +423,8 @@ class Characters:
                 c["look"] = _text(fields["look"], LOOK_MAX)
             if fields.get("shared") is not None:
                 c["shared"] = bool(fields["shared"])
+            if fields.get("voice_words") is not None:
+                c["voice_words"] = _text(fields["voice_words"], C.VOICE_WORDS_MAX)
             if fields.get("model") is not None:
                 model = str(fields["model"] or "")
                 pipe = self.hub.extras.get("images")
@@ -436,6 +452,67 @@ class Characters:
         shutil.rmtree(self._dir(cid), ignore_errors=True)
         for key in [k for k in self.errors if k[0] == cid]:
             self.errors.pop(key, None)
+
+    # ------------------------------------------------------------ the voice (0.127.0)
+    # Søren: "Definition af stemmen på en karakter skal ligge her. Man skal kunne uploade sin egen, som den så kan
+    # gemme og bruge ... Mood og stemning osv skal stadig være i shot, men karakterens generelle stemme skal kunne
+    # gemmes/genereres her." A character's voice is a clip kept with it - every speech model on the Hub speaks in the
+    # voice of a clip - used in every series that has it (no series gives it another); the lines' moods stay in the
+    # shots. It goes with the character when it is shared, a real voice too (his answer).
+    def _voice_model(self) -> dict | None:
+        """The speech model that makes a voice from words (VoxCPM2), if one is downloaded."""
+        audio = self.hub.extras.get("audio")
+        if audio is None:
+            return None
+        return next((e for e in audio.installed("speech") if e.get("designs")), None)
+
+    def make_voice(self, cid: str, user: dict) -> None:
+        c = self.get(cid, user, edit=True)
+        if not (c.get("voice_words") or "").strip():
+            raise CharacterError(f"Describe {c['name']}'s voice first: who speaks, in English.")
+        model = self._voice_model()
+        if model is None:
+            raise CharacterError("A voice from words needs VoxCPM2 (Settings -> Models) - or give a real voice.")
+        self._start(cid, "voice", self._make_voice(cid, model["id"]))
+
+    async def _make_voice(self, cid: str, model: str) -> None:
+        """About ten seconds of the voice saying the sample, kept as its clip: VoxCPM2 makes a new voice each time it
+        reads a description, so it is made once and every line is then said in this one."""
+        from ..audio.pipeline import AudioError
+        key = (cid, "voice")
+        c = self.load(cid)
+        words = c.get("voice_words") or ""
+        code = C.lang_code(VOICE_LANGUAGE) or "en"
+        self.live[key] = {"what": "voice", "name": c["name"]}
+        try:
+            out = await self.hub.extras["audio"].speak(
+                text=C.VOICE_SAMPLE.get(code, C.VOICE_SAMPLE["en"]), language=code, model=model, describe=words,
+                fmt="wav", on_progress=self._progress(key))
+        except AudioError as exc:
+            raise CharacterError(f"The voice could not be made: {exc}") from exc
+        async with self.edit(cid) as c2:
+            c2.update(voice_clip=self._put(cid, f"voice/{secrets.token_hex(4)}.wav", out["data"]),
+                      voice_clip_seconds=round(float(out["seconds"]), 1), voice_made=words)
+
+    async def set_voice_clip(self, cid: str, user: dict, data: bytes, filename: str = "") -> dict:
+        """A real voice: the clip's first 30 s as the speech models take it (24 kHz mono WAV), converted by ffmpeg in
+        the sandbox - the place for files from outside (audio/clips.py)."""
+        from ..audio import clips
+        self.get(cid, user, edit=True)
+        if self.working(cid, "voice"):
+            raise CharacterError("Its voice is being made - stop that first.", 409)
+        try:
+            out, seconds = await clips.convert(self.hub, data, filename)
+        except clips.ClipError as exc:
+            raise CharacterError(str(exc), exc.status) from exc
+        async with self.edit(cid) as c:
+            c.update(voice_clip=self._put(cid, f"voice/{secrets.token_hex(4)}.wav", out),
+                     voice_clip_seconds=round(seconds, 1), voice_made="")
+        return self.detail(cid, user)
+
+    def voice_bytes(self, cid: str, rel: str) -> bytes:
+        """A character's voice clip, for a series that speaks its lines (sound.py)."""
+        return self.file(cid, rel).read_bytes()
 
     # ------------------------------------------------------------ 1. casting
     def cast(self, cid: str, user: dict) -> None:

@@ -5,10 +5,10 @@
 // cut: the film with the lines at their times, the theme under them, speech bubbles and an end card.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, CircleStop, Clapperboard, Download, Menu, Mic, Plus,
-  Scissors, Trash2, Upload, Volume2 } from "lucide-react";
+  Scissors, Trash2, Upload, UserRound, Volume2 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { andList, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkText, textToLines, unvoiced,
-  voicesFirst, type CastMember, type Line,
+import { andList, characterFile, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkText, textToLines,
+  unvoiced, voicesFirstFor, type CastMember, type Line,
   type CharacterItem,
   type CharacterList, type CutSettings, type Episode, type MovieJob, type MovieOptions, type MovieSet, type MovieStyle,
   type Series, type SeriesItem, type Shot, type Variant } from "../lib/movies";
@@ -469,6 +469,39 @@ function MadeVoice({ series, who, name, words, made, clip, onWords, act, compact
  *  that makes voices from words (VoxCPM2, 0.120.0), the words and the voice made from them. */
 function VoiceRow({ series, c, base, act, compact }: { series: Series; c: CastMember; base: string; act: Act;
   compact?: boolean }) {
+  if (c.character) return <CharacterVoice series={series} c={c} base={base} act={act} compact={compact} />;
+  return <OwnVoice series={series} c={c} base={base} act={act} compact={compact} />;
+}
+
+/** 0.127.0, Søren: "Definition af stemmen på en karakter skal ligge her ... Mood og stemning osv skal stadig være i
+ *  shot". A cast member from Characters speaks in the character's own voice, set on its page - the same in every
+ *  series; here it is heard, and the way to its page. */
+function CharacterVoice({ series, c, base, act, compact }: { series: Series; c: CastMember; base: string; act: Act;
+  compact?: boolean }) {
+  const v = c.character_voice ?? { words: "" };
+  const audio = series.audio;
+  return (
+    <div className="stack mv-voice">
+      <div className="row mv-tools">
+        {v.file && <PlayButton src={characterFile(c.character!, v.file)} label={`${c.name}'s voice`} />}
+        <span className="small faint grow">{v.file ? (v.made ? `Made from: ${v.made}` : `A real voice (${v.seconds} s)`)
+          : audio.designs ? "No voice yet - its lines wait for one" : `No voice yet - ${audio.speech || "the speech model"}'s own`}</span>
+        <a className="btn small" {...linkProps(`/movies/characters/${c.character}`)}>
+          <UserRound size={14} /> {v.file ? "Change it" : "Give it a voice"} on {c.name}'s page</a>
+      </div>
+      {!compact && <small className="faint">{c.name}'s voice is set on its page under Characters - the same in every
+        series. How each line is said - its mood - is set in the shot.</small>}
+      {audio.speech && audio.expressive && !audio.designs && (
+        <label className="field mv-strength"><span>Expression</span>
+          <NumberDraft value={c.expressiveness} min={0.25} max={2} step={0.05}
+            onSave={(n) => act(() => api(base, { method: "PATCH", body: { expressiveness: n } }))} /></label>)}
+    </div>
+  );
+}
+
+/** A cast member's voice of its own (one not from Characters). */
+function OwnVoice({ series, c, base, act, compact }: { series: Series; c: CastMember; base: string; act: Act;
+  compact?: boolean }) {
   const audio = series.audio;
   const input = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
@@ -744,7 +777,7 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
   // 0.112.0: talking shots whose clips wait for their speaker's lines to be spoken
   const waiting = e.shots.flatMap((sh, n) => sh.talk_state === "unspoken" ? [n + 1] : []);
   // 0.120.0: speakers of unspoken lines without a voice made from words (VoxCPM2)
-  const unvoicedAll = unvoiced(series, e.shots.flatMap((sh) => sh.lines.filter((ln) => ln.state !== "fresh").map((ln) => ln.who)));
+  const unvoicedAll = voicesFirstFor(series, e.shots.flatMap((sh) => sh.lines.filter((ln) => ln.state !== "fresh").map((ln) => ln.who)));
   const written = "the storyboard is being written";
   const why = {
     write: reasonOf([job("storyboard"), "Being written now"], [!e.premise.trim(), "Write what happens first"]),
@@ -761,7 +794,7 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
       [writing, `Lines: ${written}`], [!audio.speech, "Lines: no speech model is downloaded (Settings -> Models)"],
       [!p.lines, "Lines: no shot has lines"],
       [p.spoken === p.lines, `Lines: all ${p.lines} are spoken - Produce Now on a line makes a new take`],
-      [unvoicedAll.length, `Lines: ${voicesFirst(unvoicedAll).replace(/^M/, "m")}`]),
+      [!!unvoicedAll, `Lines: ${unvoicedAll.charAt(0).toLowerCase()}${unvoicedAll.slice(1)}`]),
     effects: reasonOf([job("sounds"), "Effects: being made now"], [!p.approved, "Effects: approve the storyboard first"],
       [writing, `Effects: ${written}`], [!audio.sound, "Effects: no sound-effect model is downloaded (Settings -> Models)"],
       [!p.effects, "Effects: no shot has anything written under What is heard"],
@@ -968,7 +1001,7 @@ function soundWhy(series: Series, e: Episode, sh: Shot) {
   const sounds = series.jobs[`sounds:${e.id}`];
   const speaking = voices?.shot === sh.id;
   const sounding = sounds?.shot === sh.id;
-  const unvoicedHere = unvoiced(series, sh.lines.map((ln) => ln.who));        // 0.120.0
+  const unvoicedHere = voicesFirstFor(series, sh.lines.map((ln) => ln.who));  // 0.120.0; 0.127.0 characters' pages
   const written = "The storyboard is being written";
   return {
     speaking, sounding,
@@ -976,7 +1009,7 @@ function soundWhy(series: Series, e: Episode, sh: Shot) {
       [writing, written], [!series.audio.sound, "No sound-effect model is downloaded (Settings -> Models)"]),
     line: reasonOf([speaking, "Being spoken now"], [queuedFor(voices, sh.id), "Waiting its turn"], [!e.approved, "Approve the storyboard first"],
       [writing, written], [!series.audio.speech, "No speech model is downloaded (Settings -> Models)"],
-      [unvoicedHere.length, voicesFirst(unvoicedHere)]),
+      [!!unvoicedHere, unvoicedHere]),
   };
 }
 
@@ -1210,7 +1243,7 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
   const unmade = unvoiced(series, speakers.map((s) => s.who));
   const spoken = sh.lines.filter((ln) => ln.state === "fresh").length;
   const stale = sh.lines.filter((ln) => ln.state === "stale").length;
-  const here = (r: string) => r.replace(/ \((Cast|Look|Cast; the narrator's on Look|in the shots' Sound)\)$/, " (1 Voices, above)");
+  const here = (r: string) => r.replace(/ \((Cast|Look|Cast; the narrator's on Look|in the shots' Sound)\)/g, " (1 Voices, above)");
   const lineWhy = here(sw.line);
   // 0.123.1: what keeps the lines from being spoken, said once above them - that one is being spoken or waits, each
   // line says itself (Søren: two Produce Now in one section; a line's own is the one left)
@@ -1236,7 +1269,8 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
           {speakers.length > 0 && <p className="small faint">{audio.designs
             ? `Describe each voice in English - gender, age, character - and Produce Now; listen, and Produce Now again until it is right.`
             : `One of ${audio.speech || "the speech model"}'s voices, or a clip of a real voice.`}{" "}
-            A voice belongs to the series: the same in every shot and episode.</p>}
+            A voice is the same in every shot and episode; a character from Characters has its own, set on its
+            page and the same in every series.</p>}
           {speakers.map(({ who, lines }) => {
             const c = series.cast.find((x) => x.id === who);
             return (

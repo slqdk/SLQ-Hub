@@ -5,12 +5,14 @@ under them, speech bubbles and an end card, rendered by ffmpeg in the sandbox.""
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -332,6 +334,90 @@ async def test_a_clip_of_a_real_voice_converted_in_the_sandbox(signed_in, app, f
     assert s["episodes"][0]["shots"][0]["lines"][0]["state"] == "stale" and s["cast"][0]["voice_clip"]
     s = await ok(await signed_in.patch(f"{API}/{sid}/cast/{x['far']}", json={"voice": "clip"}, headers=ORIGIN))
     assert s["episodes"][0]["shots"][0]["lines"][0]["state"] == "fresh"
+
+
+async def test_a_characters_voice_is_made_on_its_page_and_used_in_every_series(signed_in, app, fakes):
+    """0.127.0, Søren: "Definition af stemmen på en karakter skal ligge her. Man skal kunne uploade sin egen ... Mood
+    og stemning osv skal stadig være i shot." A character's voice - made from its words (VoxCPM2) or a real one - is
+    kept with it and is its voice in every series; a series cannot give it another; letting go keeps it."""
+    CHARS = "/hub/api/characters"
+
+    async def char_done(cid: str, key: str) -> None:
+        task = app.state.hub.extras["characters"].tasks.get((cid, key))
+        if task is not None:
+            await task
+
+    x = await series(signed_in, app)
+    sid = x["sid"]
+    eid, _ = await approved(signed_in, app, fakes, x)
+    base = f"{API}/{sid}/episodes/{eid}"
+    install(app, "roest-v3-turbo")
+    ch = await ok(await signed_in.post(CHARS, json={"name": "Nisse", "look": "a small nisse boy"}, headers=ORIGIN))
+    cid = ch["id"]
+    assert (ch["voice_words"], ch["voice_clip"], ch["voice_made"]) == ("", "", "")
+    r = await signed_in.post(f"{CHARS}/{cid}/voice/make", headers=ORIGIN)
+    assert r.status_code == 400 and "Describe Nisse's voice first" in r.text
+    words = "A small boy of nine, bright and quick"
+    ch = await ok(await signed_in.patch(f"{CHARS}/{cid}", json={"voice_words": words}, headers=ORIGIN))
+    assert ch["voice_words"] == words
+    r = await signed_in.post(f"{CHARS}/{cid}/voice/make", headers=ORIGIN)
+    assert r.status_code == 400 and "needs VoxCPM2" in r.text
+    assert (await ok(await signed_in.get(CHARS)))["options"]["voice_model"] == ""
+    install(app, "roest-v3-turbo", "voxcpm2")
+    assert (await ok(await signed_in.get(CHARS)))["options"]["voice_model"] == "VoxCPM2"
+    fakes.speech["requests"].clear()
+    await ok(await signed_in.post(f"{CHARS}/{cid}/voice/make", headers=ORIGIN))
+    await char_done(cid, "voice")
+    body = fakes.speech["requests"][-1]
+    assert (body["model"]["key"], body["style"], body["text"], body["format"]) == (
+        "voxcpm2", words, C.VOICE_SAMPLE["da"], "wav") and body["voice"] is None
+    ch = await ok(await signed_in.get(f"{CHARS}/{cid}"))
+    assert ch["voice_made"] == words and ch["voice_clip"].startswith("voice/") and ch["voice_clip"].endswith(".wav")
+    made = (await signed_in.get(f"{CHARS}/{cid}/file", params={"path": ch["voice_clip"]})).content
+    assert made
+    # in a series: its voice comes from the character, and the series cannot change it
+    s = await ok(await signed_in.post(f"{API}/{sid}/cast", json={"character": cid}, headers=ORIGIN))
+    nisse = next(c for c in s["cast"] if c.get("character") == cid)
+    assert nisse["character_voice"] == {"file": ch["voice_clip"], "seconds": ch["voice_clip_seconds"], "made": words,
+                                        "words": words}
+    for r in (await signed_in.patch(f"{API}/{sid}/cast/{nisse['id']}", json={"voice_words": "x"}, headers=ORIGIN),
+              await signed_in.patch(f"{API}/{sid}/cast/{nisse['id']}", json={"voice": "mic"}, headers=ORIGIN),
+              await signed_in.post(f"{API}/{sid}/voices/make", json={"who": nisse["id"]}, headers=ORIGIN),
+              await signed_in.post(f"{API}/{sid}/cast/{nisse['id']}/voice",
+                                   files={"file": ("v.wav", b"x", "audio/wav")}, headers=ORIGIN)):
+        assert r.status_code == 400 and "page under Characters" in r.text, r.text
+    # its line is said in the character's voice (Røst, which takes a clip), in the shot's mood
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    h1 = s["episodes"][0]["shots"][0]["id"]
+    await ok(await signed_in.patch(f"{base}/shots/{h1}", json={"lines": [{"who": "Nisse", "text": "Hej!"}]},
+                                   headers=ORIGIN))
+    fakes.speech["requests"].clear()
+    await ok(await signed_in.post(f"{base}/voices", json={"shots": [h1]}, headers=ORIGIN))
+    await done(app, sid, f"voices:{eid}")
+    assert fakes.speech["requests"][0]["voice"] == {"audio": base64.b64encode(made).decode()}
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    assert s["episodes"][0]["shots"][0]["lines"][0]["state"] == "fresh"
+    z = zipfile.ZipFile(io.BytesIO((await signed_in.get(f"{base}/export")).content))    # the export has it
+    assert z.read("files/voices/nisse.wav") == made
+    # a real voice on its page: the line is from before a change
+    ws = app.state.hub.env.workspace_dir
+    clip = wav_tone(8.0)
+
+    def convert(body):
+        (ws / body["cwd"].removeprefix(SCRATCH) / "voice.wav").write_bytes(clip)
+        return answer()
+    fakes.sandbox["handler"] = convert
+    ch = await ok(await signed_in.post(f"{CHARS}/{cid}/voice", files={"file": ("me.m4a", b"a recording", "audio/mp4")},
+                                       headers=ORIGIN))
+    assert (ch["voice_made"], ch["voice_clip_seconds"]) == ("", 8.0)
+    assert (await signed_in.get(f"{CHARS}/{cid}/file", params={"path": ch["voice_clip"]})).content == clip
+    s = await ok(await signed_in.get(f"{API}/{sid}"))
+    assert s["episodes"][0]["shots"][0]["lines"][0]["state"] == "stale"
+    # letting go of the character: the cast member keeps its voice, as a clip of its own
+    s = await ok(await signed_in.patch(f"{API}/{sid}/cast/{nisse['id']}", json={"character": ""}, headers=ORIGIN))
+    own = next(c for c in s["cast"] if c["id"] == nisse["id"])
+    assert not own.get("character") and not own.get("character_voice") and own["voice"] == "clip"
+    assert (await signed_in.get(f"{API}/{sid}/file", params={"path": own["voice_clip"]})).content == clip
 
 
 async def test_effects_and_the_theme_through_the_queue(signed_in, app, fakes):

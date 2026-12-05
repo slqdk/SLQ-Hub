@@ -64,7 +64,14 @@ def _media(series: dict, episode: dict) -> list[dict]:
     add("the theme", "files/theme.mp3", C.theme_of(series)["file"], 6)
     whos = {ln.get("who") for sh in episode["shots"] for ln in sh.get("lines") or []}
     for c in series.get("cast") or []:
-        if c.get("id") in whos and c.get("voice_clip"):
+        if c.get("id") not in whos:
+            continue
+        own = (c.get("character_voice") or {}).get("file") if c.get("character") else None
+        if own:                                 # 0.127.0: a character's voice, kept with the character
+            add(f"{c.get('name')}'s voice (its character's)", f"files/voices/{_slug(c.get('name') or c['id'])}.wav",
+                f"{c['character']}/{own}", 6)
+            out[-1]["character"] = True
+        elif c.get("voice_clip") and not c.get("character"):
             add(f"{c.get('name')}'s voice", f"files/voices/{_slug(c.get('name') or c['id'])}{_ext(c['voice_clip'])}",
                 c["voice_clip"], 6)
     st = series.get("style") or {}
@@ -178,9 +185,15 @@ async def bundle(studio, sid: str, eid: str, full: bool = False) -> tuple[str, b
         buf = io.BytesIO()
         total = 0
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            lib = hub.extras.get("characters")
             for f in media:
                 try:
-                    p = studio.file(sid, f.pop("file"))
+                    rel = f.pop("file")
+                    if f.pop("character", False):
+                        cid, _, rel = rel.partition("/")
+                        p = lib.file(cid, rel)
+                    else:
+                        p = studio.file(sid, rel)
                     size = p.stat().st_size
                 except Exception:  # noqa: BLE001 - gone, or never there
                     f["skipped"] = "not on the Hub any more"

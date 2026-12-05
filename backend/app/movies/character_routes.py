@@ -9,6 +9,8 @@ from pydantic import BaseModel
 
 from ..state import get_hub
 from .characters import MAX_UPLOAD
+
+MAX_VOICE = 25 * 1024 * 1024              # a voice clip (audio/clips.py takes its first 30 s)
 from .common import ACTOR, MovieError, as_actor
 
 router = APIRouter(prefix="/hub/api/characters", dependencies=[Depends(as_actor)])
@@ -61,6 +63,7 @@ class CharacterPatch(BaseModel):
     look: str | None = None
     shared: bool | None = None
     model: str | None = None              # the picture model ("": Settings')
+    voice_words: str | None = None        # 0.127.0: its voice in words (VoxCPM2 makes it once into the clip)
 
 
 @router.patch("/{cid}")
@@ -206,7 +209,31 @@ async def use(cid: str, body: UseIn, request: Request):
 
 
 class JobIn(BaseModel):
-    key: str                              # "cast", "pictures" or "check"
+    key: str                              # "cast", "pictures", "check" or "voice"
+
+
+@router.post("/{cid}/voice/make")
+async def make_voice(cid: str, request: Request):
+    """0.127.0: its voice from its words (VoxCPM2) - about ten seconds, kept as its voice."""
+    lib, user = _c(request)
+    try:
+        lib.make_voice(cid, user)
+        return lib.detail(cid, user)
+    except MovieError as exc:
+        _fail(exc)
+
+
+@router.post("/{cid}/voice")
+async def voice_clip(cid: str, request: Request, file: UploadFile = File(...)):
+    """0.127.0: a real voice for it - a recording, a voice memo, a video; its first 30 s."""
+    lib, user = _c(request)
+    data = await file.read(MAX_VOICE + 1)
+    if len(data) > MAX_VOICE:
+        raise HTTPException(413, "The clip is over 25 MB - 10-20 seconds of speech is enough.")
+    try:
+        return await lib.set_voice_clip(cid, user, data, file.filename or "")
+    except MovieError as exc:
+        _fail(exc)
 
 
 @router.post("/{cid}/jobs/cancel")

@@ -69,7 +69,8 @@ def cut_settings(episode: dict) -> dict:
 def voice_of(series: dict, who: str) -> tuple[str, str, float]:
     """A speaker's voice: ("clip", its file) for a character with a clip of a real voice, ("name", the speech model's
     voice) for one with a chosen voice - "" is the model's own - and the narrator's voice for anyone else; with how
-    expressive they speak."""
+    expressive they speak. 0.127.0: a cast member from Characters speaks in the character's voice - ("character",
+    "<character>/<its clip>"), or the model's own until it has one."""
     c = _by_id(series["cast"], who or "")
     if c is None:
         st = series["style"]
@@ -78,6 +79,9 @@ def voice_of(series: dict, who: str) -> tuple[str, str, float]:
         name = st.get("narrator_voice") or ""
         return "name", name if name != "clip" else "", DEFAULT_EXPRESSIVENESS
     ex = float(c.get("expressiveness") or DEFAULT_EXPRESSIVENESS)
+    if c.get("character"):          # 0.127.0: a character's voice is its own, set on its page - ("character", "<id>/<file>")
+        v = c.get("character_voice") or {}
+        return ("character", f"{c['character']}/{v['file']}", ex) if v.get("file") else ("name", "", ex)
     if c.get("voice") == "clip" and c.get("voice_clip"):
         return "clip", c["voice_clip"], ex
     return "name", c.get("voice") if c.get("voice") not in (None, "clip") else "", ex

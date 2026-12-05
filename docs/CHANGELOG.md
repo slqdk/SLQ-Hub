@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.127.0 - 2026-12-05
+
+- Movies -> Characters: a character has its own voice, on its page under
+  Voice - described in words and made by VoxCPM2 (Produce Now; again for
+  another from the same words), or a real voice from a clip (a recording,
+  a voice memo, a video). It speaks in that voice in every series it is
+  in; how each line is said - its mood - is still set in the shot.
+- In a series, a cast member from Characters shows its character's voice
+  with a button to its page; the series cannot give it another. Lines it
+  spoke before have to be spoken again once it has its voice.
+- A shared character shares its voice too - a real one as well (the page
+  says so). Letting go of the character, or deleting it, leaves the series'
+  cast member with the voice as its own.
+- The episode export carries a character's voice.
+
 ## 0.126.0 - 2026-12-05
 
 - Movies: Produce Now at a shot's keyframe - and at a sheet or a set -

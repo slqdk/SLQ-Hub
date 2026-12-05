@@ -1173,6 +1173,8 @@ div.tests-result-head { cursor: default; }
 .mv a.tab { text-decoration: none; color: inherit; }
 .ch-card-pic { aspect-ratio: 3 / 4 !important; object-position: top; }
 .ch-section { gap: 10px; padding-top: 6px; }
+/* 0.127.0: a character's voice - in every series it is in */
+.ch-voice { gap: 8px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); }
 .ch-section h3 { margin: 6px 0 0; }
 .ch-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ch-anchor-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }

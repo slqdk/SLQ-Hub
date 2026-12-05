@@ -4,7 +4,20 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.126.0)
+## Next session - start here (written 2026-12-05, at 0.127.0)
+
+**0.127.0 (2026-12-05): a character's voice on its page - pushed, not yet installed.** Søren, 16:12, with a phone
+screenshot of Movies -> Characters: "Definition af stemmen på en karakter skal ligge her. Man skal kunne uploade sin
+egen, som den så kan gemme og bruge. (Det samme som er i shot). Mood og stemning osv skal stadig være i shot, men
+karakterens generelle stemme skal kunne gemmes/genereres her. Har du spørgsmål?" Asked four questions (tappable);
+his answers: a series may NOT give a character another voice; series-only cast keep their voices in the series;
+existing series voices are NOT moved (start afresh - Nissedreng's "Male 9 years old" voice from the series is not
+used while he is a character's, and his lines go "before a change" until his character has a voice and they are
+spoken again); a shared character's voice - a real one too - follows the character. Built: see DESIGN "A
+character's voice is the character's". Tested: test_movies_sound.py
+`test_a_characters_voice_is_made_on_its_page_and_used_in_every_series` (words, VoxCPM2 needed, the request, the
+series' view, four refusals, a line spoken with the character's clip, the export, a real voice making the line
+stale, letting go keeping the voice). Seen on the dev server at 390 px. **Not verified on the VM.**
 
 **0.126.0 (2026-12-05): new pictures replace the ones not chosen; the grid in the series' format - pushed, not yet
 installed.** Søren, 14:18, with a phone screenshot (0.125.0 on the VM: shot 2's keyframe being made, "Keyframes for

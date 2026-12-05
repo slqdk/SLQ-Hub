@@ -102,7 +102,8 @@ class SoundJobs:
         converted by ffmpeg in the sandbox - the place for files from outside (audio/clips.py) - and kept with the
         series."""
         from ..audio import clips
-        self._member(self.load(sid), "cast", cid)
+        if self._member(self.load(sid), "cast", cid).get("character"):
+            raise MovieError("Its voice is set on its page under Characters - the same in every series.")
         try:
             out, seconds = await clips.convert(self.hub, data, filename)
         except clips.ClipError as exc:
@@ -125,6 +126,9 @@ class SoundJobs:
             words, name = s["style"].get("narrator_words") or "", "the narrator"
         else:
             c = self._member(s, "cast", who)
+            if c.get("character"):
+                raise MovieError(f"{c['name']}'s voice is made on its page under Characters - the same in every "
+                                 "series.")
             words, name = c.get("voice_words") or "", c["name"]
         if not words:
             raise MovieError(f"Describe {name}'s voice first: who speaks, in English.")
@@ -198,13 +202,29 @@ class SoundJobs:
             raise MovieError("No lines there." if shots else "Every line is spoken.")
         if env.get("designs"):                  # 0.120.0: VoxCPM2 without a made voice is a new voice each line
             lines = {f"{sh['id']}:{ln['id']}": ln for sh in e["shots"] for ln in sh.get("lines") or []}
-            unmade = list(dict.fromkeys(self._who_name(s, lines[t].get("who") or "") for t in todo if t in lines
-                                        and C.voice_of(s, lines[t].get("who") or "")[0] != "clip"))
-            if unmade:
-                raise MovieError(f"Make {_and([n + chr(39) + 's' for n in unmade])} voice"
-                                 f"{'s' if len(unmade) > 1 else ''} first (the shot's Sound, 1 Voices): VoxCPM2 "
-                                 "makes a new voice each time it reads words, so a voice is made once.")
+            whos = list(dict.fromkeys(lines[t].get("who") or "" for t in todo if t in lines
+                                      and C.voice_of(s, lines[t].get("who") or "")[0] not in ("clip", "character")))
+            here = [self._who_name(s, w) for w in whos if not (_by_id(s["cast"], w) or {}).get("character")]
+            there = [self._who_name(s, w) for w in whos if (_by_id(s["cast"], w) or {}).get("character")]
+            if here or there:
+                parts = []
+                if here:
+                    parts.append(f"Make {_and([n + chr(39) + 's' for n in here])} voice{'s' if len(here) > 1 else ''} "
+                                 "first (the shot's Sound, 1 Voices)")
+                if there:                       # 0.127.0: a character's voice is made on its page
+                    parts.append(f"{'give' if here else 'Give'} {_and(there)} a voice first, on "
+                                 f"{'their pages' if len(there) > 1 else 'its page'} under Characters")
+                raise MovieError(f"{'; '.join(parts)}: VoxCPM2 makes a new voice each time it reads words, so a "
+                                 "voice is made once.")
         self._enqueue(sid, f"voices:{eid}", todo, lambda: self._voices(sid, eid))
+
+    def _character_voice(self, ref: str) -> bytes:
+        """A character's voice clip, by "<character>/<its file>" (C.voice_of, 0.127.0)."""
+        lib = self.hub.extras.get("characters")
+        cid, _, rel = ref.partition("/")
+        if lib is None:
+            raise MovieError("This Hub has no Characters.")
+        return lib.voice_bytes(cid, rel)
 
     @staticmethod
     def _who_name(series: dict, who: str) -> str:
@@ -232,7 +252,8 @@ class SoundJobs:
             kind, voice, expressiveness = C.voice_of(s, ln.get("who") or "")
             stamp = C.line_stamp(s, ln, env)
             try:
-                heard = self.file(sid, voice).read_bytes() if kind == "clip" else (voice or None)
+                heard = (self.file(sid, voice).read_bytes() if kind == "clip"
+                         else self._character_voice(voice) if kind == "character" else (voice or None))
                 out = await self.hub.extras["audio"].speak(
                     text=ln["text"], language=C.lang_code(s["style"].get("language") or ""), voice=heard,
                     expressiveness=expressiveness, model=env["speech"] or None, fmt="mp3",

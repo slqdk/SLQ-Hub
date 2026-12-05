@@ -3038,6 +3038,31 @@ routing), and the system prompt says what each costs.
     `.mv-pics.fmt-<format>`) shows each picture whole in the series' format,
     16:9, 9:16 or 1:1, as many to a row as fit (two landscape on a phone);
     Characters and Personas keep their square grids.
+  - **A character's voice is the character's** (0.127.0). Søren: "Definition
+    af stemmen på en karakter skal ligge her. Man skal kunne uploade sin
+    egen, som den så kan gemme og bruge. (Det samme som er i shot). Mood og
+    stemning osv skal stadig være i shot, men karakterens generelle stemme
+    skal kunne gemmes/genereres her." Asked, he chose: a series cannot give
+    a character another voice; cast members of one series only keep their
+    voices in the series; no voices moved over - start afresh; a shared
+    character's voice goes with it, a real one too. So a character keeps
+    `voice_words`, `voice_clip` (voice/<hex>.wav in its folder),
+    `voice_clip_seconds`, `voice_made` ("" for a real voice);
+    `Characters.make_voice` (VoxCPM2, the sample in Danish, job "voice") and
+    `set_voice_clip` (audio/clips.py in the sandbox, as a series' own). Every
+    speech model on the Hub speaks in a clip's voice (Røst and Chatterbox
+    clone, VoxCPM2 too), so a voice is a clip. A series' `load` puts it on
+    the cast member as `character_voice`, as it does the looks and LoRA;
+    `voice_of` gives ("character", "<id>/<file>") - the file's name changes
+    with each voice, so the lines' stamps do - or the model's own until it
+    has one (VoxCPM2: its lines wait, "give Nisse a voice first (on its page
+    under Characters)"); `_voices` reads the clip from the library. A
+    series' own voice fields stay as they were but are not used while the
+    member is a character's, and a voice change for it is refused; letting
+    go of the character, or its deletion, copies its voice into the series
+    as the member's own (`_own_voice`). Expression (Chatterbox, Røst) stays
+    the series'. The page: `VoiceSection` (Characters), `CharacterVoice`
+    (a series: the voice, its play button and a link to the page).
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

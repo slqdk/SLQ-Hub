@@ -10,7 +10,7 @@ import { characterFile, characterJobText, characterSample, STAGE_LABEL, training
 import { linkProps, navigate } from "../lib/router";
 import { useApp } from "../state";
 import { ConfirmButton, Empty, Lamp, ProduceButton } from "../components/ui";
-import { Draft, NumberDraft } from "../components/fields";
+import { Draft, NumberDraft, PlayButton } from "../components/fields";
 import { MoviesTabs, reasonOf } from "./MoviesView";
 
 type Act = (call: () => Promise<unknown>, done?: string) => Promise<unknown>;
@@ -232,6 +232,7 @@ function CharacterPage({ c, options, act, reload }: { c: Character; options: Cha
             <small>It must change pictures (FLUX.2 klein, Qwen-Image): the 24 pictures are made from the anchor.</small></label>
         )}
       </div>
+      <VoiceSection c={c} options={options} act={act} edit={edit} onStop={() => stop("voice")} />
       <div className="mv-stages ch-stages">
         {stages.map((s, i) => (
           <div key={s.title} className={`mv-stage${s.done ? " done" : ""}`}>
@@ -244,6 +245,65 @@ function CharacterPage({ c, options, act, reload }: { c: Character; options: Cha
       {c.anchor && <PicturesSection c={c} options={options} act={act} edit={edit} onStop={stop} />}
       {c.anchor && <TrainingSection c={c} options={options} act={act} edit={edit} reload={reload} />}
     </>
+  );
+}
+
+/** 0.127.0, Søren: "Definition af stemmen på en karakter skal ligge her. Man skal kunne uploade sin egen, som den så
+ *  kan gemme og bruge ... Mood og stemning osv skal stadig være i shot". The character's voice, in every series it is
+ *  in: made from words (VoxCPM2), or a real voice from a clip. */
+function VoiceSection({ c, options, act, edit, onStop }: { c: Character; options: CharacterOptions; act: Act;
+  edit: boolean; onStop: () => void }) {
+  const base = `/hub/api/characters/${c.id}`;
+  const input = useRef<HTMLInputElement>(null);
+  const [sending, setSending] = useState(false);
+  const job = c.jobs.voice;
+  const why = reasonOf([!!job, "Being made now"],
+    [!options.voice_model, "A voice from words needs VoxCPM2 (Settings -> Models) - or give a real voice"],
+    [!c.voice_words.trim(), `Describe ${c.name}'s voice first`]);
+  const upload = async (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    setSending(true);
+    await act(() => api(`${base}/voice`, { form }), `${c.name} speaks with the clip's voice`);
+    setSending(false);
+  };
+  const what = c.voice_clip ? (c.voice_made ? (c.voice_made === c.voice_words ? "Made from these words"
+    : `Made from: ${c.voice_made}`) : `A real voice (${c.voice_clip_seconds} s)`) : "No voice yet";
+  return (
+    <section className="stack ch-voice">
+      <div><b>Voice</b> <span className="small faint">- {c.name}'s voice in every series it is in. How each line is said -
+        its mood - is set in the shot.</span></div>
+      {edit ? (
+        <label className="field"><span>{c.name}'s voice in words (English)</span>
+          <Draft value={c.voice_words} maxLength={300} onSave={(v) => act(() => api(base, { method: "PATCH", body: { voice_words: v } }))}
+            placeholder="Who speaks: gender, age, character - e.g. a boy of nine, bright and quick" />
+          <small>{options.voice_model ? `${options.voice_model} makes the voice once from these words. Not right? Produce `
+            + "Now again - the same words give a new voice each time." : "A voice from words needs VoxCPM2 (Settings -> Models)."}</small></label>
+      ) : c.voice_words ? <div className="small">{c.voice_words}</div> : null}
+      <div className="row mv-tools">
+        {edit && <ProduceButton what={c.voice_made ? `another voice for ${c.name}, from the words` : `${c.name}'s voice, from the words`}
+          reason={why} onClick={() => act(() => api(`${base}/voice/make`, { method: "POST" }))} />}
+        {c.voice_clip && <PlayButton src={characterFile(c.id, c.voice_clip)} label={`${c.name}'s voice`} />}
+        <span className="small faint">{what}</span>
+      </div>
+      {edit && (job ? <JobLine job={job} onStop={onStop} />
+        : <>{why && !why.startsWith("A voice from words") && <div className="mv-why small">{why}</div>}
+          <JobLine error={c.errors.voice} /></>)}
+      {edit && (
+        <div className="row mv-tools"><span className="small faint grow">Or a real person's voice - 5-20 seconds of one
+          person speaking: a recording, a voice memo, a video:</span>
+          <button type="button" className="btn small" disabled={sending || !!job} onClick={() => input.current?.click()}>
+            <Upload size={14} /> {sending ? "Reading the clip" : c.voice_clip && !c.voice_made ? "Another clip" : "A real voice"}</button>
+          <input ref={input} type="file" accept="audio/*,video/*" hidden onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) upload(f);
+          }} />
+        </div>
+      )}
+      {edit && c.shared && c.voice_clip && !c.voice_made && <div className="callout small">Shared: everyone who puts
+        {" "}{c.name} in a series speaks with this voice - share a real voice only if that person is happy with it.</div>}
+    </section>
   );
 }
 
