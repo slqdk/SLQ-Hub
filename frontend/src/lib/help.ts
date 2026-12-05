@@ -885,7 +885,8 @@ export const SECTIONS: HelpSection[] = [
             + "on the Look tab.",
           "Add an episode: say what happens, and the chat model writes the storyboard. Change the shots, then Approve.",
           "Make the keyframes: pictures to choose from for each shot. A shot with one character gets that character's "
-            + "LoRA; a shot with several is combined from the set's picture and their sheets.",
+            + "LoRA; a shot with several - or one without a LoRA yet - is combined from the set's picture and their "
+            + "sheets, so the character looks as on its sheet.",
           "Make the clips from the chosen keyframes and keep the good ones; speak the lines and make the effects.",
           "A talking shot moves the speaker's lips with their lines (it needs Wan 2.2 14B speech to video, Settings -> "
             + "Models): tick Talking shot on the shot, speak its lines, then make its clip.",

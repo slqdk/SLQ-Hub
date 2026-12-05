@@ -79,6 +79,10 @@ def test_the_voice_is_the_speakers_lines_at_their_times():
     env = {"s2v": "wan2.2-s2v-14b"}
     assert C.talk_state(series, shot, env) == "ready" and C.talk_state(series, shot, {"s2v": ""}) == "no_model"
     assert C.talk_state(series, {**shot, "characters": ["c1"], "lines": shot["lines"][:1]}, env) == "no_speaker"
+    # 0.128.0: not a talking shot, but Mor speaks in it - said when a model could move her lips
+    assert C.talk_state(series, {**shot, "talk": False}, env) == "silent"
+    assert C.talk_state(series, {**shot, "talk": False}, {"s2v": ""}) == "off"
+    assert C.talk_state(series, {**shot, "talk": False, "characters": ["c1"], "lines": shot["lines"][:1]}, env) == "off"
     cmd = C.voice_command(C.talk_lines(series, shot), 6.0)
     assert cmd.startswith("ffmpeg -nostdin -v error -y -i v1.mp3 -i v2.mp3 -filter_complex ")
     assert "adelay=delays=1750:all=1,asetpts=N/SR/TB[a0]" in cmd and "adelay=delays=4000:all=1,asetpts=N/SR/TB[a1]" in cmd
@@ -252,7 +256,7 @@ async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in,
     assert s["episodes"][0]["shots"][1]["clip_state"] == "stale"
     # not a talking shot any more: a plain clip from the picture
     s = await ok(await signed_in.patch(f"{base}/shots/{hid}", json={"talk": False}, headers=ORIGIN))
-    assert s["episodes"][0]["shots"][1]["talk_state"] == "off"
+    assert s["episodes"][0]["shots"][1]["talk_state"] == "silent"       # Mor speaks in it: her lips will not move
     before = len(fakes.comfy["prompts"])
     await ok(await signed_in.post(f"{base}/clips", json={"shots": [hid]}, headers=ORIGIN))
     await done(app, sid, f"clips:{eid}")
@@ -277,3 +281,16 @@ async def test_the_rules_lose_the_sentence_against_lip_sync_and_keep_the_owners_
         S.DEFAULT_RULES.replace("Family-friendly.", "Til børn.")
     assert await rules_after(f"{S.NO_TALK_RULE} Alt på dansk.\nKorte scener.") == "Alt på dansk.\nKorte scener."
     assert await rules_after("My own rules.") == "My own rules."
+
+
+def test_the_export_has_the_pictures_its_keyframes_are_combined_from():
+    from app.movies import export as E
+    series = {"style": {}, "cast": [{"id": "c1", "name": "Mor", "sheet": "cast/c1-a-1.png"},
+                                    {"id": "c2", "name": "Far", "sheet": "cast/c2-a-1.png"}],
+              "sets": [{"id": "k1", "name": "Kitchen", "picture": "sets/k1-a-1.png"},
+                       {"id": "k2", "name": "Garden", "picture": "sets/k2-a-1.png"}]}
+    episode = {"shots": [{"characters": ["c1"], "set": "k1", "lines": [], "keyframe": "shots/h1-a-1.png"}]}
+    media = {m["zip"]: m["file"] for m in E._media(series, episode)}
+    # only those in its shots: Mor's sheet and the kitchen - not Far, not the garden
+    assert media == {"files/shot1/keyframe.png": "shots/h1-a-1.png", "files/cast/mor.png": "cast/c1-a-1.png",
+                     "files/sets/kitchen.png": "sets/k1-a-1.png"}

@@ -186,10 +186,12 @@ def talk_stamp(series: dict, shot: dict, env: dict) -> list:
 
 
 def talk_state(series: dict, shot: dict, env: dict) -> str:
-    """off; no_model (none downloaded: a clip without lip sync); no_speaker (no line of someone in the picture);
-    unspoken (its speaker's lines are not all spoken yet); ready."""
+    """off; silent (0.128.0: not a talking shot, but someone in the picture has a line - their lips will not move;
+    said only when a speech-to-video model is there to move them); no_model (none downloaded: a clip without lip
+    sync); no_speaker (no line of someone in the picture); unspoken (its speaker's lines are not all spoken yet);
+    ready."""
     if not shot.get("talk"):
-        return "off"
+        return "silent" if env.get("s2v") and talker(series, shot) else "off"
     if not env.get("s2v"):
         return "no_model"
     lines = talk_lines(series, shot)

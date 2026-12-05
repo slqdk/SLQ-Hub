@@ -4,7 +4,26 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.127.1)
+## Next session - start here (written 2026-12-05, at 0.128.0)
+
+**0.128.0 (2026-12-05): a lone character without a LoRA is combined from its sheet - pushed, not yet installed.**
+Søren, 18:09, with a phone screenshot of Julelandet's Cast (Gammel nisse from Characters, his sheet a young nisse,
+no LoRA, voice "Made from: Young boy") and the export of "En præsentation af nissen" (made with 0.127.0): "Jeg syntes
+ikke den brugte den nisse jeg havde castet? Kan du finde andre fejl? Jeg lod stort set den bestemme det hele". Found
+in the export: all four shots' keyframes (4 pictures each) were method "new" - from words: an old bearded nisse,
+different in each, rooms that differ - because Auto combined only shots with two or more characters, and a lone
+character without a LoRA got neither its LoRA nor its sheet. Behind the words: the writer's picture texts ("a tiny
+gnome", "photorealistic skin and beard textures"), the name itself ("Gammel" is "old") and the look in Danish ("en
+lille nisse på 20 år"). Also: shots 1-2 have his lines but are not talking shots (wide/medium, he walks and looks at
+the lens) - his lips do not move there; shot 3's line was spoken three times ("again": 2) because the listening check
+heard "tyve" as "20"; Talking shots' quality was never set (Fast); the talking clips are 848x480 at 16 fps, the others
+1280x704 at 24 fps (the cut scales them - by design); ComfyUI ran out of memory at 17:43:50 in the 5B's decode and
+the Hub decoded again with 256-px tiles (0.76.3's fallback, item 57) - the clip was made. Built: see DESIGN "One
+character without a LoRA is combined". Tested: test_movies.py (the plan for a lone character with and without a
+sheet, `method_auto`), test_talking.py (`silent`, the export's pictures), test_audio.py (`da_number`, "20" heard for
+"tyve"). **Not verified on the VM**: whether Flux 2's combine keeps the nisse as on his sheet in a close-up (the sheet
+is the whole figure), and how the existing keyframes look made again. Asked Søren to Produce Now the keyframes and
+remove "beard" from shot 3's picture text.
 
 **0.127.1 (2026-12-05): the language a character's voice is made in - pushed, not yet installed.** Søren, 16:50, with
 a phone screenshot of 0.127.0 on the VM (Gammel nisse's Voice: "Young boy", "Making Gammel nisse's voice - about ten

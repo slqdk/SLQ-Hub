@@ -3069,6 +3069,26 @@ routing), and the system prompt says what each costs.
     is the language its voice is made in, its accent (`voice_language`, the
     languages `VOICE_SAMPLE` has: Danish, English; Danish unless chosen),
     and the one it was made in (`voice_made_in`).
+  - **One character without a LoRA is combined** (0.128.0). Søren, with
+    an export: "Jeg syntes ikke den brugte den nisse jeg havde castet?"
+    Auto combined only shots with two or more characters; a shot of one
+    got its LoRA - and with none, nothing of the character but the words:
+    his young nisse came out old and bearded in every shot (the name
+    "Gammel nisse", the writer's "a tiny gnome ... beard textures"). Now
+    `method_of`: Auto combines a lone character without a LoRA whose sheet
+    is made - from its sheet and the set's picture, as a group shot; with a
+    LoRA, a new picture with it as before; no sheet yet, a new picture. The
+    method is in the keyframe's stamp, so shots made before are "before a
+    change". The view says what Auto means for each shot (`method_auto`).
+    The storyboard's picture rule: the characters by their names, never
+    how they look - that comes from the cast's pictures. Beside it:
+    `talk_state` "silent" - a shot that is not a talking shot, with a line
+    of someone in the picture, while a speech-to-video model is there: the
+    page says their lips will not move (his shots 1-2). The listening check
+    (`letters`, the speech service) spells digits out in Danish
+    (`da_number`, up to 999 999) before it compares: Røst's recogniser
+    writes "20" for "tyve", and his line was spoken three times for it. The
+    export carries the sheets and set pictures of those in its shots.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

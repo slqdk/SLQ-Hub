@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.128.0 - 2026-12-05
+
+- Movies: a shot with one character who has no LoRA yet is combined from
+  that character's sheet and the set's picture (Auto), so they look as on
+  their sheet - not made from words, where a "nisse" became an old bearded
+  one. Keyframes made before are from before a change: Produce Now makes
+  them again. The shot's Keyframe from says what Auto means for it.
+- The storyboard's writer calls the characters by name and no longer
+  describes how they look (age, beard, clothes) - that comes from the cast.
+- A shot where someone in the picture speaks, but that is not a talking
+  shot, says so under Talking shot: their lips will not move.
+- Spoken lines: the listening check hears numbers as words - "tyve" heard
+  as "20" is no longer a mistake that speaks the line again.
+- The episode export carries the sheets and set pictures its keyframes are
+  combined from.
+
 ## 0.127.1 - 2026-12-05
 
 - Movies -> Characters: a character's voice says which language it is

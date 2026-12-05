@@ -125,7 +125,9 @@ For each shot:
 - set: one of the sets' names, or "".
 - characters: the cast names in the picture (most shots one or two).
 - picture: the shot's first frame, for the picture model, in English: who is where, their pose and expression, what
-  they hold, the framing (close-up, medium or wide shot) and the light. Concrete; no camera movement here.
+  they hold, the framing (close-up, medium or wide shot) and the light. Concrete; no camera movement here. Call the
+  characters by their names and do not describe how they look - age, face, hair, beard, clothes come from the cast's
+  own pictures.
 - motion: what moves in the shot and how the camera moves, in English, simple and small - the video model starts
   from the picture.
 - sound: the sound effects heard in the shot, in English, short and concrete (a fridge door opens, a cat meows) - no
@@ -174,10 +176,15 @@ def env_of(series: dict, env: dict | None = None) -> dict:
 
 
 def method_of(series: dict, shot: dict) -> str:
-    """auto: combined from the pictures when two or more characters are in the shot, else a new picture."""
+    """auto: combined from the pictures when two or more characters are in the shot, or one without a LoRA whose sheet
+    is made (0.128.0) - else a new picture, with the one character's LoRA. Søren's "Gammel nisse", not trained yet,
+    was made from words alone in each shot: an old bearded nisse, not the young one on his sheet."""
     m = shot.get("method") or "auto"
     if m == "auto":
-        return "combine" if len(shot.get("characters") or []) >= 2 else "new"
+        cast = [c for c in (_by_id(series["cast"], cid) for cid in shot.get("characters") or []) if c]
+        if len(cast) >= 2 or (len(cast) == 1 and not cast[0].get("lora") and cast[0].get("sheet")):
+            return "combine"
+        return "new"
     return m
 
 
@@ -391,6 +398,7 @@ def view(series: dict, env: dict | None = None) -> dict:
             sh["clip_state"] = clip_state(series, o, env)
             sh["method_used"] = plan(series, o, env)["method"]
             sh["method_wanted"] = method_of(series, o)
+            sh["method_auto"] = method_of(series, {**o, "method": "auto"})      # what Auto means for it (0.128.0)
             sh["missing"] = missing(series, o) if sh["method_wanted"] == "combine" else []
             sh["lines"] = lines_view(series, o, placed, env)
             sh["sfx_state"] = C.sfx_state(o, env)

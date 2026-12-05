@@ -200,6 +200,7 @@ async def test_the_storyboard_comes_from_the_chat_model_held_to_the_series(signe
     assert [(sh["method_wanted"], sh["method_used"]) for sh in shots] == [("new", "new"), ("combine", "new"),
                                                                           ("new", "new")]
     assert shots[1]["missing"] == ["Køkken", "Far", "Mor"]
+    assert [sh["method_auto"] for sh in shots] == ["new", "combine", "new"]   # what "Auto" means for each (0.128.0)
     assert e["progress"] == {"shots": 3, "seconds": 19.0, "approved": False, "keyframes": 0, "clips": 0, "kept": 0,
                              "preview": "none", "lines": 2, "spoken": 0, "effects": 2, "effects_made": 0,
                              "final": "none", "final_why": "", "total": 21.5,
@@ -452,6 +453,21 @@ def test_the_join_command_and_the_plans():
     series["cast"][1]["sheet"] = ""
     assert S.plan(series, shot)["method"] == "new"                      # nothing to combine from
     assert re.fullmatch(r"[0-9a-f]{16}", p["stamp"])
+    # 0.128.0: one character without a LoRA is combined from its sheet - and the set's picture - not made from words
+    # (Søren's "Gammel nisse" came out an old bearded nisse in every shot); one with a LoRA: a new picture with it
+    series["cast"][1]["sheet"] = "cast/c2-a-1.png"
+    series["sets"][0]["picture"] = "sets/k1-b-1.png"
+    alone = S.new_shot(picture="Mor waves", characters=["c2"], set="k1")
+    p = S.plan(series, alone)
+    assert (p["method"], p["refs"], p["loras"]) == ("combine", ["sets/k1-b-1.png", "cast/c2-a-1.png"], [])
+    assert p["prompt"].startswith("Picture 1 shows the place, Køkken. Picture 2 is Mor. Make one new picture of that "
+                                  "place with them in it: Mor waves.")
+    series["cast"][1]["lora"] = "mor-lora"
+    p = S.plan(series, alone)
+    assert (p["method"], p["refs"], p["loras"]) == ("new", [], [{"id": "mor-lora", "strength": 1.0}])
+    series["cast"][1].update(lora="", sheet="")
+    assert S.plan(series, alone)["method"] == "new"                     # no sheet yet: from words
+    assert S.plan(series, S.new_shot(picture="The kitchen", characters=[], set="k1"))["method"] == "new"
 
 
 async def test_what_the_review_found(signed_in, app, fakes):

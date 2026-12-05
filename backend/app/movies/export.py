@@ -61,6 +61,17 @@ def _media(series: dict, episode: dict) -> list[dict]:
     for n, sh in enumerate(episode["shots"], 1):
         add(f"shot {n}'s keyframe", f"files/shot{n}/keyframe{_ext(sh.get('keyframe') or '')}", sh.get("keyframe"), 4)
         add(f"shot {n}'s effect", f"files/shot{n}/effect.mp3", (sh.get("sfx") or {}).get("file"), 5)
+    # 0.128.0: what the keyframes are made from - the sheets of those in the shots, the sets' pictures
+    in_shots = {cid for sh in episode["shots"] for cid in sh.get("characters") or []}
+    places = {sh.get("set") for sh in episode["shots"] if sh.get("set")}
+    for c in series.get("cast") or []:
+        if c.get("id") in in_shots and c.get("sheet"):
+            add(f"{c.get('name')}'s sheet", f"files/cast/{_slug(c.get('name') or c['id'])}{_ext(c['sheet'])}",
+                c["sheet"], 5)
+    for k in series.get("sets") or []:
+        if k.get("id") in places and k.get("picture"):
+            add(f"the set {k.get('name')}", f"files/sets/{_slug(k.get('name') or k['id'])}{_ext(k['picture'])}",
+                k["picture"], 5)
     add("the theme", "files/theme.mp3", C.theme_of(series)["file"], 6)
     whos = {ln.get("who") for sh in episode["shots"] for ln in sh.get("lines") or []}
     for c in series.get("cast") or []:
@@ -240,5 +251,6 @@ talking.json        each talking shot: where the speaker's lines start in its vo
                     video graph as the Hub builds it now with the clip's seed and size
 logs/comfyui.txt    ComfyUI's recent log
 files/              {mb} MB of media: shot<n>/ (line takes, the clip, the keyframe, the effect),
-                    the film, the theme, voices/ (the voices made from words), the preview
+                    the film, cast/ and sets/ (the pictures keyframes are combined from), the
+                    theme, voices/ (the voices, made from words or real), the preview
 """

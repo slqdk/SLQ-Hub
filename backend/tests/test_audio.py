@@ -878,7 +878,13 @@ def test_the_check_hears_a_cut_end_and_lets_a_sloppy_good_take_pass():
     assert not S.heard_against("Det bliver mørkt.", "det bliver vagt")["ok"]
     assert not S.heard_against("Velkommen hjem.", "")["ok"]                    # nothing heard
     assert S.heard_against("...", "hm")["ok"]                                    # nothing to hear
-    assert S.letters("Æble-GRØD, 2 skåle!") == "æblegrødskåle"
+    assert S.letters("Æble-GRØD, 2 skåle!") == "æblegrødtoskåle"
+    # 0.128.0: numbers heard as digits - Søren's line was heard as "... kun 20 år" and spoken three times
+    assert S.heard_against("Hej! Jeg er Gammel nisse, og jeg er kun tyve år!",
+                           "hej jeg er gammel nisse og jeg er kun 20 år")["ok"]
+    assert [S.da_number(n) for n in (0, 1, 17, 20, 21, 45, 99, 100, 101, 250, 1000, 2026)] == [
+        "nul", "en", "sytten", "tyve", "enogtyve", "femogfyrre", "nioghalvfems", "hundrede", "hundrede og en",
+        "to hundrede og halvtreds", "tusind", "to tusind og seksogtyve"]
     # a last word of one or two letters is judged with the word before it
     assert not S.heard_against("Kom hjem til os.", "kom hjem t")["ok"]
 

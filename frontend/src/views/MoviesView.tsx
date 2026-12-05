@@ -331,8 +331,8 @@ function Members({ series, options, kind, act }: { series: Series; options: Movi
   return (
     <>
       <p className="small faint">{kind === "cast"
-        ? "Each character's sheet - the whole figure, front on - is what shots with several characters are combined from. A character with a LoRA gets it in every shot of their own."
-        : "A picture of each place, empty: shots with several characters are combined from it and the characters' sheets."}</p>
+        ? "Each character's sheet - the whole figure, front on - is what its shots are combined from: shots with several characters, and its own until it has a LoRA. A character with a LoRA gets it in every shot of their own."
+        : "A picture of each place, empty: shots combined from the characters' sheets are made in it."}</p>
       {items.map((it) => <MemberCard key={it.id} series={series} options={options} kind={kind} item={it} act={act} />)}
       {kind === "cast" && (
         <div className="row mv-new">
@@ -1145,7 +1145,7 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
               </select></label>
             <label className="field grow"><span>Keyframe from</span>
               <select className="select" value={sh.method} onChange={(ev) => patch({ method: ev.target.value })}>
-                <option value="auto">Auto ({sh.characters.length >= 2 ? "combined" : "a new picture"})</option>
+                <option value="auto">Auto ({sh.method_auto === "combine" ? "combined" : "a new picture"})</option>
                 <option value="new">A new picture</option>
                 <option value="combine">The set and the sheets combined</option>
               </select></label>
@@ -1170,7 +1170,7 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
             <label className="check small"><input type="checkbox" checked={sh.talk} disabled={clipping}
               onChange={(ev) => patch({ talk: ev.target.checked })} />
               <span>Talking shot - the clip moves the speaker's lips with the lines</span></label>
-            {sh.talk && <div className={`small ${sh.talk_state === "ready" ? "faint" : "warn-text"}`}>{talkText(sh)}</div>}
+            {(sh.talk || sh.talk_state === "silent") && <div className={`small ${sh.talk_state === "ready" ? "faint" : "warn-text"}`}>{talkText(sh)}</div>}
           </div>
         </div>
         <div className="stack mv-shot-media">

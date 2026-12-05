@@ -178,9 +178,35 @@ def max_tokens(text: str) -> int:
 
 # ---------------------------------------------------------------- the check (0.118.0)
 
+DA_ONES = ("nul", "en", "to", "tre", "fire", "fem", "seks", "syv", "otte", "ni", "ti", "elleve", "tolv", "tretten",
+           "fjorten", "femten", "seksten", "sytten", "atten", "nitten")
+DA_TENS = ("", "", "tyve", "tredive", "fyrre", "halvtreds", "tres", "halvfjerds", "firs", "halvfems")
+
+
+def da_number(n: int) -> str:
+    """A number in Danish words (0.128.0): the check's recognition writes "20" where "tyve" was said - Søren's "Jeg er
+    kun tyve år" was heard as "... kun 20 år", judged cut short and spoken three times."""
+    if n < 20:
+        return DA_ONES[n]
+    if n < 100:
+        tens, one = divmod(n, 10)
+        return DA_TENS[tens] if not one else f"{DA_ONES[one]}og{DA_TENS[tens]}"
+    if n < 1000:
+        hundreds, rest = divmod(n, 100)
+        head = "hundrede" if hundreds == 1 else f"{DA_ONES[hundreds]} hundrede"
+        return head if not rest else f"{head} og {da_number(rest)}"
+    if n < 1_000_000:
+        thousands, rest = divmod(n, 1000)
+        head = "tusind" if thousands == 1 else f"{da_number(thousands)} tusind"
+        return head if not rest else f"{head} {'og ' if rest < 100 else ''}{da_number(rest)}"
+    return str(n)
+
+
 def letters(text: str) -> str:
-    """Only the letters, lower case: the recognition joins and splits words and leaves out punctuation."""
+    """Only the letters, lower case: the recognition joins and splits words and leaves out punctuation; numbers in
+    digits as their Danish words (the check is Danish: Røst v3's recognition)."""
     import unicodedata
+    text = re.sub(r"\d{1,6}", lambda m: f" {da_number(int(m.group()))} ", text)
     return re.sub(r"[^a-zæøåäöüéèáàíóúýþð]", "", unicodedata.normalize("NFC", text.lower()))
 
 

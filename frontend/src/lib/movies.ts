@@ -42,12 +42,12 @@ export interface Line {
 }
 /** 0.112.0, a talking shot's state: off; no_model (no speech-to-video model downloaded); no_speaker (nobody in the
  *  picture has a line); unspoken (the speaker's lines are not all spoken); ready. */
-export type TalkState = "off" | "no_model" | "no_speaker" | "unspoken" | "ready";
+export type TalkState = "off" | "silent" | "no_model" | "no_speaker" | "unspoken" | "ready";
 export interface Shot {
   id: string; seconds: number; set: string; characters: string[]; method: string; picture: string; motion: string;
   sound: string; lines: Line[]; variants: Variant[]; keyframe: string; keyframe_state: ResultState;
   clip: Clip | null; clip_state: ResultState; takes: Clip[];
-  method_used: string; method_wanted: string; missing: string[];
+  method_used: string; method_wanted: string; method_auto: string; missing: string[];
   keyframe_error?: string; clip_error?: string;     // why the pictures or the clip failed (until they are made)
   sfx: { file: string; seconds: number; made: number } | null;
   sfx_state: ResultState | "unwanted";                // unwanted: no sound written
@@ -278,6 +278,8 @@ export function andList(items: (string | number)[]): string {
 /** What a talking shot's clip will be (0.112.0), for the line under its tick box. */
 export function talkText(sh: Shot): string {
   switch (sh.talk_state) {
+    case "silent": return `${sh.speaker} speaks in this shot, but the lips do not move: tick Talking shot to move them `
+      + "(best facing the camera, close or medium).";
     case "no_model": return "No speech-to-video model is downloaded (Settings -> Models): the clip is made without lip sync.";
     case "no_speaker": return "Nobody in the picture has a line: the clip is made without lip sync.";
     case "unspoken": return `Speak ${sh.speaker}'s lines first - the clip moves the lips with them.`;
