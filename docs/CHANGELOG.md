@@ -11,7 +11,8 @@
   What you say goes into the chat as your message ("Said in Talk"), and the
   model answers in short spoken sentences, with its tools as in any chat.
   The bar shows what each step took. A headset keeps its voice out of the
-  microphone.
+  microphone. Open the Hub at its https address: browsers give the
+  microphone only to a secure page (Talk says so).
 - Settings -> Models -> Sound, music and speech: Moonshine Streaming Small
   and Medium (Talk's ear) and Pocket TTS (its voice). Settings -> Assistant
   -> Sound: which ear Talk uses.

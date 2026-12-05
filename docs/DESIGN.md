@@ -3435,6 +3435,9 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   new ChatView: the words and their times are carried there (a module
   variable, 30 s) and Talk goes on there, from the words.
 - A persona that reads aloud (0.74.0) does not read a Talk answer again.
+- **https only.** Browsers give the microphone only to a secure context
+  (https, or localhost): on the LAN's plain http address Talk says to open
+  the Hub at its https address instead of failing on `mediaDevices`.
 - **The owner's.** A person's chats are on her device (PersonApp has no
   Talk, and `/hub/api/talk` is not among MEMBER_ROUTES).
 - **Settings.** Settings -> Assistant -> Sound -> "Talk: hearing what you

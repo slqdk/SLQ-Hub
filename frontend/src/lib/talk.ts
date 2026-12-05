@@ -212,6 +212,10 @@ export class Talk {
 
   async start(): Promise<void> {
     this.set("starting");
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("The browser gives the microphone only to a page opened over https: open the Hub at its https "
+        + "address.");
+    }
     this.ctx = new AudioContext();
     await this.ctx.resume();
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true,
