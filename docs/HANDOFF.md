@@ -4,7 +4,26 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-04, at 0.120.0)
+## Next session - start here (written 2026-12-05, at 0.120.1)
+
+**0.120.1 (2026-12-05): 0.120.0 did not start on the VM - fixed, pushed, not yet installed.** Søren updated at
+06:45 from **0.115.4** (so 0.115.5 to 0.120.0 never ran on the VM: every "pushed, not yet installed" below still
+holds). `update.sh` built 0.120.0, started it, got no answer in 300 s and put 0.115.4 back. The hub log
+(`/srv/slq-hub/update.log`): every request, /hub/api/health included, failed in `fastapi/telemetry/_asgi.py` with
+"TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were
+given". Cause, reproduced here: FastAPI 0.159.1 (pinned) requires `opentelemetry-api>=1.44.0` (not pinned); 1.46.0
+(PyPI 2026-12-04 17:20 UTC) made `get_logger`'s arguments after the name keyword-only, and FastAPI's native
+telemetry - on by default - calls it with three positional ones whenever it takes the logger provider for a
+configured one, which with 1.46.0 it does. 1.46.1 (21:25 UTC) put the positional arguments back; the VM's build
+got 1.46.0. Fixed twice: `FastAPI(telemetry=TELEMETRY_OFF)` (tracing, metrics, logs, operation spans off - with
+1.46.0 installed that answers 200 here, the default raised the same TypeError), and `backend/requirements.lock`
+(every package pinned, `uv pip compile` for Python 3.12 / manylinux x86_64; opentelemetry-api 1.45.0, as tested)
+which the Dockerfile installs; the whole suite ran in a fresh environment made from the lock (857 passed, 23
+skipped - after one disk-dependent Qwen4 test was made independent of this machine's free disk). The speech image's
+requirements.txt gained the 20 dependencies it left to pip (typer, httpx, sympy, ...; `uv pip compile` adds only
+torch, which the Dockerfile installs). `tests/test_lock.py` checks the Dockerfile, the lock against
+requirements.txt, and the telemetry. Søren also grew the VM's disk by 100 GB (07:07) - not yet seen whether the
+root filesystem grew (cloud image: cloud-init's growpart does it at boot; live: growpart + resize2fs).
 
 **0.120.0 (2026-12-04): Movies - voices made from words, a mood per line - pushed, not yet installed.** Step 2 of
 the VoxCPM2 work. Built: `style.speech_model` (validated against the downloaded speech models; `audio_env` and

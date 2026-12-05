@@ -43,6 +43,9 @@ async def _startup(hub: Hub) -> None:
             log.warning("could not preload %s: %s", default, exc)
 
 
+TELEMETRY_OFF = {"tracing": False, "metrics": False, "logs": False, "operation_spans": False}
+
+
 def create_app(env: Env | None = None, transports: Transports | None = None, startup: bool = True) -> FastAPI:
     env = env or load_env()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -71,8 +74,11 @@ def create_app(env: Env | None = None, transports: Transports | None = None, sta
             if t and not t.done():
                 t.cancel()
 
+    # FastAPI's own OpenTelemetry (on by default since 0.15x) is off: the Hub exports no telemetry, and
+    # opentelemetry-api 1.46.0 (2026-12-04) broke every request through it - "get_logger() takes 1 positional
+    # argument" - so 0.120.0 did not start on the VM (0.120.1). TELEMETRY_OFF is checked by a test.
     app = FastAPI(title="SLQ Hub", version=env.version, lifespan=lifespan, docs_url=None, redoc_url=None,
-                  openapi_url=None)
+                  openapi_url=None, telemetry=TELEMETRY_OFF)
     app.state.hub = hub
 
     from .ui import (auth_routes, help_routes, people_routes, system_routes, update_routes, upload_routes,

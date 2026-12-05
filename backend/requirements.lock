@@ -1,0 +1,170 @@
+# Every package the Hub image installs, pinned as tested (0.120.1). Made from requirements.txt with:
+#   uv pip compile requirements.txt -o requirements.lock --python-version 3.12 \
+#       --python-platform x86_64-manylinux_2_28 --no-header
+# then the tests run in a fresh environment installed from it. MediaPipe comes on top, --no-deps (Dockerfile).
+absl-py==2.5.1
+    # via -r requirements.txt
+annotated-doc==0.0.7
+    # via fastapi
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via
+    #   httpx
+    #   starlette
+    #   watchfiles
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+    #   trafilatura
+charset-normalizer==3.5.3
+    # via
+    #   htmldate
+    #   trafilatura
+click==8.5.1
+    # via uvicorn
+courlan==1.5.0
+    # via trafilatura
+dateparser==1.5.1
+    # via htmldate
+et-xmlfile==2.0.0
+    # via openpyxl
+fastapi==0.159.1
+    # via -r requirements.txt
+flatbuffers==25.12.19
+    # via
+    #   -r requirements.txt
+    #   onnxruntime
+h11==0.16.0
+    # via
+    #   httpcore
+    #   uvicorn
+htmldate==1.11.0
+    # via trafilatura
+httpcore==1.0.9
+    # via httpx
+httptools==0.9.0
+    # via uvicorn
+httpx==0.28.1
+    # via -r requirements.txt
+idna==3.21
+    # via
+    #   anyio
+    #   httpx
+justext==4.0.1
+    # via trafilatura
+lxml==6.2.1
+    # via
+    #   htmldate
+    #   justext
+    #   lxml-html-clean
+    #   python-docx
+    #   python-pptx
+    #   trafilatura
+lxml-html-clean==0.4.7
+    # via lxml
+networkx==3.7
+    # via pymupdf
+numpy==2.5.4
+    # via
+    #   -r requirements.txt
+    #   onnxruntime
+    #   pymupdf
+    #   trimesh
+onnxruntime==1.32.0
+    # via pymupdf
+openpyxl==3.1.5
+    # via -r requirements.txt
+opentelemetry-api==1.45.0
+    # via
+    #   -r requirements.txt
+    #   fastapi
+packaging==26.4
+    # via onnxruntime
+pillow==13.0.0
+    # via
+    #   -r requirements.txt
+    #   python-pptx
+protobuf==7.36.2
+    # via onnxruntime
+psutil==7.2.2
+    # via pymupdf
+pydantic==2.14.1
+    # via
+    #   -r requirements.txt
+    #   fastapi
+pydantic-core==2.50.1
+    # via pydantic
+pymupdf==2.0
+    # via -r requirements.txt
+pymupdf-layout==2.0
+    # via pymupdf
+pymupdf4llm==2.0
+    # via pymupdf
+python-dateutil==4.0.0
+    # via
+    #   dateparser
+    #   htmldate
+python-docx==1.2.0
+    # via -r requirements.txt
+python-dotenv==1.2.4
+    # via uvicorn
+python-multipart==0.0.32
+    # via -r requirements.txt
+python-pptx==1.0.2
+    # via -r requirements.txt
+pytz==2026.6
+    # via dateparser
+pyyaml==6.0.4
+    # via
+    #   pymupdf
+    #   uvicorn
+regex==2026.12.2
+    # via dateparser
+starlette==1.9.0
+    # via
+    #   -r requirements.txt
+    #   fastapi
+tabulate==0.10.0
+    # via pymupdf
+trafilatura==2.3.1
+    # via -r requirements.txt
+trimesh==5.2.0
+    # via -r requirements.txt
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   fastapi
+    #   opentelemetry-api
+    #   pydantic
+    #   pydantic-core
+    #   python-docx
+    #   python-pptx
+    #   starlette
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via
+    #   fastapi
+    #   pydantic
+tzdata==2026.6
+    # via python-dateutil
+tzlocal==5.4.5
+    # via dateparser
+urllib3==2.8.0
+    # via
+    #   courlan
+    #   htmldate
+    #   trafilatura
+uvicorn==0.54.0
+    # via -r requirements.txt
+uvloop==0.23.0
+    # via uvicorn
+watchfiles==1.3.0
+    # via uvicorn
+websockets==17.3
+    # via
+    #   -r requirements.txt
+    #   uvicorn
+xlsxwriter==3.3.5
+    # via python-pptx

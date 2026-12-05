@@ -21,7 +21,10 @@ Read `docs/DESIGN.md` (decisions) and `docs/HANDOFF.md` (current state) first.
 - `install.sh`, `update.sh` — run inside the VM (root).
 - `deploy/` — compose file, env example, SearXNG settings, firewall unit.
 - `services/llm|comfyui|sandbox` — the non-Hub container images.
-- `backend/` — FastAPI app (`app/`) and tests (`tests/`).
+- `backend/` — FastAPI app (`app/`) and tests (`tests/`). The image installs
+  `backend/requirements.lock` (every package pinned); after changing
+  `requirements.txt`, make the lock again (the command is at its top) and run
+  the tests in a fresh environment installed from it.
 - `frontend/` — React + TypeScript + Vite.
 
 ## Checks before every push

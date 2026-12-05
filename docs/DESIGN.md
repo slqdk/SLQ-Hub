@@ -2922,6 +2922,16 @@ routing), and the system prompt says what each costs.
     description to another model is refused, a style left out with a note.
     `SPEECH_VOXCPM_DTYPE=float32` is there for CPUs where bf16 is slow (no
     native bf16: Zen 3), at about 10.5 GB.
+  - **Pinned images** (0.120.1). The Hub image installs
+    `backend/requirements.lock`, every package at the version the tests ran
+    with (`requirements.txt` names the direct ones; the lock is made from it
+    with `uv pip compile`, its command at its top); the speech image's
+    requirements.txt lists its packages' dependencies too. 0.120.0's rebuild
+    took opentelemetry-api 1.46.0, released hours before, whose
+    `get_logger` takes no positional arguments, and FastAPI 0.159.1's
+    built-in telemetry - on by default - calls it with three on every
+    request: every request failed with a TypeError and the update was
+    undone. FastAPI's telemetry is off too (`TELEMETRY_OFF`).
   - **Movies' voices from words** (0.120.0). A series may name its own voice
     model (`style.speech_model`, "" Settings' choice; part of every line's
     stamp as before). With one that designs (VoxCPM2), a character's

@@ -4,6 +4,7 @@ token needs its rows: the GGUFs put it in a part of its own, which the dialog le
 llama-server is told to keep it off the card. Qwen4 needs llama.cpp from 3 December 2026 (b12973)."""
 from __future__ import annotations
 
+import shutil
 import struct
 from pathlib import Path
 
@@ -240,9 +241,11 @@ def test_what_a_token_adds_to_the_cache_and_how_the_experts_split():
     assert part["tensors"] is None and part["kv"]["qwen4exp.block_count"] == 41 and gguf.moe_shape(part) is None
 
 
-async def test_a_long_context_with_experts_in_ram_and_a_smaller_cache(signed_in, app, fakes):
+async def test_a_long_context_with_experts_in_ram_and_a_smaller_cache(signed_in, app, fakes, monkeypatch):
     hub = app.state.hub
     qwen4_repo(fakes)
+    real = shutil.disk_usage                 # 37 GB to fetch: not this machine's free disk deciding the test (0.120.1)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: real(p)._replace(free=500 * 1024**3))
     body = {"repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
             "mmproj": "mmproj-F16.gguf", "id": "qwen4-1m", "name": "Qwen4 1M", "ctx": 1_048_576, "tools": True,
             "thinking": True, "cache_type": "q4_0", "cpu_moe": 12}

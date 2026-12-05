@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.120.1 - 2026-12-05
+
+- The update to 0.120.0 did not start (the updater put the previous version
+  back): a new release of a library FastAPI uses (opentelemetry-api 1.46.0,
+  out the afternoon before) broke every request in the rebuilt Hub. FastAPI's
+  own telemetry is now off - the Hub sends none - and every Python package of
+  the Hub and of the speech service is pinned to the versions tested, so a
+  rebuild cannot pick up such a release again.
+
 ## 0.120.0 - 2026-12-04
 
 - Movies: a series chooses its own voice model on the Look tab (Settings'

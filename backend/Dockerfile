@@ -19,8 +19,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY backend/requirements.txt /app/requirements.txt
-RUN pip install -r /app/requirements.txt
+# Every package pinned (0.120.1): requirements.txt names what the Hub uses, requirements.lock is all of it as tested -
+# an unpinned dependency's new release (opentelemetry-api 1.46.0) once broke every request after a rebuild.
+COPY backend/requirements.lock /app/requirements.lock
+RUN pip install -r /app/requirements.lock
 # The picture check's hand count (app/agent/hand_count.py), on the CPU: MediaPipe without the OpenCV and matplotlib it
 # only draws with, and its hand model at a fixed version. libegl1 and libgles2 are what its library links to.
 RUN pip install --no-deps mediapipe==1.2.2 \
