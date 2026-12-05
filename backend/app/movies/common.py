@@ -70,6 +70,35 @@ class MovieError(Exception):
         self.status = status
 
 
+PICTURE_MAX = 30 * 1024 * 1024             # a picture of one's own
+PICTURE_SIDE = 1536                        # kept at most this a side
+
+
+def own_picture(data: bytes, n: int | None = None) -> bytes:
+    """A picture of one's own as PNG - a character's (0.111.0; several, 0.129.0), a set's (0.129.0): upright as its
+    EXIF says, at most PICTURE_SIDE a side, 256 px at least. n: its place among several, for the refusal."""
+    import io
+
+    from PIL import Image, ImageOps
+    which = f"Picture {n}" if n else "The picture"
+    if len(data) > PICTURE_MAX:
+        raise MovieError(f"{which} is larger than 30 MB.", 413)
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((PICTURE_SIDE, PICTURE_SIDE), Image.LANCZOS)
+            if min(img.size) < 256:
+                raise MovieError(f"{which} is too small ({img.size[0]}x{img.size[1]}) - 512 px at least.")
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return buf.getvalue()
+    except MovieError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - PIL raises many kinds
+        what = f"{which} could not" if n else "That could not"
+        raise MovieError(f"{what} be read as a picture ({exc.__class__.__name__}).") from exc
+
+
 def _now() -> int:
     return int(time.time())
 

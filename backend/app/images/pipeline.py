@@ -300,7 +300,9 @@ class ImagePipeline:
     async def edit(self, prompt: str, images: list[bytes], seed: int | None = None, fast: bool = False,
                    model: str | None = None, steps: int | None = None, ticket: Ticket | None = None,
                    owner: str = "web", priority: str = "interactive", on_progress=None, count: int = 1,
-                   loras: list | None = None) -> list[dict]:
+                   loras: list | None = None, size: tuple[int, int] | None = None) -> list[dict]:
+        """A change of the pictures (the first is the one changed; the others are read as references too). The
+        result has the first picture's size - or `size` (0.129.0), made at that size and not fitted to it."""
         s = self.hub.settings.get("images")
         model = self.chosen(model)
         if "edit" not in abilities(self.entry(model)):   # ERNIE, Z-Image, Chroma, SDXL only generate
@@ -319,13 +321,13 @@ class ImagePipeline:
             if fam in W.KLEIN_FILES:                        # a change: 4 steps as ever, the base model its own
                 own = entry.get("settings") or {}
                 graph = W.klein_edit(prompt, names, sd, steps=steps or int(own.get("steps") or 4),
-                                     files=W.klein_files(entry), cfg=float(own.get("cfg") or 1.0))
+                                     files=W.klein_files(entry), cfg=float(own.get("cfg") or 1.0), size=size)
             else:
                 graph = W.qwen_edit(prompt, names, sd, steps=steps or int(s.get("steps", 25)),
-                                    cfg=float(s.get("cfg", 1.0)), turbo=model.endswith("turbo"))
+                                    cfg=float(s.get("cfg", 1.0)), turbo=model.endswith("turbo"), size=size)
             out = await self._run(W.with_loras(graph, lora_nodes), ticket, owner, priority, f"edit: {prompt[:60]}",
                                   on_progress)
-            out, source = _fit(out, images[0])
+            out, source = (out, tuple(size)) if size else _fit(out, images[0])
             for item in self._save(out, "edited"):
                 results.append({**item, "seed": sd, "model": model, "source": source, **extra})
         return results

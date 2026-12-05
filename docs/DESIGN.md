@@ -3089,6 +3089,32 @@ routing), and the system prompt says what each costs.
     (`da_number`, up to 999 999) before it compares: Røst's recogniser
     writes "20" for "tyve", and his line was spoken three times for it. The
     export carries the sheets and set pictures of those in its shots.
+  - **Pictures of one's own** (0.129.0). Søren, on a character's anchor:
+    "Hvis nu jeg har et par halvdårlige billeder af en person/dyr/nisse jeg
+    gerne vil bruge i den her sammenhæng.. Er det så muligt? Altså at vælge
+    mere end et billede [fra] computeren?" - and on a series' Sets: "Jeg
+    skal også kunne indsætte billeder her. altså et billede pr sæt". A
+    character keeps up to `OWN_MAX` (4) pictures of its owner's own (`own`:
+    pics/own-<hex>.png, each with its `photo` flag), read by `own_picture`
+    (common.py: upright as EXIF says, at most 1536 a side - shared with the
+    sets). One is used as it is (`pick_anchor` takes a candidate or one of
+    one's own); or casting makes the four from them all: a change of every
+    one (`own_prompt`: "Pictures 1, 2 and 3 show the same figure ... Make
+    one new, clear and sharp picture of exactly this figure", the style
+    kept - a photo stays a photo), upright at CAST_SIZE. With pictures of
+    one's own the words are not needed. A photo of a real person makes the
+    character private, and the pictures made from it carry `photo`, so an
+    anchor chosen among them does too. Only those who may change the
+    character see its own pictures. A set takes one picture of one's own
+    (`own_set_picture`): first among its variants and chosen, stamp `OWN`,
+    so its words never make it "before a change"; a new one takes the
+    place of the one before; `_replace` (Produce Now) keeps it. The change
+    (`ImagePipeline.edit`) got `size`: klein's latent and scheduler (or
+    Qwen's empty latent) at that size, not fitted to the first picture -
+    the casting's anchors upright, and Movies' combined keyframes in the
+    series' format whatever comes first (before, a combined shot without a
+    set picture came out in the shape of the first sheet - a character's
+    portrait anchor in a landscape series).
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

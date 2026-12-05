@@ -74,3 +74,22 @@ async def test_the_tools_give_the_original_size_and_say_so(signed_in, app, fakes
     assert cut["ok"] and "(PNG with transparency, 768x512 px, the original's size)" in cut["text"], cut["text"]
     assert edit["ok"] and "ready with Qwen-Image 2.1 (1, 768x512 px, the original's size)" in edit["text"], edit["text"]
     assert _open((folder / "ball-cutout.png").read_bytes()).size == (768, 512)
+
+
+def test_a_change_made_at_a_size_of_its_own():
+    """0.129.0: a change at a given size - a Movies keyframe in the series' format, a character's anchor upright -
+    whatever the shape of the pictures it is made from; without one, the first picture's shape as before."""
+    from app.images import workflows as W
+
+    def kinds(g: dict, kind: str) -> list[dict]:
+        return [n["inputs"] for n in g.values() if n["class_type"] == kind]
+    g = W.klein_edit("x", ["a.png", "b.png"], 1, size=(896, 1152))
+    assert [(n["width"], n["height"]) for n in kinds(g, "EmptyFlux2LatentImage")] == [(896, 1152)]
+    assert not kinds(g, "GetImageSize") and len(kinds(g, "ReferenceLatent")) == 4      # both, positive and negative
+    assert [(n["width"], n["height"]) for n in kinds(g, "Flux2Scheduler")] == [(896, 1152)]
+    g = W.klein_edit("x", ["a.png"], 1)
+    assert kinds(g, "EmptyFlux2LatentImage")[0]["width"] == ["15", 0] and kinds(g, "GetImageSize")
+    g = W.qwen_edit("x", ["a.png", "b.png"], 1, size=(896, 1152))
+    assert [(n["width"], n["height"]) for n in kinds(g, "EmptyLatentImage")] == [(896, 1152)]
+    assert kinds(g, "KSampler")[0]["latent_image"] == ["6", 0]
+    assert kinds(W.qwen_edit("x", ["a.png"], 1), "KSampler")[0]["latent_image"] == ["5", 2]

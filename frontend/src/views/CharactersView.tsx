@@ -155,8 +155,8 @@ function ListPage({ list, act, reload }: { list: CharacterList; act: Act; reload
       <label className="field"><span>How it looks</span>
         <textarea className="textarea" rows={3} value={look} maxLength={600} onChange={(e) => setLook(e.target.value)}
           placeholder="a little Christmas nisse boy, pointed elf ears, red felt hat with a bell, grey knitted scarf, red sweater - photo-real" />
-        <small>Its look and its style (photo-real, a 2D cartoon ...). You can also start from a picture of your own on
-          its page.</small></label>
+        <small>Its look and its style (photo-real, a 2D cartoon ...). You can also start from pictures of your own on
+          its page - a few, half good ones too.</small></label>
       <div className="row"><button className="btn primary" disabled={!name.trim()} onClick={create}><Plus size={15} /> New character</button></div>
       <h3>Yours</h3>
       {list.mine.length === 0 ? <Empty>No characters of yours yet.</Empty>
@@ -323,57 +323,90 @@ function AnchorSection({ c, act, edit, onStop }: { c: Character; act: Act; edit:
   const input = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState(false);
   const [sending, setSending] = useState(false);
-  const upload = async (file: File) => {
+  const own = c.own ?? [];
+  const room = c.own_max - own.length;
+  // 0.129.0: pictures of one's own - several at once, up to own_max; one used as it is, or four made from them all
+  const add = async (files: File[]) => {
     const form = new FormData();
-    form.append("file", file);
+    files.forEach((f) => form.append("files", f));
     form.append("photo", photo ? "true" : "false");
     setSending(true);
-    await act(() => api(`${base}/picture`, { form }), "The picture is the anchor now");
+    await act(() => api(`${base}/own`, { form }), files.length > 1 ? "Your pictures are added" : "Your picture is added");
     setSending(false);
   };
+  const pick = (file: string) => act(() => api(`${base}/anchor`, { body: { file } }));
+  const castWhy = c.jobs.cast ? "Being made now"
+    : c.look.trim() || own.length ? "" : "Describe how it looks first, or add pictures of your own";
+  const from = own.length > 1 ? `your ${own.length} pictures` : "your picture";
   return (
     <div className="stack ch-section">
       <h3>1. The anchor</h3>
       <p className="small faint">One picture everything after it is made from - the whole figure, the face clearly seen.
-        Make four from the words and choose one, or use a picture of your own (a drawing, a picture from a chat, a
-        photo).</p>
+        Make four from the words and choose one - or add pictures of your own (drawings, pictures from a chat, photos;
+        up to {c.own_max}, half good ones too): use one as it is, or make four clean ones from them.</p>
       <div className="ch-anchor-row">
         {c.anchor ? <a href={characterFile(c.id, c.anchor)} target="_blank" rel="noreferrer">
           <img className="ch-anchor" src={characterFile(c.id, c.anchor)} alt={`${c.name}'s anchor`} /></a>
           : <div className="mv-pic-empty ch-anchor">No anchor yet</div>}
         {edit && (
           <div className="stack" style={{ gap: 8 }}>
-            <ProduceButton what={c.candidates.length ? "four more pictures to choose the anchor from"
-              : "four pictures to choose the anchor from"}
-              reason={c.jobs.cast ? "Being made now" : c.look.trim() ? "" : "Describe how it looks first"}
-              onClick={() => act(() => api(`${base}/cast`, { method: "POST" }))} />
+            <ProduceButton what={own.length ? `four pictures to choose the anchor from, made from ${from}`
+              : c.candidates.length ? "four more pictures to choose the anchor from" : "four pictures to choose the anchor from"}
+              reason={castWhy} onClick={() => act(() => api(`${base}/cast`, { method: "POST" }))} />
             {c.jobs.cast ? <JobLine job={c.jobs.cast} error={c.errors.cast} onStop={edit ? onStop : undefined} />
-              : !c.look.trim() && <span className="mv-why small">Describe how it looks first</span>}
-            <button className="btn small" disabled={sending} onClick={() => input.current?.click()}>
-              <Upload size={14} /> {sending ? "Reading the picture" : "Use a picture of your own"}</button>
+              : castWhy ? <span className="mv-why small">{castWhy}</span>
+              : own.length > 0 && <span className="small faint">Made from {from}{c.look.trim() ? " and the words" : ""}</span>}
+            <button className="btn small" disabled={sending || room <= 0} onClick={() => input.current?.click()}
+              title={room <= 0 ? `${c.own_max} pictures of your own at most - remove one first` : undefined}>
+              <Upload size={14} /> {sending ? "Reading the pictures" : "Add pictures of your own"}</button>
+            {room <= 0 && <span className="mv-why small">{c.own_max} at most - remove one first</span>}
             <label className="check small"><input type="checkbox" checked={photo} onChange={(e) => setPhoto(e.target.checked)} />
-              It is a photo of a real person (keeps it private)</label>
-            <input ref={input} type="file" accept="image/*" hidden onChange={(e) => {
-              const f = e.target.files?.[0];
+              They are photos of a real person (keeps it private)</label>
+            <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
               e.target.value = "";
-              if (f) upload(f);
+              if (files.length) add(files);
             }} />
           </div>
         )}
       </div>
       {!c.jobs.cast && <JobLine error={c.errors.cast} />}
-      {c.candidates.length > 0 && (
-        <div className="mv-pics">
-          {c.candidates.map((v) => (
-            <button key={v.file} type="button" className={`mv-pic${v.file === c.anchor ? " chosen" : ""}`}
-              disabled={!edit} aria-pressed={v.file === c.anchor}
-              onClick={() => v.file !== c.anchor && act(() => api(`${base}/anchor`, { body: { file: v.file } }))}
-              title={v.file === c.anchor ? "The anchor" : "Make this the anchor"}>
-              <img src={characterFile(c.id, v.file)} alt="" loading="lazy" />
-              {v.file === c.anchor && <span className="mv-pic-mark"><Check size={13} /></span>}
-            </button>
-          ))}
+      {own.length > 0 && (
+        <div className="stack ch-own">
+          <div className="small"><b>Your pictures</b> <span className="faint">{own.length} of {c.own_max} - Produce
+            Now makes four from them all; click one to use it as it is.</span></div>
+          <div className="mv-pics">
+            {own.map((v, i) => (
+              <div key={v.file} className="ch-own-item">
+                <button type="button" className={`mv-pic${v.file === c.anchor ? " chosen" : ""}`}
+                  disabled={!edit} aria-pressed={v.file === c.anchor}
+                  onClick={() => v.file !== c.anchor && pick(v.file)}
+                  title={v.file === c.anchor ? "The anchor" : "Use it as it is: make it the anchor"}>
+                  <img src={characterFile(c.id, v.file)} alt={`Your picture ${i + 1}`} loading="lazy" />
+                  {v.file === c.anchor && <span className="mv-pic-mark"><Check size={13} /></span>}
+                </button>
+                {edit && <button type="button" className="link-btn small" disabled={!!c.jobs.cast}
+                  onClick={() => act(() => api(`${base}/own/remove`, { body: { file: v.file } }))}>Remove</button>}
+              </div>
+            ))}
+          </div>
         </div>
+      )}
+      {c.candidates.length > 0 && (
+        <>
+          {own.length > 0 && <div className="small"><b>Made to choose from</b></div>}
+          <div className="mv-pics">
+            {c.candidates.map((v) => (
+              <button key={v.file} type="button" className={`mv-pic${v.file === c.anchor ? " chosen" : ""}`}
+                disabled={!edit} aria-pressed={v.file === c.anchor}
+                onClick={() => v.file !== c.anchor && pick(v.file)}
+                title={v.file === c.anchor ? "The anchor" : "Make this the anchor"}>
+                <img src={characterFile(c.id, v.file)} alt="" loading="lazy" />
+                {v.file === c.anchor && <span className="mv-pic-mark"><Check size={13} /></span>}
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {edit && c.candidates.length > 0 && <div className="small faint">Click a picture to make it the anchor.</div>}
     </div>

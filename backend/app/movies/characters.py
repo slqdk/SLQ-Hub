@@ -6,8 +6,9 @@ godkendt, så kan den lave billeder nok til at lave en Lora?" - and everyone on 
 characters made there, other people's too.
 
 A character is made in four stages; each stops for its owner and goes on from there whenever they come back:
-1. Casting: pictures from the words (or a picture of one's own) - one is chosen as the anchor. Everything after it is
-   made from the anchor, so the character keeps one face.
+1. Casting: pictures from the words - or from pictures of one's own (0.129.0: up to four, half good ones too, made
+   into four clean ones), or one of those as it is - one is chosen as the anchor. Everything after it is made from the
+   anchor, so the character keeps one face.
 2. Pictures: the recipe's 24 pictures, each made from the anchor by the picture model's change (FLUX.2 klein reads
    it as a reference): turned round, up close with five expressions (talking among them, for lip sync later), in
    poses and places, in other light. Only a few have Christmas-like or busy places: a LoRA learns the background too.
@@ -30,7 +31,6 @@ time is theirs in Settings -> Usage.
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import logging
 import re
@@ -41,12 +41,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from PIL import Image, ImageOps
-
 from .. import auth
 from ..audio.pipeline import LANGUAGE_NAMES
 from . import cut as C
-from .common import PRIORITY, MovieError, _now, _text, is_member, pipeline_pictures
+from .common import (PICTURE_MAX, PRIORITY, MovieError, _now, _text, is_member, own_picture,
+                     pipeline_pictures)
 
 
 def _and_or(items: list[str]) -> str:
@@ -60,8 +59,8 @@ NAME_MAX, LOOK_MAX = 60, 600
 CAST_COUNT = 4                       # pictures per casting
 CAST_SIZE = (896, 1152)              # portrait, about a megapixel: the whole figure, with a face big enough to keep
 MAX_CANDIDATES = 12                  # casting pictures kept (the anchor always)
-MAX_UPLOAD = 30 * 1024 * 1024
-UPLOAD_SIDE = 1536
+MAX_UPLOAD = PICTURE_MAX
+OWN_MAX = 4                          # pictures of one's own (0.129.0): the four to choose from are made from them all
 MIN_KEEP = 10                        # kept pictures before a training (20 or more is better)
 STEPS = 1500                         # Training's default; 250-6000
 NIGHT = (1, 6)                       # tonight: a person's training starts between 01:00 and 06:00, local time
@@ -113,6 +112,13 @@ LABELS = {s: label for s, label, _ in RECIPE}
 CASTING = ("{name}: {look}. A character design picture: one figure, the whole body from head to feet, standing and "
            "facing the viewer with a friendly expression, on a plain light grey background, nothing else in the "
            "picture.")
+# 0.129.0, Søren: "Hvis nu jeg har et par halvdårlige billeder af en person/dyr/nisse jeg gerne vil bruge i den her
+# sammenhæng.. Er det så muligt? Altså at vælge mere end et billede [fra] computeren?" - the four to choose the anchor
+# from, made from the pictures of one's own (a change of them all, upright at CAST_SIZE whatever their shapes).
+OWN_CASTING = ("{shown} {who}. Make one new, clear and sharp picture of exactly this figure: the whole body, standing "
+               "and facing the viewer with a friendly expression, the face clearly seen, on a plain light grey "
+               "background, nothing else in the picture. Keep the face, age, proportions, hair or fur, clothes and "
+               "colours exactly as in the {pictures} - and the style: a photo stays a photo, a drawing a drawing.")
 SAME = "The same character as in the picture{who}. Keep the face, age, proportions, clothes and colours exactly as in " \
        "the picture."
 CHECK = ("Picture 1 shows a character{who}. Is the figure in picture 2 the same character - the same face, hair, body "
@@ -217,7 +223,7 @@ class Characters:
 
     @staticmethod
     def _files(c: dict) -> set[str]:
-        out = {v["file"] for v in c.get("candidates") or []}
+        out = {v["file"] for v in (c.get("candidates") or []) + (c.get("own") or [])}
         out |= {p["file"] for p in (c.get("pictures") or {}).values() if p.get("file")}
         if c.get("anchor"):
             out.add(c["anchor"])
@@ -359,6 +365,8 @@ class Characters:
         lora = store.get(c["lora"]) if store is not None and c.get("lora") else None
         out = {**self.summary(c, user), "look": c.get("look") or "", "model": c.get("model") or "",
                "anchor": c.get("anchor") or "", "candidates": c.get("candidates") or [], "recipe": recipe,
+               # pictures of one's own (0.129.0): only for those who may change it - they may be photos of a person
+               "own": (c.get("own") or []) if self.editable(c, user) else [], "own_max": OWN_MAX,
                "made": len(fresh), "kept": len(self.kept(c)), "min_keep": MIN_KEEP, "trigger": c.get("trigger") or "",
                "lora_name": (lora or {}).get("name") or "", "can_edit": self.editable(c, user),
                "training_view": self.training_view(c), **self.voice_view(c),
@@ -530,29 +538,50 @@ class Characters:
     # ------------------------------------------------------------ 1. casting
     def cast(self, cid: str, user: dict) -> None:
         c = self.get(cid, user, edit=True)
-        if not c.get("look"):
-            raise CharacterError(f"Describe how {c['name']} looks first.")
+        if not c.get("look") and not c.get("own"):
+            raise CharacterError(f"Describe how {c['name']} looks first, or add pictures of your own.")
         self._pictures_ready()
         self._start(cid, "cast", self._cast(cid))
+
+    @staticmethod
+    def own_prompt(c: dict, n: int) -> str:
+        """The change that makes the anchors from n pictures of one's own (0.129.0)."""
+        look = (c.get("look") or "").strip().rstrip(".")
+        who = f"{c['name']}: {look}" if look else c["name"]
+        nums = [str(i + 1) for i in range(n)]
+        shown = ("The picture shows" if n == 1 else
+                 f"Pictures {', '.join(nums[:-1])} and {nums[-1]} show the same figure,")
+        return " ".join(OWN_CASTING.format(shown=shown, who=who, pictures="picture" if n == 1 else "pictures").split())
 
     async def _cast(self, cid: str) -> None:
         from ..images.pipeline import ImageError
         key = (cid, "cast")
         c = self.load(cid)
-        prompt = " ".join(CASTING.format(name=c["name"], look=c["look"].rstrip(".")).split())
-        self.live[key] = {"what": "cast", "name": c["name"]}
+        own = c.get("own") or []
+        self.live[key] = {"what": "cast", "name": c["name"], "own": len(own)}
         pipe = self.hub.extras["images"]
         w, h = CAST_SIZE
         try:
-            pictures = await pipeline_pictures(lambda: pipe.generate(
-                prompt, w, h, count=CAST_COUNT, model=c.get("model") or None, owner="movies", priority=PRIORITY,
-                on_progress=self._progress(key)))
-        except ImageError as exc:
+            if own:                             # 0.129.0: from the pictures of one's own, all of them read
+                refs = [self.file(cid, v["file"]).read_bytes() for v in own]
+                prompt = self.own_prompt(c, len(refs))
+                pictures = await pipeline_pictures(lambda: pipe.edit(
+                    prompt, refs, model=c.get("model") or None, owner="movies", priority=PRIORITY,
+                    on_progress=self._progress(key), count=CAST_COUNT, size=CAST_SIZE))
+            else:
+                prompt = " ".join(CASTING.format(name=c["name"], look=c["look"].rstrip(".")).split())
+                pictures = await pipeline_pictures(lambda: pipe.generate(
+                    prompt, w, h, count=CAST_COUNT, model=c.get("model") or None, owner="movies", priority=PRIORITY,
+                    on_progress=self._progress(key)))
+        except (ImageError, OSError) as exc:
             raise CharacterError(f"The pictures failed: {exc}") from exc
+        # made from photos of a real person: still that person (the anchor chosen among them keeps it private)
+        photo = any(v.get("photo") for v in own)
         async with self.edit(cid) as c:
             tok = secrets.token_hex(3)
             new = [{"file": self._put(cid, f"pics/cast-{tok}-{i + 1}.png", data), "seed": it.get("seed"),
-                    "made": _now()} for i, (it, data) in enumerate(pictures)]
+                    "made": _now(), **({"from": "own"} if own else {}), **({"photo": True} if photo else {})}
+                   for i, (it, data) in enumerate(pictures)]
             old = c.get("candidates") or []
             kept = (new + old)[:MAX_CANDIDATES]
             if c.get("anchor") and all(v["file"] != c["anchor"] for v in kept):
@@ -560,41 +589,63 @@ class Characters:
             c["candidates"] = kept
 
     async def pick_anchor(self, cid: str, user: dict, file: str) -> dict:
+        """One of the pictures made to choose from - or one of one's own as it is (0.129.0) - as the anchor."""
         self.get(cid, user, edit=True)
         if self.working(cid, "pictures"):
             raise CharacterError("It is making pictures from the anchor - stop that first.", 409)
         async with self.edit(cid) as c:
-            if not any(v["file"] == file for v in c.get("candidates") or []):
+            v = next((v for v in (c.get("candidates") or []) + (c.get("own") or []) if v["file"] == file), None)
+            if v is None:
                 raise CharacterError("No such picture.", 404)
             if c.get("anchor") != file:
-                c["anchor"], c["anchor_id"], c["photo"] = file, secrets.token_hex(4), False
+                c["anchor"], c["anchor_id"], c["photo"] = file, secrets.token_hex(4), bool(v.get("photo"))
         return self.detail(cid, user)
 
     async def use_picture(self, cid: str, user: dict, data: bytes, photo: bool = False) -> dict:
         """A picture of one's own as the anchor - a drawing, a picture made in a chat, a photo. A photo of a real
-        person makes the character private (it can be shared again, by its owner)."""
+        person makes the character private (it can be shared again, by its owner). The page adds pictures of one's
+        own instead (add_own, 0.129.0); this stays for the API."""
         self.get(cid, user, edit=True)
         if self.working(cid, "pictures"):
             raise CharacterError("It is making pictures from the anchor - stop that first.", 409)
-        if len(data) > MAX_UPLOAD:
-            raise CharacterError("The picture is larger than 30 MB.", 413)
-        try:
-            with Image.open(io.BytesIO(data)) as img:
-                img = ImageOps.exif_transpose(img).convert("RGB")
-                img.thumbnail((UPLOAD_SIDE, UPLOAD_SIDE), Image.LANCZOS)
-                if min(img.size) < 256:
-                    raise CharacterError(f"The picture is too small ({img.size[0]}x{img.size[1]}) - 512 px at least.")
-                buf = io.BytesIO()
-                img.save(buf, "PNG")
-        except CharacterError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - PIL raises many kinds
-            raise CharacterError(f"That could not be read as a picture ({exc.__class__.__name__}).") from exc
+        png = own_picture(data)
         async with self.edit(cid) as c:
-            c["anchor"] = self._put(cid, f"pics/anchor-{secrets.token_hex(3)}.png", buf.getvalue())
+            c["anchor"] = self._put(cid, f"pics/anchor-{secrets.token_hex(3)}.png", png)
             c["anchor_id"], c["photo"] = secrets.token_hex(4), bool(photo)
             if photo:
                 c["shared"] = False
+        return self.detail(cid, user)
+
+    async def add_own(self, cid: str, user: dict, pictures: list[bytes], photo: bool = False) -> dict:
+        """Pictures of one's own (0.129.0) - up to OWN_MAX, half good ones too: one is used as it is (pick_anchor), or
+        the four to choose from are made from them all (cast). Photos of a real person make the character private,
+        and so is an anchor made from them."""
+        c = self.get(cid, user, edit=True)
+        if not pictures:
+            raise CharacterError("No picture was given.")
+        have = len(c.get("own") or [])
+        if have + len(pictures) > OWN_MAX:
+            raise CharacterError(f"{OWN_MAX} pictures of your own at most - {c['name']} has {have}"
+                                 + (": remove one first." if have >= OWN_MAX else f", so {OWN_MAX - have} more."))
+        pngs = [own_picture(d, n + 1 if len(pictures) > 1 else None) for n, d in enumerate(pictures)]
+        async with self.edit(cid) as c:
+            if len(c.get("own") or []) + len(pngs) > OWN_MAX:
+                raise CharacterError(f"{OWN_MAX} pictures of your own at most.")
+            for png in pngs:
+                c.setdefault("own", []).append({"file": self._put(cid, f"pics/own-{secrets.token_hex(3)}.png", png),
+                                                "photo": bool(photo), "made": _now()})
+            if photo:
+                c["shared"] = False
+        return self.detail(cid, user)
+
+    async def remove_own(self, cid: str, user: dict, file: str) -> dict:
+        """A picture of one's own out of the list (and its file, unless it is the anchor)."""
+        self.get(cid, user, edit=True)
+        async with self.edit(cid) as c:
+            own = c.get("own") or []
+            if not any(v["file"] == file for v in own):
+                raise CharacterError("No such picture.", 404)
+            c["own"] = [v for v in own if v["file"] != file]
         return self.detail(cid, user)
 
     # ------------------------------------------------------------ 2. the pictures

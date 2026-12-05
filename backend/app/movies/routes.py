@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from ..state import get_hub
 from ..audio.clips import MAX_UPLOAD as MAX_VOICE_UPLOAD
-from .common import ACTOR, as_actor
+from .common import ACTOR, PICTURE_MAX, as_actor
 from .studio import MovieError
 
 # 0.111.0: everyone's - a person has series of their own (as_actor: their jobs carry their user id)
@@ -350,6 +350,17 @@ async def voice_clip(sid: str, cid: str, request: Request, file: UploadFile = Fi
     data = await file.read(MAX_VOICE_UPLOAD + 1)
     try:
         return await m.set_voice_clip(sid, cid, data, file.filename or "")
+    except MovieError as exc:
+        _fail(exc)
+
+
+@router.post("/{sid}/sets/{kid}/picture")
+async def set_picture(sid: str, kid: str, request: Request, file: UploadFile = File(...)):
+    """0.129.0: a picture of one's own as a set's - a photo of the place, a drawing."""
+    m = _s(request, sid)
+    data = await file.read(PICTURE_MAX + 1)
+    try:
+        return await m.own_set_picture(sid, kid, data)
     except MovieError as exc:
         _fail(exc)
 

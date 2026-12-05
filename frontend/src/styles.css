@@ -1084,6 +1084,9 @@ div.tests-result-head { cursor: default; }
 .mv-pics.fmt-landscape { --pic-w: 150px; --pic-ratio: 16 / 9; }
 .mv-pics.fmt-portrait { --pic-w: 86px; --pic-ratio: 9 / 16; }
 .mv-pics.fmt-square { --pic-w: 104px; --pic-ratio: 1; }
+.mv-pic-own { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 6px; font-size: 11px; line-height: 16px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--rule); }
+.mv-member-tools { gap: 8px; flex-wrap: wrap; }
 .mv-pic-mark { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px;
   border-radius: 50%; background: var(--run); color: var(--sheet); }
 .mv-job { gap: 8px; }
@@ -1178,6 +1181,8 @@ div.tests-result-head { cursor: default; }
 .ch-section h3 { margin: 6px 0 0; }
 .ch-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ch-anchor-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.ch-own { gap: 6px; }
+.ch-own-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .ch-anchor { width: 180px; aspect-ratio: 896 / 1152; object-fit: cover; border-radius: 8px; background: var(--cabinet); display: block; }
 .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
 .ch-cell { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--rule); border-radius: 8px;

@@ -11,7 +11,8 @@ export interface MovieStyle {
   speech_model: string; narrator_words: string; narrator_clip: string; narrator_clip_seconds?: number;
   narrator_made?: string;
 }
-export interface Variant { file: string; stamp: string; seed?: number; made: number; method?: string; notes?: string[] }
+export interface Variant { file: string; stamp: string; seed?: number; made: number; method?: string; notes?: string[];
+  own?: boolean }                                   // 0.129.0: a set's picture of one's own
 export interface CastMember { id: string; name: string; look: string; lora: string; strength: number; sheet: string;
   sheet_state: ResultState; variants: Variant[];
   voice: string; voice_clip?: string; voice_clip_seconds?: number; expressiveness: number;
@@ -130,9 +131,12 @@ export interface TrainingView {
   checkpoints: number[]; samples: { step: number; files: string[] }[];
 }
 export interface CharacterJob { what?: string; name?: string; slot?: string; label?: string; done?: number;
-  total?: number; value?: number; max?: number; model?: string; queued: string[] }
+  total?: number; value?: number; max?: number; model?: string; own?: number; queued: string[] }
 export interface Character extends CharacterItem {
-  look: string; model: string; anchor: string; candidates: { file: string; seed?: number; made: number }[];
+  look: string; model: string; anchor: string;
+  candidates: { file: string; seed?: number; made: number; from?: string; photo?: boolean }[];
+  /** 0.129.0: pictures of one's own (only to whoever may change it), up to own_max */
+  own: { file: string; photo: boolean; made: number }[]; own_max: number;
   recipe: RecipeEntry[]; made: number; kept: number; min_keep: number; trigger: string; lora_name: string;
   can_edit: boolean; training_view: TrainingView | null;
   jobs: Record<string, CharacterJob>; errors: Record<string, string>;
@@ -188,7 +192,7 @@ export function characterJobText(job: CharacterJob): string {
   const steps = job.max ? ` - step ${job.value ?? 0} of ${job.max}` : "";
   const of = job.total && job.total > 1 ? ` (${(job.done ?? 0) + 1} of ${job.total})` : "";
   switch (job.what) {
-    case "cast": return `Making pictures of ${job.name}${steps}`;
+    case "cast": return `Making pictures of ${job.name}${job.own ? ` from your ${job.own > 1 ? `${job.own} pictures` : "picture"}` : ""}${steps}`;
     case "pictures": return `Making "${job.label}"${of}${steps}`;
     case "check": return `${job.model ?? "The chat model"} is checking "${job.label ?? "the pictures"}"${of}`;
     case "voice": return `Making ${job.name}'s voice - about ten seconds of speech`;

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..state import get_hub
-from .characters import MAX_UPLOAD
+from .characters import MAX_UPLOAD, OWN_MAX
 
 MAX_VOICE = 25 * 1024 * 1024              # a voice clip (audio/clips.py takes its first 30 s)
 from .common import ACTOR, MovieError, as_actor
@@ -117,6 +117,29 @@ async def picture(cid: str, request: Request, file: UploadFile = File(...), phot
     data = await file.read(MAX_UPLOAD + 1)
     try:
         return await lib.use_picture(cid, user, data, photo)
+    except MovieError as exc:
+        _fail(exc)
+
+
+@router.post("/{cid}/own")
+async def own(cid: str, request: Request, files: list[UploadFile] = File(...), photo: bool = Form(False)):
+    """0.129.0: pictures of one's own - up to four, half good ones too - to make the anchor from, or one to use as it
+    is; photo: they show a real person (the character goes private)."""
+    lib, user = _c(request)
+    if len(files) > OWN_MAX:
+        raise HTTPException(400, f"{OWN_MAX} pictures of your own at most.")
+    data = [await f.read(MAX_UPLOAD + 1) for f in files]
+    try:
+        return await lib.add_own(cid, user, data, photo)
+    except MovieError as exc:
+        _fail(exc)
+
+
+@router.post("/{cid}/own/remove")
+async def own_remove(cid: str, body: FileIn, request: Request):
+    lib, user = _c(request)
+    try:
+        return await lib.remove_own(cid, user, body.file)
     except MovieError as exc:
         _fail(exc)
 

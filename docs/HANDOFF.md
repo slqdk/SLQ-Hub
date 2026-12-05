@@ -4,7 +4,20 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.128.0)
+## Next session - start here (written 2026-12-05, at 0.129.0)
+
+**0.129.0 (2026-12-05): pictures of one's own - several for a character, one for a set - pushed, not yet
+installed.** Søren, 18:45, with a screenshot of a new character's anchor step ("Use a picture of your own", "It is a
+photo of a real person"): "Hvis nu jeg har et par halvdårlige billeder af en person/dyr/nisse jeg gerne vil bruge i
+den her sammenhæng.. Er det så muligt? Altså at vælge mere end et billede [fra] computeren?" - and 18:49, with the
+Sets tab of his series GV38 (Nissetrappen, "No picture chosen"): "Jeg skal også kunne indsætte billeder her. altså et
+billede pr sæt". Built: see DESIGN "Pictures of one's own"; the picture change takes a size. Tested: test_characters.py
+(three of different shapes, the limit, a picture that is none, the four made from all three at 896x1152, one used as
+it is, removing, a real person's photo), test_movies.py (a set's own picture, its state, Produce Now keeping it, one a
+set; combined keyframes at the series' format), test_images_fit.py (the graphs with and without a size). Seen on the
+dev server at 1100 and 390 px. **Not verified on the VM**: how FLUX.2 klein 9B makes one clean figure from three or four
+half good photos (whether it keeps the face of a real person or an animal), and a combined keyframe at a size other
+than its first picture's.
 
 **0.128.0 (2026-12-05): a lone character without a LoRA is combined from its sheet - pushed, not yet installed.**
 Søren, 18:09, with a phone screenshot of Julelandet's Cast (Gammel nisse from Characters, his sheet a young nisse,

@@ -111,9 +111,11 @@ def qwen_t2i(prompt: str, width: int, height: int, seed: int, steps: int = 25, c
 
 def qwen_edit(prompt: str, image_names: list[str], seed: int, steps: int = 25, cfg: float = 1.0,
               turbo: bool = False, negative: str = "", resolution: int = 1024, prefix: str = "hub",
-              png_alpha: bool = False) -> dict:
+              png_alpha: bool = False, size: tuple[int, int] | None = None) -> dict:
     """Edit with 1..10 reference images (uploaded to ComfyUI's input folder).
-    The output takes the first reference's size (scaled to ~resolution^2)."""
+    The output takes the first reference's size (scaled to ~resolution^2) - or `size` (0.129.0): the latent is then
+    empty at that size, as a new picture's (sampled at full denoise, the first reference's latent gave only its
+    size)."""
     if not image_names:
         raise ValueError("an edit needs at least one image")
     g = _qwen_base(turbo)
@@ -124,7 +126,12 @@ def qwen_edit(prompt: str, image_names: list[str], seed: int, steps: int = 25, c
         g[nid] = {"class_type": "LoadImage", "inputs": {"image": name}}
         enc_inputs[f"images.image_{i}"] = [nid, 0]
     g["5"] = {"class_type": "TextEncodeQwenImage21", "inputs": enc_inputs}
-    out = _sample(g, ["5", 2], seed, steps, cfg, turbo)
+    latent = ["5", 2]
+    if size:
+        g["6"] = {"class_type": "EmptyLatentImage", "inputs": {"width": snap(size[0]), "height": snap(size[1]),
+                                                               "batch_size": 1}}
+        latent = ["6", 0]
+    out = _sample(g, latent, seed, steps, cfg, turbo)
     g["8"] = {"class_type": "VAEDecode", "inputs": {"samples": out, "vae": ["4", 0]}}
     g["9"] = _save(["8", 0], prefix, png_alpha)
     return g
@@ -199,7 +206,11 @@ def klein_t2i(prompt: str, width: int, height: int, seed: int, steps: int = 4, p
 
 
 def klein_edit(prompt: str, image_names: list[str], seed: int, steps: int = 4, prefix: str = "hub",
-               files: dict = KLEIN, cfg: float = 1.0, negative: str | None = None) -> dict:
+               files: dict = KLEIN, cfg: float = 1.0, negative: str | None = None,
+               size: tuple[int, int] | None = None) -> dict:
+    """A change of up to six pictures, read as references. The new picture has the first one's shape (at about a
+    megapixel) - or `size` (0.129.0): a Movies keyframe in the series' format whatever comes first, a character's
+    anchor upright from photos of any shape."""
     if not image_names:
         raise ValueError("an edit needs at least one image")
     g = _klein_base(files)
@@ -219,14 +230,20 @@ def klein_edit(prompt: str, image_names: list[str], seed: int, steps: int = 4, p
         g[rn] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": neg, "latent": [enc, 0]}}
         pos, neg = [rp, 0], [rn, 0]
         first_scaled = first_scaled or [scale, 0]
-    g["15"] = {"class_type": "GetImageSize", "inputs": {"image": first_scaled}}
-    g["7"] = {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": ["15", 0], "height": ["15", 1],
-                                                                "batch_size": 1}}
+    if size:
+        w, h = snap(size[0], 16), snap(size[1], 16)
+        g["7"] = {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}}
+        g["13"] = _klein_scheduler(int(steps), w, h)
+    else:
+        g["15"] = {"class_type": "GetImageSize", "inputs": {"image": first_scaled}}
+        g["7"] = {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": ["15", 0], "height": ["15", 1],
+                                                                    "batch_size": 1}}
+        g["13"] = {"class_type": "Flux2Scheduler", "inputs": {"steps": int(steps), "width": ["15", 0],
+                                                              "height": ["15", 1]}}
     g["10"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
     g["11"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
     g["12"] = {"class_type": "CFGGuider", "inputs": {"model": ["1", 0], "positive": pos, "negative": neg,
                                                      "cfg": float(cfg)}}
-    g["13"] = {"class_type": "Flux2Scheduler", "inputs": {"steps": int(steps), "width": ["15", 0], "height": ["15", 1]}}
     g["14"] = {"class_type": "SamplerCustomAdvanced",
                "inputs": {"noise": ["10", 0], "guider": ["12", 0], "sampler": ["11", 0], "sigmas": ["13", 0],
                           "latent_image": ["7", 0]}}

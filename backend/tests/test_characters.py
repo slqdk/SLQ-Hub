@@ -307,3 +307,65 @@ async def test_a_training_needs_enough_kept_pictures_and_the_recipe_is_whole(sig
     assert c["made"] == 0 and [x["state"] for x in c["recipe"][:2]] == ["stale", "none"]
     assert len({s for s, _, _ in CH.RECIPE}) == 24 and CH.make_trigger("Æble Ø")[:6] == "aebleo"
     assert CH.parse_check('{"same": false, "why": "other"}') == (False, "other") and CH.parse_check("x")[0] is None
+
+
+async def test_pictures_of_ones_own_made_into_the_four_to_choose_the_anchor_from(signed_in, app, fakes):
+    """0.129.0, Søren: "Hvis nu jeg har et par halvdårlige billeder af en person/dyr/nisse jeg gerne vil bruge i den
+    her sammenhæng.. Er det så muligt? Altså at vælge mere end et billede [fra] computeren?" - up to four pictures of
+    one's own, several at once: one used as it is, or the four to choose from made from them all."""
+    hub = app.state.hub
+    _install(hub, "flux2-klein-4b")
+    hub.settings.update("images", {"model": "flux2-klein-4b"})
+    lib = hub.extras["characters"]
+    cid = (await ok(await signed_in.post(API, json={"name": "Bamse"}, headers=ORIGIN)))["id"]       # no words
+    r = await signed_in.post(f"{API}/{cid}/cast", headers=ORIGIN)
+    assert r.status_code == 400 and r.json()["detail"] == "Describe how Bamse looks first, or add pictures of your own."
+    # three at once, each its own shape
+    shapes = [((90, 60, 30), (1200, 800)), ((80, 50, 20), (600, 900)), ((70, 40, 10), (700, 700))]
+    c = await ok(await signed_in.post(f"{API}/{cid}/own", files=[
+        ("files", (f"{n}.jpg", picture(col, size), "image/png")) for n, (col, size) in enumerate(shapes)],
+        headers=ORIGIN))
+    assert len(c["own"]) == 3 and c["own_max"] == 4 and c["anchor"] == "" and c["shared"] is True
+    assert all(v["file"].startswith("pics/own-") and v["photo"] is False for v in c["own"])
+    # someone else who sees it (it is shared) does not see one's own pictures
+    assert lib.detail(cid, {"id": "u-other", "role": "member"})["own"] == []
+    r = await signed_in.post(f"{API}/{cid}/own", files=[("files", ("a.png", picture(), "image/png")),
+                                                         ("files", ("b.png", picture(), "image/png"))], headers=ORIGIN)
+    assert r.status_code == 400 and r.json()["detail"] == "4 pictures of your own at most - Bamse has 3, so 1 more."
+    r = await signed_in.post(f"{API}/{cid}/own", files=[("files", ("x.png", b"nope", "image/png"))], headers=ORIGIN)
+    assert r.status_code == 400 and r.json()["detail"] == "That could not be read as a picture (UnidentifiedImageError)."
+    # Produce Now: four made from all three - upright at the casting's size, whatever their shapes
+    fakes.comfy["pictures"] = [picture(col) for col in COLOURS]
+    before = len(fakes.comfy["prompts"])
+    await ok(await signed_in.post(f"{API}/{cid}/cast", headers=ORIGIN))
+    await done(app, cid, "cast")
+    graphs = fakes.comfy["prompts"][before:]
+    assert len(graphs) == 4
+    assert all(len(nodes(g, "LoadImage")) == 3 for g in graphs)
+    assert [(n["width"], n["height"]) for n in nodes(graphs[0], "EmptyFlux2LatentImage")] == [(896, 1152)]
+    assert prompt_in(graphs[0]).startswith("Pictures 1, 2 and 3 show the same figure, Bamse. Make one new, clear and "
+                                           "sharp picture of exactly this figure: the whole body, standing")
+    c = await ok(await signed_in.get(f"{API}/{cid}"))
+    assert len(c["candidates"]) == 4 and all(v["from"] == "own" and "photo" not in v for v in c["candidates"])
+    # one of one's own as it is: the anchor; out of the list, the anchor keeps its file - another's goes
+    first, second = c["own"][0]["file"], c["own"][1]["file"]
+    c = await ok(await signed_in.post(f"{API}/{cid}/anchor", json={"file": first}, headers=ORIGIN))
+    assert c["anchor"] == first and c["photo"] is False and c["stage"] == "pictures"
+    c = await ok(await signed_in.post(f"{API}/{cid}/own/remove", json={"file": first}, headers=ORIGIN))
+    c = await ok(await signed_in.post(f"{API}/{cid}/own/remove", json={"file": second}, headers=ORIGIN))
+    assert len(c["own"]) == 1 and c["anchor"] == first
+    assert (await signed_in.get(f"{API}/{cid}/file", params={"path": first})).status_code == 200
+    assert (await signed_in.get(f"{API}/{cid}/file", params={"path": second})).status_code == 404
+    assert (await signed_in.post(f"{API}/{cid}/own/remove", json={"file": second}, headers=ORIGIN)).status_code == 404
+    # a photo of a real person: private - and so is an anchor made from it
+    c = await ok(await signed_in.post(f"{API}/{cid}/own", files=[("files", ("me.jpg", picture(), "image/png"))],
+                                      data={"photo": "true"}, headers=ORIGIN))
+    assert c["shared"] is False and [v["photo"] for v in c["own"]] == [False, True]
+    await ok(await signed_in.post(f"{API}/{cid}/cast", headers=ORIGIN))
+    await done(app, cid, "cast")
+    c = await ok(await signed_in.get(f"{API}/{cid}"))
+    assert prompt_in(fakes.comfy["prompts"][-1]).startswith("Pictures 1 and 2 show the same figure, Bamse.")
+    made = c["candidates"][0]
+    assert made["photo"] is True
+    c = await ok(await signed_in.post(f"{API}/{cid}/anchor", json={"file": made["file"]}, headers=ORIGIN))
+    assert c["photo"] is True and c["anchor"] == made["file"]

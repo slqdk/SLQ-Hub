@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.129.0 - 2026-12-05
+
+- Movies -> Characters: add pictures of your own - several at once, up to
+  four, half good ones too (drawings, pictures from a chat, photos). Click
+  one to use it as the anchor as it is, or Produce Now makes four clean
+  pictures to choose from out of them all - the whole figure, upright,
+  whatever their shapes. Remove one with its Remove. Photos of a real
+  person keep the character private, and so does an anchor made from them.
+- Movies -> Sets: Use a picture of your own - a photo of the place or a
+  drawing, one a set. It is chosen at once, never "made before a change"
+  by its words, and stays when new pictures are made.
+- Shots combined from the pictures are made in the series' format, whatever
+  the shape of the pictures they are made from.
+
 ## 0.128.0 - 2026-12-05
 
 - Movies: a shot with one character who has no LoRA yet is combined from

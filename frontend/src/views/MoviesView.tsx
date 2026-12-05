@@ -111,9 +111,10 @@ function Pictures({ sid, variants, chosen, format, onPick }: { sid: string; vari
       {variants.map((v) => (
         <button key={v.file} type="button" className={`mv-pic${v.file === chosen ? " chosen" : ""}`}
           onClick={() => v.file !== chosen && onPick(v.file)} aria-pressed={v.file === chosen}
-          title={v.file === chosen ? "Chosen" : "Choose this one"}>
+          title={(v.own ? "Your own picture - " : "") + (v.file === chosen ? "chosen" : "choose this one")}>
           <img src={movieFile(sid, v.file)} alt="" loading="lazy" />
           {v.file === chosen && <span className="mv-pic-mark"><Check size={13} /></span>}
+          {v.own && <span className="mv-pic-own">Yours</span>}
         </button>
       ))}
     </div>
@@ -332,7 +333,7 @@ function Members({ series, options, kind, act }: { series: Series; options: Movi
     <>
       <p className="small faint">{kind === "cast"
         ? "Each character's sheet - the whole figure, front on - is what its shots are combined from: shots with several characters, and its own until it has a LoRA. A character with a LoRA gets it in every shot of their own."
-        : "A picture of each place, empty: shots combined from the characters' sheets are made in it."}</p>
+        : "A picture of each place, empty - made from its words, or one of your own (a photo of the place, a drawing): shots combined from the characters' sheets are made in it."}</p>
       {items.map((it) => <MemberCard key={it.id} series={series} options={options} kind={kind} item={it} act={act} />)}
       {kind === "cast" && (
         <div className="row mv-new">
@@ -371,6 +372,16 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
   const linked = !!c?.character;                     // 0.111.0: from Characters - its looks and LoRA follow it
   const info = c?.character_info && !("gone" in c.character_info) ? c.character_info : null;
   const loraName = c?.lora ? options.loras.find((l) => l.id === c.lora)?.name ?? c.lora : "";
+  // 0.129.0: a set's picture of one's own (Søren: "Jeg skal også kunne indsætte billeder her. altså et billede pr sæt")
+  const input = useRef<HTMLInputElement>(null);
+  const [sending, setSending] = useState(false);
+  const upload = async (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    setSending(true);
+    await act(() => api(`/hub/api/movies/${sid}/sets/${item.id}/picture`, { form }), `${item.name}'s picture is yours now`);
+    setSending(false);
+  };
   return (
     <div className="mv-member">
       <div className="mv-member-pic">
@@ -422,11 +433,20 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
         )}
         {c && <VoiceRow series={series} c={c} base={base} act={act} />}
         {notes.map((n) => <div key={n} className="small warn-text">{cap(n)}.</div>)}
-        <div className="row">
+        <div className="row mv-member-tools">
           <ProduceButton what={item.variants.length ? "new pictures in place of the ones not chosen"
             : c ? `${c.name}'s sheet` : "the picture of the set"}
             reason={series.jobs[key] ? "Being made now" : ""}
             onClick={() => act(() => api(`${base}/make`, { method: "POST" }))} />
+          {!c && <>
+            <button type="button" className="btn small" disabled={sending} onClick={() => input.current?.click()}>
+              <Upload size={14} /> {sending ? "Reading the picture" : "Use a picture of your own"}</button>
+            <input ref={input} type="file" accept="image/*" hidden onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) upload(f);
+            }} />
+          </>}
         </div>
         <Status job={series.jobs[key]} here error={series.errors[key]}
           onStop={() => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key } }))} />

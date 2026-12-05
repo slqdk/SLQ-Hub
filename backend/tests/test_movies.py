@@ -258,6 +258,9 @@ async def test_keyframes_one_character_gets_his_lora_a_group_is_combined_from_th
     assert "Picture 1 shows the place, Køkken. Picture 2 is Far. Picture 3 is Mor. Make one new picture of that " \
            "place with them in it: Far and Mor face each other by the open fridge, forks raised." in prompt_in(g2)
     assert "Keep each character exactly as in their picture" in prompt_in(g2)
+    # 0.129.0: made in the series' format (portrait) - not in the shape of whatever picture comes first
+    assert [(n["width"], n["height"]) for n in nodes(g2, "EmptyFlux2LatentImage")] == [(720, 1280)]
+    assert not nodes(g2, "GetImageSize")
     s = await ok(await signed_in.get(f"{API}/{sid}"))
     shots = s["episodes"][0]["shots"]
     assert [len(sh["variants"]) for sh in shots] == [2, 2, 2]
@@ -588,3 +591,48 @@ async def test_a_new_series_starts_with_the_style_and_format_chosen(signed_in):
         r = await signed_in.post(API, json={"name": "X", **bad}, headers=ORIGIN)
         assert r.status_code == 400, r.text
     assert (await ok(await signed_in.get(API)))["options"]["styles"] == S.STYLES
+
+
+async def test_a_sets_picture_of_ones_own(signed_in, app, fakes):
+    """0.129.0, Søren: "Jeg skal også kunne indsætte billeder her. altså et billede pr sæt" - a picture of one's own as
+    a set's: chosen, never "before a change" by its words, kept when new ones are made; shots are combined from it in
+    the series' format."""
+    x = await series(signed_in, app)
+    sid, kitchen = x["sid"], x["kitchen"]
+    s = await make(signed_in, app, sid, "sets", kitchen)                     # two made from the words
+    made = [v["file"] for v in s["sets"][0]["variants"]]
+    buf = io.BytesIO()
+    Image.new("RGB", (1600, 1200), (10, 120, 200)).save(buf, "JPEG")        # a 4:3 photo of the place
+    s = await ok(await signed_in.post(f"{API}/{sid}/sets/{kitchen}/picture",
+                                      files={"file": ("trappen.jpg", buf.getvalue(), "image/jpeg")}, headers=ORIGIN))
+    k = s["sets"][0]
+    own = k["picture"]
+    assert own.startswith(f"sets/{kitchen}-own-") and k["picture_state"] == "fresh"
+    assert [v["file"] for v in k["variants"]] == [own] + made and k["variants"][0]["own"] is True
+    r = await signed_in.get(f"{API}/{sid}/file", params={"path": own})
+    assert Image.open(io.BytesIO(r.content)).size == (1536, 1152)          # at most 1536 a side, its shape kept
+    # its words change: one's own picture is not "before a change"
+    s = await ok(await signed_in.patch(f"{API}/{sid}/sets/{kitchen}", json={"look": "a narrow staircase"},
+                                       headers=ORIGIN))
+    assert s["sets"][0]["picture_state"] == "fresh"
+    # new ones made: those not chosen go, one's own stays - also when another is chosen
+    s = await ok(await signed_in.post(f"{API}/{sid}/sets/{kitchen}/pick", json={"file": made[0]}, headers=ORIGIN))
+    assert s["sets"][0]["picture_state"] == "stale"                          # made from the words before
+    s = await make(signed_in, app, sid, "sets", kitchen)
+    files = [v["file"] for v in s["sets"][0]["variants"]]
+    assert len(files) == 4 and files[2:] == [own, made[0]]                    # as they were
+    s = await ok(await signed_in.post(f"{API}/{sid}/sets/{kitchen}/pick", json={"file": own}, headers=ORIGIN))
+    assert (s["sets"][0]["picture"], s["sets"][0]["picture_state"]) == (own, "fresh")
+    # one of one's own a set: another takes its place, the one before is gone
+    s = await ok(await signed_in.post(f"{API}/{sid}/sets/{kitchen}/picture",
+                                      files={"file": ("igen.jpg", buf.getvalue(), "image/jpeg")}, headers=ORIGIN))
+    k = s["sets"][0]
+    assert k["picture"] != own and [v["file"] for v in k["variants"]] == [k["picture"]] + files[:2] + [made[0]]
+    assert (await signed_in.get(f"{API}/{sid}/file", params={"path": own})).status_code == 404
+    for bad, why in ((b"no picture", "That could not be read as a picture"), (_png((100, 80)), "too small")):
+        r = await signed_in.post(f"{API}/{sid}/sets/{kitchen}/picture", files={"file": ("x.png", bad, "image/png")},
+                                 headers=ORIGIN)
+        assert r.status_code == 400 and why in r.json()["detail"]
+    r = await signed_in.post(f"{API}/{sid}/sets/nope/picture", files={"file": ("x.jpg", buf.getvalue(), "image/jpeg")},
+                             headers=ORIGIN)
+    assert r.status_code == 404

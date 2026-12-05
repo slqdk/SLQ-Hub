@@ -918,8 +918,9 @@ export const SECTIONS: HelpSection[] = [
           + "LoRA of its own so it keeps one face from shot to shot. Shared characters can be used by everyone on the "
           + "Hub.",
         how: [
-          "Describe it and make four pictures - or use a picture of your own - and choose the anchor: everything after "
-            + "it is made from that one picture.",
+          "Describe it and make four pictures - or add pictures of your own (up to four, half good ones too) and use one "
+            + "as it is or make four clean ones from them - and choose the anchor: everything after it is made from "
+            + "that one picture.",
           "Its voice: in words - VoxCPM2 makes it once - or a real voice from a clip. It speaks in it in "
             + "every series it is in; how each line is said, its mood, is set in the shot.",
           "The pictures (Produce Now): 24 of the same character from the anchor - turned round, up close with expressions, "

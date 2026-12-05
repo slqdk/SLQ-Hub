@@ -41,7 +41,7 @@ from pathlib import Path
 
 from . import cut as C
 from .common import (ACTOR, NARRATOR, PRIORITY, MovieError, _and, _by_id, _given, _id, _now, _number, _para, _stamp,
-                     _text, _whole, is_member, pipeline_pictures)
+                     _text, _whole, is_member, own_picture, pipeline_pictures)
 from .sound import SoundJobs
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,7 @@ MAX_CAST, MAX_SETS, MAX_EPISODES, MAX_SHOTS, MAX_LINES = 8, 12, 300, 12, 12
 MAX_VARIANTS = 12                          # pictures kept per shot, sheet or set (the chosen one always stays)
 MAX_TAKES = 4                              # clips kept per shot: the current one and three before it
 MAX_REFS = 6                               # FLUX.2 klein reads six pictures in a change: the set and five characters
+OWN = "own"                                # 0.129.0: the stamp of a set's picture of one's own - never "before a change"
 SHOT_SECONDS = (1.0, 10.0)                 # what the video models make (5 s is what they learnt)
 # an episode's jobs; those that work through a queue of its shots (or of its lines: "<shot>:<line>")
 EPISODE_JOBS = ("storyboard", "keyframes", "clips", "preview", "voices", "sounds", "cut")
@@ -384,7 +385,7 @@ def view(series: dict, env: dict | None = None) -> dict:
         c.setdefault("voice_words", "")
     for k in s["sets"]:
         k["picture_state"] = ("none" if not k.get("picture") else
-                              "fresh" if k.get("picture_stamp") == set_plan(series, k, env)["stamp"] else "stale")
+                              "fresh" if k.get("picture_stamp") in (OWN, set_plan(series, k, env)["stamp"]) else "stale")
     for key in ("narrator_voice", "narrator_words", "narrator_clip", "speech_model", "talk_quality"):
         s["style"].setdefault(key, "")
     th = C.theme_of(series)
@@ -1076,6 +1077,20 @@ class Studio(SoundJobs):
                 item[field], item[stamp] = v["file"], v["stamp"]
         return self.detail(sid)
 
+    async def own_set_picture(self, sid: str, kid: str, data: bytes) -> dict:
+        """A picture of one's own as a set's (0.129.0, Søren: "Jeg skal også kunne indsætte billeder her. altså et
+        billede pr sæt") - one a set: first among its pictures, and chosen; another of one's own takes its place. Its
+        words did not make it, so a change to them (or to the series' style) does not make it "before a change";
+        shots combined from it are made in the series' format whatever its shape."""
+        png = own_picture(data)
+        async with self.edit(sid) as s:
+            k = self._member(s, "sets", kid)
+            file = self._put(sid, f"sets/{kid}-own-{secrets.token_hex(3)}.png", png)
+            k["variants"] = self._trim([{"file": file, "stamp": OWN, "made": _now(), "own": True}]
+                                       + [v for v in k.get("variants") or [] if not v.get("own")], file)
+            k["picture"], k["picture_stamp"] = file, OWN
+        return self.detail(sid)
+
     def make_member(self, sid: str, kind: str, iid: str) -> None:
         s = self.load(sid)
         item = self._member(s, kind, iid)
@@ -1123,8 +1138,9 @@ class Studio(SoundJobs):
         """New pictures to choose from in place of the ones not chosen (0.126.0, Søren: "Når jeg beder den om at
         producere nye keyshots, så skal den slette de andre i listen. (Lad den der er valgt blive)") - the new first, as
         before, then the chosen one; the others' files go when the series is saved (`_tidy`). They go when the new ones
-        are there: pictures that fail leave the list as it was."""
-        return new + [v for v in old if chosen and v["file"] == chosen][:1]
+        are there: pictures that fail leave the list as it was. A set's pictures of one's own stay (0.129.0): only
+        made ones go."""
+        return new + [v for v in old if (chosen and v["file"] == chosen) or v.get("own")]
 
     @staticmethod
     def _trim(variants: list[dict], chosen: str) -> list[dict]:
@@ -1493,10 +1509,10 @@ class Studio(SoundJobs):
                 refs = [self.file(sid, f).read_bytes() for f in p["refs"]]
                 pipe = self.hub.extras["images"]
                 w, h = FORMATS[st["format"]]
-                if p["method"] == "combine":
+                if p["method"] == "combine":            # in the series' format, whatever picture comes first (0.129.0)
                     pictures = await self._pictures(lambda: pipe.edit(
                         p["prompt"], refs, model=st["model"] or None, owner="movies", priority=PRIORITY,
-                        on_progress=self._progress(key), count=st["variants"], loras=p["loras"]))
+                        on_progress=self._progress(key), count=st["variants"], loras=p["loras"], size=(w, h)))
                 else:
                     pictures = await self._pictures(lambda: pipe.generate(
                         p["prompt"], w, h, count=st["variants"], model=st["model"] or None, owner="movies",
