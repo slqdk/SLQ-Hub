@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.122.0 - 2026-12-05
+
+- Movies: the tab The sound is gone - everything about a shot is on that
+  shot's tab, its sound included. The sound is a bigger section at the
+  bottom of the tab, in the order it is made: 1 Voices (who speaks in this
+  shot, with their voice right there - describe it and Make the voice, or
+  A real voice), 2 Lines (who says what, each line's mood, Speak the lines,
+  and each take with play, Again and Keep), 3 Effect (what is heard, and
+  Make it). Each part says what it is for; a tick shows it is done; what
+  "before a change" means is said at the top.
+- A shot's Speak the lines speaks only its lines not spoken yet or made
+  before a change; Again on a line makes a new take of that one.
+- The Sound step card says the sound is on each shot's tab; its buttons
+  still do the whole episode at once.
+
 ## 0.121.0 - 2026-12-05
 
 - Movies: a new tab, The sound, beside the shots: all of an episode's sound

@@ -242,10 +242,10 @@ export function unvoiced(series: Series, whos: string[]): string[] {
   return names;
 }
 
-/** "Make Mor's and the narrator's voices first (Cast; the narrator's on Look)". */
+/** "Make Mor's and the narrator's voices first (in the shots' Sound)" - 0.122.0: each shot's Sound has the voices of
+ *  who speaks in it (also under Cast and Look). */
 export function voicesFirst(names: string[]): string {
-  const where = names.includes("the narrator") ? (names.length > 1 ? "Cast; the narrator's on Look" : "Look") : "Cast";
-  return `Make ${andList(names.map((n) => `${n}'s`))} voice${names.length > 1 ? "s" : ""} first (${where})`;
+  return `Make ${andList(names.map((n) => `${n}'s`))} voice${names.length > 1 ? "s" : ""} first (in the shots' Sound)`;
 }
 
 /** 1 / 1 and 2 / 1, 2 and 3. */

@@ -4,9 +4,27 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.121.0)
+## Next session - start here (written 2026-12-05, at 0.122.0)
 
-**0.121.0 (2026-12-05): the tab The sound - pushed, not yet installed.** Søren, 08:12, with screenshots of the
+**0.122.0 (2026-12-05): the tab The sound is gone; each shot's tab has its sound - pushed, not yet installed.**
+Søren, 08:40, with screenshots of 0.121.0's tab The sound and a shot's small sound section (boxed in red): "No this
+is not good.. I need everything that has to do with shot 1 to be under Shot one ! and the same with the shots.
+that includes sound.. But you just have to include it better on the shots pages... And right now, there are sounds
+on both the sound tab and in the shots tab.. Remove that sounds tab, and move the advanced sound selection into the
+shots tabs ." Built: `SoundTab`/`SoundStep` and the tab removed (tabs are the shots and The cut again); `ShotSound`,
+a full-width section at the bottom of each `ShotCard` (grey band under the two columns): a head (Sound, "x of y
+lines spoken · effect made/not made/no effect"), a how-to line (the order; the theme is Look's; what "before a
+change" means), and three parts that tick when done - 1 Voices (the shot's speakers, "n lines here", `VoiceRow`/
+`NarratorVoice` compact), 2 Lines ("Who says what" moved here from the left column, the mood hint, Speak the lines,
+its reason, Keep the n from before a change, `LineRow`s), 3 Effect ("What is heard" moved here, `EffectRow`). Three
+columns on a wide screen, two at <=1100 px (Lines spans two rows), one at <=760 px. The shot's Speak sends
+`{"shots": [id], "missing": true}`: `make_voices` takes only that shot's lines not "fresh" and says "Every line
+there is spoken - Again on a line makes a new take." when there are none; reasons now point to "the shot's Sound,
+1 Voices" (`voicesFirst`: "(in the shots' Sound)", shown in a shot as "(1 Voices, above)"). The Sound step card
+keeps its episode-wide buttons and says the sound is on each shot's tab. Seen in headless Chrome (dev server,
+VoxCPM2 faked) at 1280 and 390 px. **Not verified on the VM**: all of it - 0.121.0 and 0.122.0 are not installed.
+
+**0.121.0 (2026-12-05): the tab The sound - pushed, not installed; replaced by 0.122.0.** Søren, 08:12, with screenshots of the
 episode "Jule nissens hilsen" (Sound step: "Lines 0 of 4 spoken", Speak the lines grey with "make Nissedreng's
 voice first (Cast)"; a line "before a change" from Røst after he switched the series to VoxCPM2): "Jeg skal bruge
 flere instruktioner på skærmen angående hvordan jeg laver lyden... Så jeg kan huske det... Lav sound sektionen

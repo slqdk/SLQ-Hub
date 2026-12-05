@@ -161,9 +161,11 @@ class SoundJobs:
                 c2.update(voice_clip=rel, voice_clip_seconds=seconds, voice_made=words, voice="clip")
 
     # ------------------------------------------------------------ the lines
-    def make_voices(self, sid: str, eid: str, shots: list[str] | None = None, line: str | None = None) -> None:
+    def make_voices(self, sid: str, eid: str, shots: list[str] | None = None, line: str | None = None,
+                    missing: bool = False) -> None:
         """The lines spoken in their characters' voices: each not spoken yet or spoken before a change - or every
-        line of the given shots, or one line (its id) of one shot: another take. The job's queue holds
+        line of the given shots (with `missing`, 0.122.0: only theirs not spoken or out of date - a shot's own
+        Speak), or one line (its id) of one shot: another take. The job's queue holds
         "<shot>:<line>" by the lines' ids, so an edit that moves the lines meanwhile cannot give a take to the wrong
         one."""
         s = self.load(sid)
@@ -185,7 +187,10 @@ class SoundJobs:
                 raise MovieError("No such line.", 404)
             todo = [f"{sh['id']}:{line}"]
         elif shots:
-            todo = [f"{sh['id']}:{ln['id']}" for sh in e["shots"] if sh["id"] in shots for ln in sh.get("lines") or []]
+            todo = [f"{sh['id']}:{ln['id']}" for sh in e["shots"] if sh["id"] in shots for ln in sh.get("lines") or []
+                    if not missing or C.line_state(s, ln, env) != "fresh"]
+            if not todo and missing and any(sh.get("lines") for sh in e["shots"] if sh["id"] in shots):
+                raise MovieError("Every line there is spoken - Again on a line makes a new take.")
         else:
             todo = [f"{sh['id']}:{ln['id']}" for sh in e["shots"] for ln in sh.get("lines") or []
                     if C.line_state(s, ln, env) != "fresh"]
@@ -193,14 +198,12 @@ class SoundJobs:
             raise MovieError("No lines there." if shots else "Every line is spoken.")
         if env.get("designs"):                  # 0.120.0: VoxCPM2 without a made voice is a new voice each line
             lines = {f"{sh['id']}:{ln['id']}": ln for sh in e["shots"] for ln in sh.get("lines") or []}
-            missing = list(dict.fromkeys(self._who_name(s, lines[t].get("who") or "") for t in todo if t in lines
-                                         and C.voice_of(s, lines[t].get("who") or "")[0] != "clip"))
-            if missing:
-                where = ("Look" if len(missing) == 1 else "Cast; the narrator's on Look") \
-                    if "the narrator" in missing else "Cast"
-                raise MovieError(f"Make {_and([n + chr(39) + 's' for n in missing])} voice"
-                                 f"{'s' if len(missing) > 1 else ''} first ({where}): VoxCPM2 makes a new voice "
-                                 "each time it reads words, so a voice is made once.")
+            unmade = list(dict.fromkeys(self._who_name(s, lines[t].get("who") or "") for t in todo if t in lines
+                                        and C.voice_of(s, lines[t].get("who") or "")[0] != "clip"))
+            if unmade:
+                raise MovieError(f"Make {_and([n + chr(39) + 's' for n in unmade])} voice"
+                                 f"{'s' if len(unmade) > 1 else ''} first (the shot's Sound, 1 Voices): VoxCPM2 "
+                                 "makes a new voice each time it reads words, so a voice is made once.")
         self._enqueue(sid, f"voices:{eid}", todo, lambda: self._voices(sid, eid))
 
     @staticmethod

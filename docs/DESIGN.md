@@ -2922,17 +2922,26 @@ routing), and the system prompt says what each costs.
     description to another model is refused, a style left out with a note.
     `SPEECH_VOXCPM_DTYPE=float32` is there for CPUs where bf16 is slow (no
     native bf16: Zen 3), at about 10.5 GB.
-  - **The sound tab** (0.121.0). Søren: "Jeg skal bruge flere instruktioner
-    på skærmen angående hvordan jeg laver lyden ... Så jeg kan huske det ...
-    Lav sound sektionen større, og lav det bedre." An episode's sound was
-    spread over the Sound step card, every shot's tab and Cast/Look for the
-    voices. The tab The sound (beside the shots and The cut) gathers it in
-    the order it is made - voices of the episode's speakers (the same
-    controls as Cast and Look, `VoiceRow`/`NarratorVoice`, without their
-    long hints), lines by shot (`LineRow`), what each shot hears and its
-    effect (`EffectRow`), the theme (`ThemeSection`), then the cut - each
-    a numbered step that ticks when done, saying what it is for. The shot
-    cards keep their own sound section; the rows are the same components.
+  - **A shot's sound is on its tab** (0.122.0; 0.121.0 tried a tab of its
+    own). Søren, 0.121.0: "Jeg skal bruge flere instruktioner på skærmen
+    angående hvordan jeg laver lyden ... Lav sound sektionen større, og lav
+    det bedre." 0.121.0 gathered an episode's sound in a tab The sound
+    beside the shots; he turned it down: "I need everything that has to do
+    with shot 1 to be under Shot one ! ... Remove that sounds tab, and move
+    the advanced sound selection into the shots tabs." So a shot's tab holds
+    all of that shot, and its sound is a full-width section at the bottom
+    (`ShotSound`), in the order it is made, each part ticking when done:
+    1 Voices - the voices of who speaks in this shot (`VoiceRow`/
+    `NarratorVoice` in `compact` form; a voice still belongs to the series,
+    and Cast and Look show the same), 2 Lines - who says what, the moods,
+    Speak the lines, the takes (`LineRow`), 3 Effect - what is heard and
+    `EffectRow`. The Lines and Sound fields left the card's left column for
+    it. A shot's Speak sends `missing: true`: only its lines not spoken or
+    made before a change (`make_voices`), so pressing it again does not
+    throw away good takes - Again on a line is for that. The Sound step card
+    keeps the episode-wide buttons (all lines, all effects, the theme), like
+    the other steps' "Make the missing"; the theme belongs to the series,
+    on Look.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

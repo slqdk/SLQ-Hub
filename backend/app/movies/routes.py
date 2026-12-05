@@ -261,13 +261,14 @@ async def preview(sid: str, eid: str, request: Request):
 class SpeakIn(BaseModel):
     shots: list[str] | None = None      # every line of these shots; none: each line not spoken or out of date
     line: str | None = None             # one line (its id) of the one shot named: another take
+    missing: bool = False               # 0.122.0: with shots, only their lines not spoken or out of date
 
 
 @router.post("/{sid}/episodes/{eid}/voices")
 async def voices(sid: str, eid: str, body: SpeakIn, request: Request):
     m = _s(request, sid)
     try:
-        m.make_voices(sid, eid, body.shots, body.line)
+        m.make_voices(sid, eid, body.shots, body.line, body.missing)
         return m.detail(sid)
     except MovieError as exc:
         _fail(exc)

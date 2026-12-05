@@ -212,7 +212,7 @@ async def test_with_voxcpm2_each_voice_is_made_once_from_words_and_each_line_has
     c = next(c for c in s["cast"] if c["id"] == mor)
     assert (c["voice"], c["voice_made"], c["voice_words"]) == ("clip", words, words) and c["voice_clip"].endswith(".wav")
     r = await signed_in.post(f"{base}/voices", json={}, headers=ORIGIN)
-    assert r.status_code == 400 and "Make the narrator's voice first (Look)" in r.text
+    assert r.status_code == 400 and "Make the narrator's voice first (the shot's Sound, 1 Voices)" in r.text
     await ok(await signed_in.patch(f"{API}/{sid}", json={"style": {"narrator_words": "An old man telling a story"}},
                                    headers=ORIGIN))
     await ok(await signed_in.post(f"{API}/{sid}/voices/make", json={"who": "narrator"}, headers=ORIGIN))
@@ -233,6 +233,9 @@ async def test_with_voxcpm2_each_voice_is_made_once_from_words_and_each_line_has
     reqs = fakes.speech["requests"]
     assert [(b["text"], b.get("style"), b["model"]["key"], bool(b["voice"]["audio"])) for b in reqs] == [
         ("Seriøst?", "surprised, high", "voxcpm2", True), ("Og så var der ingen kage.", None, "voxcpm2", True)]
+    # a shot's own Speak (0.122.0) takes only its lines not spoken or out of date
+    r = await signed_in.post(f"{base}/voices", json={"shots": [h2], "missing": True}, headers=ORIGIN)
+    assert r.status_code == 400 and "Every line there is spoken" in r.text
     # a new mood is a new take; the time is kept
     s = await ok(await signed_in.post(f"{base}/shots/{h2}/line", json={"line": mor_line, "at": 0.5}, headers=ORIGIN))
     assert s["episodes"][0]["shots"][1]["lines"][0]["state"] == "fresh"
@@ -240,6 +243,10 @@ async def test_with_voxcpm2_each_voice_is_made_once_from_words_and_each_line_has
                                       headers=ORIGIN))
     line = s["episodes"][0]["shots"][1]["lines"][0]
     assert (line["mood"], line["at"], line["state"]) == ("angry", 0.5, "stale")
+    fakes.speech["requests"].clear()
+    await ok(await signed_in.post(f"{base}/voices", json={"shots": [h2, h3], "missing": True}, headers=ORIGIN))
+    await done(app, sid, f"voices:{eid}")
+    assert [b["text"] for b in fakes.speech["requests"]] == ["Seriøst?"]          # the narrator's line was fresh
     # lines written again without moods (the text box) keep theirs; a mood sent is taken
     s = await ok(await signed_in.patch(f"{base}/shots/{h3}", json={"lines": [
         {"who": "Narrator", "text": "Og så var der ingen kage."}, {"who": "Far", "text": "Hvem tog den?", "mood": "sly"}]},

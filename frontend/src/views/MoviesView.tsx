@@ -750,9 +750,7 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
       [p.cut_missing.length > 0, `First: ${p.cut_missing.join(", ")}`]),
   };
   const shotTab = e.shots.find((sh) => sh.id === tab);
-  const shown = tab === "cut" || tab === "sound" ? tab : (shotTab ?? e.shots[0])?.id ?? "cut";
-  const soundBusy = !!(job("voices") || job("sounds") || series.jobs.theme
-    || Object.keys(series.jobs).some((k) => k.startsWith("voice:")));
+  const shown = tab === "cut" ? "cut" : (shotTab ?? e.shots[0])?.id ?? "cut";
   const addShot = async () => {
     added.current = true;
     if (!await act(() => api(`${base}/shots`, { body: { after: e.shots[e.shots.length - 1]?.id } }))) added.current = false;
@@ -817,8 +815,8 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
             title="Lines spoken before a change of voice or speech model: keep them as they are">Keep the lines as they are</button>}
           {staleEffects && <button type="button" className="link-btn small" onClick={() => keep("effects")}
             title="Effects made before a change: keep them as they are">Keep the effects as they are</button>}
-          <button type="button" className="link-btn small" onClick={() => setTab("sound")}>
-            All the sound, step by step</button>
+          <span className="small faint">Each shot's tab has its own sound at the bottom: the voices, the lines and
+            the effect.</span>
         </Stage>
         <Stage n={6} title="Cut" done={p.final === "fresh"}
           detail={p.final === "fresh" ? `${e.final?.seconds.toFixed(1)} s with sound` : p.final === "stale" ? `Made before a change: ${p.final_why}`
@@ -844,16 +842,11 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
             </button>
           );
         })}
-        <button type="button" className="tab" role="tab" aria-selected={shown === "sound"} onClick={() => setTab("sound")}>
-          <Lamp state={soundDone && p.lines + p.effects > 0 ? "run" : soundBusy ? "wait" : "off"} pulse={soundBusy}
-            title={soundDone ? "All the sound is made" : "Still sound to make"} /><Volume2 size={14} aria-hidden /> The sound</button>
         <button type="button" className="tab" role="tab" aria-selected={shown === "cut"} onClick={() => setTab("cut")}>
           <Scissors size={14} aria-hidden /> The cut{e.final ? " and the film" : ""}</button>
         <button type="button" className="btn small quiet" onClick={addShot}><Plus size={14} /> Add a shot</button>
       </div>
-      {shown === "sound" ? (
-        <SoundTab series={series} e={e} why={why} act={act} onCut={() => setTab("cut")} />
-      ) : shown === "cut" ? (
+      {shown === "cut" ? (
         <div className="stack mv-cut-tab">
           {e.final && (
             <div className="stack mv-final">
@@ -874,152 +867,6 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
       ) : e.shots.map((sh, i) => sh.id === shown
         && <ShotCard key={sh.id} series={series} e={e} sh={sh} i={i} act={act} />)}
     </>
-  );
-}
-
-type EpisodeWhy = { speak: string; effects: string; theme: string } & Record<string, string>;
-
-/** One step of The sound: a number that turns into a tick, what it is for, its buttons, why they are grey. */
-function SoundStep({ n, title, done, detail, how, why, actions, children }: { n: number; title: string; done: boolean;
-  detail: string; how: ReactNode; why?: string[]; actions?: ReactNode; children?: ReactNode }) {
-  return (
-    <section className={`mv-sound-step${done ? " done" : ""}`}>
-      <div className="mv-sound-step-head">
-        <span className="mv-stage-n">{done ? <Check size={14} /> : n}</span>
-        <h3>{title}</h3><span className="small faint">{detail}</span>
-      </div>
-      <p className="small mv-sound-how">{how}</p>
-      {actions && <div className="row mv-tools">{actions}</div>}
-      {(why ?? []).filter(Boolean).map((r) => <div key={r} className="mv-why small">{r}</div>)}
-      {children}
-    </section>
-  );
-}
-
-/** 0.121.0, Søren: "Jeg skal bruge flere instruktioner på skærmen angående hvordan jeg laver lyden ... Så jeg kan
- *  huske det ... Lav sound sektionen større, og lav det bedre." All of an episode's sound in one tab, in the order it
- *  is made - voices, lines, effects, the theme, then the cut - each step saying what it is for and what to do. */
-function SoundTab({ series, e, why, act, onCut }: { series: Series; e: Episode; why: EpisodeWhy; act: Act;
-  onCut: () => void }) {
-  const sid = series.id;
-  const base = `/hub/api/movies/${sid}/episodes/${e.id}`;
-  const p = e.progress;
-  const audio = series.audio;
-  const job = (what: string) => series.jobs[`${what}:${e.id}`];
-  const stop = (what: string) => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: `${what}:${e.id}` } }));
-  const keep = (what: "lines" | "effects") => act(() => api(`${base}/keep`, { body: { what } }));
-  // who speaks in this episode, in the order they first do, with how many lines each
-  const speakers: { who: string; lines: number }[] = [];
-  for (const sh of e.shots) for (const ln of sh.lines) {
-    const s = speakers.find((x) => x.who === ln.who);
-    if (s) s.lines += 1; else speakers.push({ who: ln.who, lines: 1 });
-  }
-  const missing = unvoiced(series, speakers.map((s) => s.who));
-  const staleLines = e.shots.flatMap((sh) => sh.lines).filter((ln) => ln.state === "stale").length;
-  const staleEffects = e.shots.filter((sh) => sh.sfx_state === "stale").length;
-  const theme = series.theme;
-  const linesDone = p.lines > 0 && p.spoken === p.lines && !staleLines;
-  const effectsDone = p.effects_made === p.effects && !staleEffects;
-  const themeDone = !e.cut.music || (!!theme.file && theme.state === "fresh");
-  const speakWhy = why.speak.replace(/ \((Cast|Look|Cast; the narrator's on Look)\)$/, " (1, Voices, above)");
-  return (
-    <div className="stack mv-sound-tab">
-      <section className="callout mv-sound-intro">
-        <b>How the sound is made</b> - the steps below, in order. The cut then puts it under the clips.
-        <ol className="small">
-          <li><b>Voices</b>: everyone who speaks needs a voice{audio.designs
-            ? ` - with ${audio.speech}, describe it in words and make it once.` : ` - one of ${audio.speech || "the speech model"}'s own, or a clip of a real voice.`}</li>
-          <li><b>Lines</b>: {audio.designs ? "give each line a mood, then " : ""}Speak the lines - listen to each, and Again the ones you do not like.</li>
-          <li><b>Effects</b>: what is written under each shot's Sound becomes an effect - a door, rain, a cat.</li>
-          <li><b>Theme</b>: the series' music, made once, under every episode.</li>
-          <li><b>The cut</b>: the film with all of it - cut it again after a change.</li>
-        </ol>
-        <span className="small faint"><b>Before a change</b> on a take: made before its voice, the voice model, the text or the
-          mood changed. <b>Again</b> makes it anew; <b>Keep</b> keeps it as it is.</span>
-      </section>
-
-      <SoundStep n={1} title="Voices" done={speakers.length > 0 && !missing.length}
-        detail={!speakers.length ? "Nobody speaks in this episode" : audio.designs
-          ? `${speakers.length - missing.length} of ${speakers.length} made` : `${speakers.length} speak${speakers.length === 1 ? "s" : ""}`}
-        how={audio.designs
-          ? <>Describe each voice in English - who speaks: gender, age, character ("an old grandfather with a deep, warm
-            voice") - and press <b>Make the voice</b>. Listen; <b>Make another</b> until it is right. The voice is kept, so
-            every line is said in it. A character's voice belongs to the series: it is the same in every episode.</>
-          : <>Each character's voice is chosen once for the series (Cast) and the narrator's on Look - here too. With
-            VoxCPM2 as the series' voice model (Look) a voice can be made from words.</>}>
-        <div className="stack mv-sound-voices">
-          {speakers.map(({ who, lines }) => {
-            const c = series.cast.find((x) => x.id === who);
-            return (
-              <div key={who} className="mv-sound-voice">
-                <div className="small"><b>{c ? c.name : "The narrator"}</b> <span className="faint">- {lines} line{lines === 1 ? "" : "s"}</span></div>
-                {c ? <VoiceRow series={series} c={c} base={`/hub/api/movies/${sid}/cast/${c.id}`} act={act} compact />
-                  : <NarratorVoice series={series} act={act} compact />}
-              </div>
-            );
-          })}
-        </div>
-      </SoundStep>
-
-      <SoundStep n={2} title="Lines" done={linesDone}
-        detail={`${p.spoken} of ${p.lines} spoken${staleLines ? ` · ${staleLines} before a change` : ""}`}
-        how={<>{audio.designs ? <>First give each line a <b>Mood</b> - how it is said, in English: "heartfelt and slow",
-          "excited", "sad, close to tears", "whispering". </> : null}<b>Speak the lines</b> makes a take of every line not
-          spoken yet; one line at a time with its own button. Listen to each - <b>Again</b> makes a new take. <b>At</b> is
-          where it starts in its shot.{p.lines === 0 ? " This episode has no lines: write them on the shots (Lines)." : ""}</>}
-        why={[speakWhy]}
-        actions={<>
-          <button className="btn small primary" disabled={!!why.speak} title={speakWhy || undefined}
-            onClick={() => act(() => api(`${base}/voices`, { body: {} }))}><Mic size={14} /> Speak the lines</button>
-          {staleLines > 0 && <button type="button" className="link-btn small" onClick={() => keep("lines")}>
-            Keep the {staleLines} from before a change as they are</button>}
-        </>}>
-        <JobLine job={job("voices")} error={series.errors[`voices:${e.id}`]} onStop={() => stop("voices")} />
-        {e.shots.map((sh, i) => sh.lines.length > 0 && (
-          <div key={sh.id} className="mv-sound-shot">
-            <div className="small faint">Shot {i + 1} · {sh.seconds} s</div>
-            {sh.lines.map((ln, k) => <LineRow key={ln.id || k} series={series} e={e} sh={sh} ln={ln}
-              reason={soundWhy(series, e, sh).line} act={act} />)}
-          </div>
-        ))}
-      </SoundStep>
-
-      <SoundStep n={3} title="Effects" done={effectsDone}
-        detail={p.effects ? `${p.effects_made} of ${p.effects} made${staleEffects ? ` · ${staleEffects} before a change` : ""}` : "No shot asks for one"}
-        how={<>Write what is heard in a shot - "a door creaks, snow crunches" - and <b>Make the effects</b> makes a sound
-          for each shot that has words. Leave it empty where nothing is heard; the theme plays by itself.</>}
-        why={[why.effects]}
-        actions={<>
-          <button className="btn small primary" disabled={!!why.effects} title={why.effects || undefined}
-            onClick={() => act(() => api(`${base}/sounds`, { body: {} }))}><WandSparkles size={14} /> Make the effects</button>
-          {staleEffects > 0 && <button type="button" className="link-btn small" onClick={() => keep("effects")}>
-            Keep the {staleEffects} from before a change as they are</button>}
-        </>}>
-        <JobLine job={job("sounds")} error={series.errors[`sounds:${e.id}`]} onStop={() => stop("sounds")} />
-        {e.shots.map((sh, i) => (
-          <div key={sh.id} className="mv-sound-shot">
-            <label className="field"><span>Shot {i + 1} - what is heard</span>
-              <Draft value={sh.sound} maxLength={1500} placeholder="Nothing: no effect"
-                onSave={(v) => act(() => api(`${base}/shots/${sh.id}`, { method: "PATCH", body: { sound: v } }))} /></label>
-            {sh.sound.trim() && <EffectRow series={series} e={e} sh={sh} i={i} reason={soundWhy(series, e, sh).effect}
-              sounding={soundWhy(series, e, sh).sounding} act={act} />}
-          </div>
-        ))}
-      </SoundStep>
-
-      <SoundStep n={4} title="Theme music" done={themeDone}
-        detail={!e.cut.music ? "Not under this episode (The cut)" : theme.file ? (theme.state === "stale" ? "From before a change" : "Chosen") : "Not made yet"}
-        how={<>The series' music: describe it, make a version or two, and <b>Choose</b> one - it plays under every
-          episode, quieter while someone speaks. Made once for the series.</>}>
-        <ThemeSection series={series} act={act} bare />
-      </SoundStep>
-
-      <SoundStep n={5} title="Hear it all" done={p.final === "fresh"}
-        detail={p.final === "fresh" ? "Cut with the sound as it is now" : p.final === "stale" ? "The film is from before a change" : "Not cut yet"}
-        how={<>The cut lays the lines at their times, the effects and the theme under the clips. After a change here, cut it
-          again.</>}
-        actions={<button type="button" className="btn small" onClick={onCut}><Scissors size={14} /> To The cut</button>} />
-    </div>
   );
 }
 
@@ -1065,7 +912,7 @@ function CutPanel({ e, onChange }: { e: Episode; onChange: (cut: Partial<CutSett
   );
 }
 
-/** Why a shot's effect and its lines cannot be made now (0.116.0), for the shot card and the tab The sound. */
+/** Why a shot's effect and its lines cannot be made now (0.116.0), for the shot card and its Sound section (0.122.0). */
 function soundWhy(series: Series, e: Episode, sh: Shot) {
   const writing = !!series.jobs[`storyboard:${e.id}`];
   const voices = series.jobs[`voices:${e.id}`];
@@ -1231,12 +1078,6 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
           <label className="field"><span>Motion</span>
             <Draft multiline rows={2} value={sh.motion} maxLength={1500} onSave={(v) => patch({ motion: v })}
               placeholder="What moves, and how the camera moves - small and simple" /></label>
-          <label className="field"><span>Sound</span>
-            <Draft value={sh.sound} maxLength={1500} onSave={(v) => patch({ sound: v })}
-              placeholder="What is heard: a door creaks, a cat meows - the theme plays by itself" /></label>
-          <label className="field"><span>Lines</span>
-            <Draft multiline rows={2} value={linesToText(sh.lines)} onSave={(v) => patch({ lines: textToLines(v) })}
-              placeholder="Name: what is said - one a line; empty when nobody speaks" /></label>
           <div className="mv-talk">
             <label className="check small"><input type="checkbox" checked={sh.talk} disabled={clipping}
               onChange={(ev) => patch({ talk: ev.target.checked })} />
@@ -1291,16 +1132,102 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
               {sh.takes.map((t, k) => <span key={t.file}>{k > 0 && ", "}<button type="button" className="link-btn"
                 onClick={() => act(() => api(`${sbase}/clip`, { body: { take: t.file } }))}>{k === 0 ? "the one before" : `${k + 1} before`}</button></span>)}</div>}
           </div>
-          <div className="mv-media">
-            <div className="row small"><b>Sound</b></div>
-            <EffectRow series={series} e={e} sh={sh} i={i} reason={why.effect} sounding={sounding} act={act} />
-            {sounding && <JobLine job={sounds} onStop={() => stop("sounds")} />}
-            {sh.lines.map((ln, k) => <LineRow key={ln.id || k} series={series} e={e} sh={sh} ln={ln} reason={why.line} act={act} />)}
-            {sh.lines.length > 0 && <Why reason={why.line && `Speak: ${why.line.charAt(0).toLowerCase()}${why.line.slice(1)}`} />}
-            {speaking && <JobLine job={voices} onStop={() => stop("voices")} />}
-          </div>
         </div>
       </div>
+      <ShotSound series={series} e={e} sh={sh} i={i} act={act} />
     </div>
+  );
+}
+
+/** 0.122.0, Søren: "I need everything that has to do with shot 1 to be under Shot one ... that includes sound ...
+ *  Remove that sounds tab, and move the advanced sound selection into the shots tabs." A shot's sound as a section of
+ *  its own, the width of the card, in the order it is made - the voices of who speaks in it, its lines (who says
+ *  what, their moods, their takes), what is heard and its effect - each part saying what to do. */
+function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: Shot; i: number; act: Act }) {
+  const sid = series.id;
+  const base = `/hub/api/movies/${sid}/episodes/${e.id}`;
+  const sbase = `${base}/shots/${sh.id}`;
+  const patch = (body: Record<string, unknown>) => act(() => api(sbase, { method: "PATCH", body }));
+  const stop = (what: string) =>
+    act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: `${what}:${e.id}` } }));
+  const audio = series.audio;
+  const sw = soundWhy(series, e, sh);
+  const speakers: { who: string; lines: number }[] = [];
+  for (const ln of sh.lines) {
+    const s = speakers.find((x) => x.who === ln.who);
+    if (s) s.lines += 1; else speakers.push({ who: ln.who, lines: 1 });
+  }
+  const unmade = unvoiced(series, speakers.map((s) => s.who));
+  const spoken = sh.lines.filter((ln) => ln.state === "fresh").length;
+  const stale = sh.lines.filter((ln) => ln.state === "stale").length;
+  const here = (r: string) => r.replace(/ \((Cast|Look|Cast; the narrator's on Look|in the shots' Sound)\)$/, " (1 Voices, above)");
+  const lineWhy = here(sw.line);
+  const speakWhy = here(reasonOf([!!sw.line, sw.line], [sh.lines.length > 0 && spoken === sh.lines.length,
+    "Every line here is spoken - Again on a line makes a new take"]));
+  const effectDone = sh.sfx_state === "unwanted" || sh.sfx_state === "fresh";
+  const linesDone = spoken === sh.lines.length;
+  return (
+    <section className="mv-shot-sound" aria-label={`Shot ${i + 1}'s sound`}>
+      <div className="mv-shot-sound-head">
+        <Volume2 size={18} aria-hidden /><h3>Sound</h3>
+        <span className="small faint">{sh.lines.length ? `${spoken} of ${sh.lines.length} line${sh.lines.length === 1 ? "" : "s"} spoken` : "No lines"}
+          {" · "}{sh.sfx_state === "unwanted" ? "no effect" : sh.sfx_state === "fresh" ? "effect made" : "effect not made"}</span>
+      </div>
+      <p className="small mv-sound-how">In this order: <b>1</b> a voice for each one who speaks, <b>2</b> the lines
+        {audio.designs ? " - each with a mood -" : ""} spoken and listened to, <b>3</b> what is heard, made into an effect.
+        The theme plays under the whole episode by itself (Look). A take marked <i>before a change</i> was made before its
+        voice, text or mood changed: <b>Again</b> makes it anew, <b>Keep</b> keeps it.</p>
+      <div className="mv-shot-sound-parts">
+        <div className={`mv-sound-part${speakers.length && !unmade.length ? " done" : ""}`}>
+          <h4><span className="mv-stage-n">{speakers.length && !unmade.length ? <Check size={13} /> : 1}</span> Voices</h4>
+          {!speakers.length && <p className="small faint">Nobody speaks in this shot. Write the lines under 2.</p>}
+          {speakers.length > 0 && <p className="small faint">{audio.designs
+            ? `Describe each voice in English - gender, age, character - and Make the voice; listen, and Make another until it is right.`
+            : `One of ${audio.speech || "the speech model"}'s voices, or a clip of a real voice.`}{" "}
+            A voice belongs to the series: the same in every shot and episode.</p>}
+          {speakers.map(({ who, lines }) => {
+            const c = series.cast.find((x) => x.id === who);
+            return (
+              <div key={who} className="mv-sound-voice">
+                <div className="small"><b>{c ? c.name : "The narrator"}</b> <span className="faint">- {lines} line{lines === 1 ? "" : "s"} here</span></div>
+                {c ? <VoiceRow series={series} c={c} base={`/hub/api/movies/${sid}/cast/${c.id}`} act={act} compact />
+                  : <NarratorVoice series={series} act={act} compact />}
+              </div>
+            );
+          })}
+        </div>
+        <div className={`mv-sound-part${sh.lines.length && linesDone && !stale ? " done" : ""}`}>
+          <h4><span className="mv-stage-n">{sh.lines.length && linesDone && !stale ? <Check size={13} /> : 2}</span> Lines</h4>
+          <label className="field"><span>Who says what</span>
+            <Draft multiline rows={2} value={linesToText(sh.lines)} onSave={(v) => patch({ lines: textToLines(v) })}
+              placeholder="Name: what is said - one a line; empty when nobody speaks" /></label>
+          {sh.lines.length > 0 && <>
+            <p className="small faint">{audio.designs ? "Give each line a Mood - how it is said, in English: \"heartfelt and slow\", \"excited\", \"whispering\". Then " : ""}
+              Speak the lines and listen; Again makes a new take of one. At is where a line starts in the shot.</p>
+            <div className="row mv-tools">
+              <button className="btn small primary" disabled={!!speakWhy} title={speakWhy || undefined}
+                onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], missing: true } }))}>
+                <Mic size={14} /> Speak the lines</button>
+            </div>
+            <Why reason={speakWhy} />
+            {stale > 0 && <button type="button" className="link-btn small"
+              onClick={() => act(() => api(`${base}/keep`, { body: { what: "lines", shot: sh.id } }))}>
+              Keep the {stale} from before a change</button>}
+            {sw.speaking && <JobLine job={series.jobs[`voices:${e.id}`]} onStop={() => stop("voices")} />}
+            {sh.lines.map((ln, k) => <LineRow key={ln.id || k} series={series} e={e} sh={sh} ln={ln} reason={lineWhy} act={act} />)}
+          </>}
+        </div>
+        <div className={`mv-sound-part${sh.sound.trim() && effectDone ? " done" : ""}`}>
+          <h4><span className="mv-stage-n">{sh.sound.trim() && effectDone ? <Check size={13} /> : 3}</span> Effect</h4>
+          <label className="field"><span>What is heard</span>
+            <Draft value={sh.sound} maxLength={1500} onSave={(v) => patch({ sound: v })}
+              placeholder="A door creaks, snow crunches - empty: no effect" /></label>
+          <p className="small faint">Make it turns the words into a sound under this shot; empty means none - the theme
+            plays by itself.</p>
+          <EffectRow series={series} e={e} sh={sh} i={i} reason={sw.effect} sounding={sw.sounding} act={act} />
+          {sw.sounding && <JobLine job={series.jobs[`sounds:${e.id}`]} onStop={() => stop("sounds")} />}
+        </div>
+      </div>
+    </section>
   );
 }
