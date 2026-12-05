@@ -138,6 +138,7 @@ async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in,
     await done(app, sid, f"storyboard:{eid}")
     text = seen["story"][-1]["messages"][0]["content"]
     assert S.TALK_RULE in text and "talking: true when a character in the picture says the shot's lines" in text
+    assert "the video cannot walk them across the picture" in text and "when they walk or move far" in text  # 0.129.1
     s = await ok(await signed_in.get(f"{API}/{sid}"))
     e = s["episodes"][0]
     shots = e["shots"]

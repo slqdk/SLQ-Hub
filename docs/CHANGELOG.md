@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.129.1 - 2026-12-05
+
+- Movies: a talking shot keeps its speaker in one place - the speech-to-
+  video model cannot walk them across the picture. The storyboard's writer
+  is told so (someone who walks while speaking is not in a talking shot:
+  the line is heard over the clip), and so is the page: under Talking shot,
+  and the note on a shot where someone speaks without it is no longer a
+  warning.
+
 ## 0.129.0 - 2026-12-05
 
 - Movies -> Characters: add pictures of your own - several at once, up to

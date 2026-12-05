@@ -282,8 +282,8 @@ export function andList(items: (string | number)[]): string {
 /** What a talking shot's clip will be (0.112.0), for the line under its tick box. */
 export function talkText(sh: Shot): string {
   switch (sh.talk_state) {
-    case "silent": return `${sh.speaker} speaks in this shot, but the lips do not move: tick Talking shot to move them `
-      + "(best facing the camera, close or medium).";
+    case "silent": return `${sh.speaker} speaks in this shot; the lips do not move. Talking shot moves them, but keeps `
+      + `${sh.speaker} in one place - close or medium, facing the camera. For a walk or a wide shot, leave it off.`;
     case "no_model": return "No speech-to-video model is downloaded (Settings -> Models): the clip is made without lip sync.";
     case "no_speaker": return "Nobody in the picture has a line: the clip is made without lip sync.";
     case "unspoken": return `Speak ${sh.speaker}'s lines first - the clip moves the lips with them.`;

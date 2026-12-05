@@ -889,7 +889,8 @@ export const SECTIONS: HelpSection[] = [
             + "sheets, so the character looks as on its sheet.",
           "Make the clips from the chosen keyframes and keep the good ones; speak the lines and make the effects.",
           "A talking shot moves the speaker's lips with their lines (it needs Wan 2.2 14B speech to video, Settings -> "
-            + "Models): tick Talking shot on the shot, speak its lines, then make its clip.",
+            + "Models): tick Talking shot on the shot, speak its lines, then make its clip. The speaker stays in one "
+            + "place - for a walk or a wide shot, leave it off: the line is heard over the clip.",
           "The cut (step 6): the film with each line at its time, speech bubbles or captions, the theme under it and "
             + "an end card - then download it. How it is cut, and the film, are on the tab The cut.",
         ],

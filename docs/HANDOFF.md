@@ -4,7 +4,19 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.129.0)
+## Next session - start here (written 2026-12-05, at 0.129.1)
+
+**0.129.1 (2026-12-05): a talking shot stays in one place - pushed, not yet installed.** Søren, 20:17, with the export
+of "Nisserier" (series GV38, made with 0.129.0): "Kan du se noget galt her? Jeg syntes nogen gange den ikke gør helt
+hvad jeg ber om". One shot, a wide talking shot of "Ung nisse" walking across his own set photo (Nissetrappen), a
+whispered line: three speech-to-video takes, the nisse walked on the spot or crawled in place each time. See DESIGN
+"A talking shot stays in one place". **Seen on the VM** (0.129.0's unverified points): the combined keyframe was made
+square (1024x1024, the series' format) from his 1536x1152 set photo and a 1264x843 sheet, the place kept as in the
+photo (he had added "keep the set picture as it is" to the shot's picture); the own set picture's state "fresh".
+**Also in the log, not diagnosed**: 19:32:45-19:54:20 (local) one FLUX.2 klein 9B prompt took 21:54 - its text encoder
+(qwen_3_8b_uncensored_f16, 16 GB) loaded in 5 min, the model (9 GB) in 16 min, after the S2V 14B (11.6 GB on the GPU,
+4 GB offloaded); Søren stopped it at 19:49:10, the same prompt again loaded in 12 s and 15 s (cached). Asked for
+`free -h` - measure before deciding (RAM pressure? the disk?).
 
 **0.129.0 (2026-12-05): pictures of one's own - several for a character, one for a set - pushed, not yet
 installed.** Søren, 18:45, with a screenshot of a new character's anchor step ("Use a picture of your own", "It is a

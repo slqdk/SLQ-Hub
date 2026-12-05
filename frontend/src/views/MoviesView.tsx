@@ -1189,8 +1189,8 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
           <div className="mv-talk">
             <label className="check small"><input type="checkbox" checked={sh.talk} disabled={clipping}
               onChange={(ev) => patch({ talk: ev.target.checked })} />
-              <span>Talking shot - the clip moves the speaker's lips with the lines</span></label>
-            {(sh.talk || sh.talk_state === "silent") && <div className={`small ${sh.talk_state === "ready" ? "faint" : "warn-text"}`}>{talkText(sh)}</div>}
+              <span>Talking shot - the clip moves the speaker's lips with the lines; the speaker stays in one place</span></label>
+            {(sh.talk || sh.talk_state === "silent") && <div className={`small ${sh.talk_state === "ready" || sh.talk_state === "silent" ? "faint" : "warn-text"}`}>{talkText(sh)}</div>}
           </div>
         </div>
         <div className="stack mv-shot-media">

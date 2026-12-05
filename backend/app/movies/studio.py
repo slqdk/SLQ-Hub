@@ -77,7 +77,13 @@ TALK_RULE = ("A character who speaks in the picture faces the camera - from the 
              "mouth clearly seen, not from the side or looking down, and the picture never says the mouth is closed - "
              "and the shot is a talking shot (talking: true): its motion says that they speak, and the video moves "
              "their lips with their lines. One speaker per talking shot; lines of anyone not in the picture are heard "
-             "over it.")
+             "over it. A talking shot keeps its speaker in one place - standing or sitting, turning, gesturing - and "
+             "is close or medium: the video cannot walk them across the picture. Someone who walks, runs or moves "
+             "far while speaking, or is small in a wide shot, is not in a talking shot (talking: false): their line "
+             "is heard over it.")
+# 0.129.1: Søren's "Nisserier" (one shot: the nisse walks quietly across the floor, whispering a line) was written as
+# a wide talking shot - three takes of the speech-to-video model, and the nisse walked on the spot or crawled in place
+# each time, his face a few pixels: "Jeg syntes nogen gange den ikke gør helt hvad jeg ber om".
 NO_TALK_RULE = ("A character who speaks is off-screen or seen from behind, or only mumbles with a closed mouth - the "
                 "video has no lip sync.")
 # 0.115.0: the look a new series starts with - asked when it is made (Søren: "Hvorfor laver den cartoons? Kan man
@@ -142,7 +148,7 @@ Answer with JSON only: {{"shots": [{{"seconds": 5, "set": "...", "characters": [
 MOOD_RULE = ('\n  Each line also has "mood": how it is said, in English, a few words - "heartfelt and slow", "whispering", '
              '"excited, fast", "sad, close to tears", "reading aloud, calm".')
 TALKING = {True: "true when a character in the picture says the shot's lines facing the camera, so the video moves "
-                 "their lips; false otherwise.",
+                 "their lips - they stay in one place; false otherwise, and when they walk or move far.",
            False: "false - the video has no lip sync."}
 
 STORYBOARD_SCHEMA = {"type": "object", "properties": {"shots": {

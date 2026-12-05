@@ -3115,6 +3115,19 @@ routing), and the system prompt says what each costs.
     series' format whatever comes first (before, a combined shot without a
     set picture came out in the shape of the first sheet - a character's
     portrait anchor in a landscape series).
+  - **A talking shot stays in one place** (0.129.1). Søren's export of
+    "Nisserier" (one shot: "Nissen går stille hen over gulvet, som om
+    ingen må se ham", a whispered line): the writer made it a wide talking
+    shot, as TALK_RULE said for anyone who speaks in the picture. Three
+    takes of Wan 2.2 S2V (Fast), each with "moves across the floor" in its
+    words: the nisse walked on the spot twice and crawled in place once,
+    his face a few pixels in 624x624. TALK_RULE now says a talking shot is
+    close or medium and keeps its speaker in one place; someone who walks
+    or moves far while speaking, or is small in a wide shot, is not in one
+    (the line is heard over the clip) - and `TALKING` says the same in the
+    answer's field. The "silent" note (0.128.0) said to tick Talking shot,
+    in warning colours - it could have led to such a shot; now it is faint
+    and says what a talking shot costs.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it
