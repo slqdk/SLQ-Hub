@@ -3,7 +3,7 @@
 // persona's voice and a picture or video - for the owner's review. Nothing is published without the owner: 0.76.0
 // posts an approved one to the persona's Instagram account when it is connected ("Approve and post").
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Download, ExternalLink, MessageSquare, Pencil, Play, Plus, RotateCcw, Send,
+import { Check, Copy, Download, ExternalLink, MessageSquare, Pencil, Plus, RotateCcw, Send,
   Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
 import { copyText } from "../lib/clipboard";
@@ -12,7 +12,7 @@ import { DAYS, personaFile, scheduleText, whenText, type InstagramApp, type Pers
 import { linkProps } from "../lib/router";
 import { useApp } from "../state";
 import { Avatar } from "../components/Avatar";
-import { ConfirmButton, Empty, Lamp, Switch } from "../components/ui";
+import { ConfirmButton, Empty, Lamp, ProduceButton, Switch } from "../components/ui";
 
 type Act = (call: () => Promise<unknown>, done?: string) => Promise<unknown>;
 
@@ -71,8 +71,7 @@ function TaskRow({ p, t, act, loras, onEdit }: { p: Persona; t: PersonaTask; act
       <div className="small pe-task-text">{t.instruction}</div>
       <div className="row small pe-task-meta">
         <span className="tag">{scheduleText(t)}</span>
-        {t.running ? <span className="row" style={{ gap: 6 }}><Lamp state="run" size="sm" pulse /> Making a post now</span>
-          : <span className="faint">{t.enabled && t.next_run ? `Next: ${whenText(t.next_run)}` : "Off"}</span>}
+        {!t.running && <span className="faint">{t.enabled && t.next_run ? `Next: ${whenText(t.next_run)}` : "Off"}</span>}
         <span className="faint">{mediaLabel(t.media)}{t.web ? " · looks things up" : ""}</span>
         {(t.loras ?? []).map((l) => {
           const meta = loras.find((x) => x.id === l.id);
@@ -82,9 +81,8 @@ function TaskRow({ p, t, act, loras, onEdit }: { p: Persona; t: PersonaTask; act
         {t.last_error && !t.running && <span className="warn-text">{t.last_error}</span>}
       </div>
       <div className="row pe-task-acts">
-        <button className="btn small" disabled={t.running}
-          onClick={() => act(() => api(`${base}/run`, { method: "POST" }), "A post is being made - it comes under Posts")}>
-          <Play size={13} /> Make one now</button>
+        <ProduceButton what="one post now - it comes under Posts" reason={t.running ? "Being made now" : ""}
+          onClick={() => act(() => api(`${base}/run`, { method: "POST" }), "A post is being made - it comes under Posts")} />
         <button className="btn quiet small" onClick={onEdit}><Pencil size={13} /> Change</button>
         {t.chat_id && <a className="btn quiet small" {...linkProps({ name: "chat", id: t.chat_id })}
           title="How the posts were made"><MessageSquare size={13} /> Its chat</a>}
@@ -93,6 +91,8 @@ function TaskRow({ p, t, act, loras, onEdit }: { p: Persona; t: PersonaTask; act
           disabled={t.running} onConfirm={() => act(() => api(base, { method: "DELETE" }))}>
           <Trash2 size={13} /> Delete</ConfirmButton>
       </div>
+      {t.running && <div className="mv-job row small"><Lamp state="run" size="sm" pulse />
+        <span>Making a post now - it comes under Posts</span></div>}
     </div>
   );
 }
@@ -224,7 +224,8 @@ export function PostsTab({ p, reload }: { p: Persona; reload: () => Promise<void
       {running && <div className="row small" style={{ gap: 6 }}><Lamp state="run" size="sm" pulse />
         {p.name} is making a post</div>}
       {posts.length === 0 ? <Empty>No posts yet - give {p.name} a task (Tasks).</Empty>
-        : <div className="pe-posts">{posts.map((s) => <PostCard key={s.id} post={s} onChange={load} />)}</div>}
+        : <div className="pe-posts">{posts.map((s) => <PostCard key={s.id} post={s} onChange={load}
+          running={p.tasks.some((t) => t.id === s.task && t.running)} />)}</div>}
     </div>
   );
 }
@@ -350,8 +351,8 @@ export function ReviewList() {
   );
 }
 
-function PostCard({ post, onChange, showWho = false }: { post: PersonaPost; onChange: () => void;
-  showWho?: boolean }) {
+function PostCard({ post, onChange, showWho = false, running }: { post: PersonaPost; onChange: () => void;
+  showWho?: boolean; running?: boolean }) {
   const { toast } = useApp();
   const [text, setText] = useState(post.text);
   const [editing, setEditing] = useState(false);
@@ -435,13 +436,16 @@ function PostCard({ post, onChange, showWho = false }: { post: PersonaPost; onCh
           {post.media.map((m, i) => <a key={m.file} className="btn quiet small" href={personaFile(post.persona.id, m.file)}
             download><Download size={13} /> {m.kind === "video" ? "Video" : post.media.length > 1 ? `Picture ${i + 1}` : "Picture"}</a>)}
           <span className="grow" />
-          <button className="btn quiet small" onClick={run} title="The task once more, now"><Play size={13} /> Another</button>
+          <ProduceButton what="another post from the same task, now - it comes here" reason={running ? "Being made now" : ""}
+            onClick={run} />
           {post.chat && <a className="btn quiet small" {...linkProps({ name: "chat", id: post.chat })}
             title="How it was made"><MessageSquare size={13} /></a>}
           <ConfirmButton className="btn quiet small" disabled={posting}
             confirmText={posted ? "Discard it here? It stays on Instagram." : "Discard this post?"}
             onConfirm={() => act(() => api(base, { method: "DELETE" }), "Discarded")}><Trash2 size={13} /> Discard</ConfirmButton>
         </div>
+        {running && <div className="mv-job row small"><Lamp state="run" size="sm" pulse />
+          <span>Making another post from the same task - it comes here</span></div>}
       </div>
     </article>
   );

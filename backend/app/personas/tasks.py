@@ -283,7 +283,7 @@ class TaskJobs:
         return started
 
     def start_task(self, pid: str, tid: str, due: float | None = None) -> None:
-        """Do the task now (at its time, or the owner's Make one now)."""
+        """Do the task now (at its time, or the owner's Produce Now)."""
         from .store import PersonaError
         self._find(self.load(pid), tid)
         if self.task_running(pid, tid):

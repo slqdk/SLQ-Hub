@@ -4,9 +4,30 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.122.0)
+## Next session - start here (written 2026-12-05, at 0.123.0)
 
-**0.122.0 (2026-12-05): the tab The sound is gone; each shot's tab has its sound - pushed, not yet installed.**
+**0.123.0 (2026-12-05): Produce Now - pushed, not yet installed.** Søren, 10:06, with a phone screenshot of 0.122.0
+on the VM (so 0.122.0 is installed: a shot's Sound with Nissedreng's voice made from "Male 9 years old" - Make
+another, Made from these words - and his line "Hvor er Alberte og Johanne?" spoken, 1.88 s): "Action knapperne der
+får huben til at arbejde skal have samme logo og text. "Produce Now" Det gælder over det hele." And 10:11: "Lav
+status neden under knappen for den funtion der er igang. (Og gør knappen grå når den er i gang i den sektion)".
+Built: `ProduceButton` in components/ui.tsx (the Hub's `Logo` - its lens grey while disabled - "Produce Now",
+`.btn.produce` green edge, amber when it asks for the second press; `what` for title/aria-label, `reason`,
+`confirmText`, `large`). Used for every production button: Movies (set/sheet pictures, `MadeVoice`, the theme,
+the six steps, a shot's keyframe pictures, clip, lines, each line, effect), Characters (anchor's four, the 24, one
+picture, admin's Train now and the LoRA training; a non-admin's "Ask the admin to train it" keeps its words), Personas
+(portraits, a task's post now, a post's Another), LoRA training (captions, start/continue; Start over and Rewrite all
+keep their words). Left as they were: chat, checks/tests, running code, downloads, Keep/Approve/Choose/Stop.
+Status: MoviesView `Status` under each button (`JobLine` - now with a `waiting` form, amber lamp, "Waiting its turn
+- now: ..." - while the job works on that section or it waits in its queue; else the grey reason; else the last
+error); `Stage` takes `status` and the list of JobLines under the six steps is gone; the Sound step has one Produce
+Now that calls voices, sounds and theme/make for those whose reasons are empty, grey while any of them runs; a line
+shows "Being spoken now"/"Waiting its turn" in its row; Characters' cells, persona tasks and posts, and the training
+start/captions show theirs under the button too (the training's start row now stays while it works, grey). Seen in
+headless Chrome on the dev server at 1280 and 390 px (dark too), the running state faked in the page (jobs injected
+into the series' JSON): every status under its button, 8 of 12 buttons grey. **Not verified on the VM.**
+
+**0.122.0 (2026-12-05): the tab The sound is gone; each shot's tab has its sound - installed on the VM by 10:06 (Søren's screenshot: a voice made from words with VoxCPM2, its line spoken in a shot's Sound).**
 Søren, 08:40, with screenshots of 0.121.0's tab The sound and a shot's small sound section (boxed in red): "No this
 is not good.. I need everything that has to do with shot 1 to be under Shot one ! and the same with the shots.
 that includes sound.. But you just have to include it better on the shots pages... And right now, there are sounds

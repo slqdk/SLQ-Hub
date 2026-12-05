@@ -135,8 +135,8 @@ async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in,
     # its lips move with its lines: not before they are spoken - asked for, it says so; the missing clips are made
     # without it
     r = await signed_in.post(f"{base}/clips", json={"shots": [hid]}, headers=ORIGIN)
-    assert r.status_code == 400 and r.json()["detail"] == ("Speak the lines of shot 2 first - its talking clip moves "
-                                                           "the lips with them.")
+    assert r.status_code == 400 and r.json()["detail"] == ("Speak the lines of shot 2 first (its Sound, 2 Lines) - its "
+                                                           "talking clip moves the lips with them.")
     before = len(fakes.comfy["prompts"])
     await ok(await signed_in.post(f"{base}/clips", json={}, headers=ORIGIN))
     await done(app, sid, f"clips:{eid}")

@@ -452,8 +452,9 @@ export const SECTIONS: HelpSection[] = [
           { text: "New training: CX9020 controller, trigger word cx9020x, 25 photos of it" },
           { text: "Then: tick the CX9020 LoRA in a chat's picture menu, and ask for cx9020x in a control cabinet" },
         ],
-        how: ["Add the pictures, let the chat model write the captions (or type them), then Start. The card is busy "
-          + "for a few hours - chats and pictures wait.",
+        how: ["Add the pictures, let the chat model write the captions (Produce Now at the captions, or type them), "
+          + "then Produce Now at the bottom starts the training. The card is busy for a few hours - chats and pictures "
+          + "wait.",
           "Every 250 steps it saves a checkpoint with sample pictures. Choose the step that looks right and Add as "
           + "LoRA.",
           "To try a v2 - other pictures, captions, steps, a new trigger word or another model to train on - Duplicate "
@@ -880,21 +881,23 @@ export const SECTIONS: HelpSection[] = [
             + "one's picture - choose the best. A character from Characters brings its LoRA and its sheet along.",
           "Give each character a voice: one of the speech model's, or a clip of a real voice (5-20 seconds of one "
             + "person speaking). With VoxCPM2 as the series' voice model (Look), describe each voice in words - "
-            + "gender, age, character - and Make the voice; each line then gets a mood. Make the theme on the Look tab.",
+            + "gender, age, character - and Produce Now under it; each line then gets a mood. The theme music is made "
+            + "on the Look tab.",
           "Add an episode: say what happens, and the chat model writes the storyboard. Change the shots, then Approve.",
           "Make the keyframes: pictures to choose from for each shot. A shot with one character gets that character's "
             + "LoRA; a shot with several is combined from the set's picture and their sheets.",
           "Make the clips from the chosen keyframes and keep the good ones; speak the lines and make the effects.",
           "A talking shot moves the speaker's lips with their lines (it needs Wan 2.2 14B speech to video, Settings -> "
             + "Models): tick Talking shot on the shot, speak its lines, then make its clip.",
-          "Cut it: the film with each line at its time, speech bubbles or captions, the theme under it and an end "
-            + "card - then download it. How it is cut, and the film, are on the tab The cut.",
+          "The cut (step 6): the film with each line at its time, speech bubbles or captions, the theme under it and "
+            + "an end card - then download it. How it is cut, and the film, are on the tab The cut.",
         ],
         tips: ["The shots are tabs under the six steps, one shot at a time; each tab's lamp is green when its "
             + "keyframe, kept clip and sound are all there, and blinks while it is being worked on.",
           "Each shot's tab has its sound at the bottom, step by step: 1 the voices of who speaks in it, 2 its lines "
-            + "(who says what, their moods, Speak them, each take), 3 what is heard and its effect.",
-          "A grey button says why under it - what has to come first, or that it is being made now.",
+            + "(who says what, their moods, each take), 3 what is heard and its effect.",
+          "Every button that sets the Hub to work says Produce Now, with the Hub's logo. Right under it: how far it "
+            + "has come while it works - the button is grey meanwhile - or why it is grey: what has to come first.",
           "A change marks only what depends on it as made before a change - make it again, or keep it as it is.",
           "You can leave while it works: it goes on, and the page shows where it is when you come back.",
           "A line starts by itself just after the one before; set its time on the shot when it should wait.",
@@ -912,10 +915,10 @@ export const SECTIONS: HelpSection[] = [
         how: [
           "Describe it and make four pictures - or use a picture of your own - and choose the anchor: everything after "
             + "it is made from that one picture.",
-          "Make the pictures: 24 of the same character from the anchor - turned round, up close with expressions, "
+          "The pictures (Produce Now): 24 of the same character from the anchor - turned round, up close with expressions, "
             + "in poses, places and light. Check them: the chat model drops those that are not the same character. "
             + "Keep, drop or make again what you like.",
-          "Train the LoRA from the kept pictures (10 at least, 20 or more is better). The admin's starts at once; "
+          "Train the LoRA (Produce Now) from the kept pictures (10 at least, 20 or more is better). The admin's starts at once; "
             + "anyone else's waits for the admin, who starts it now or tonight - a training holds the graphics card "
             + "for an hour or more.",
           "Choose a checkpoint by its sample pictures: it becomes the character's LoRA. Then add the character to a "
@@ -936,7 +939,7 @@ export const SECTIONS: HelpSection[] = [
         how: [
           "Make a persona, give them a name and say who they are: their personality, how they talk, a few lines in "
             + "their voice, a greeting. Choose their language and model.",
-          "Make portraits from how they look (with a LoRA if you have one), or use a picture of your own.",
+          "Make portraits (Produce Now) from how they look (with a LoRA if you have one), or use a picture of your own.",
           "Give them a voice - one of the speech model's, or a clip of a real voice - and Hear it.",
           "Chat with them: every chat starts from their notes about you and the titles of your last chats.",
           "Give them tasks (the Tasks tab): \"Mondays at 19:00: a post about your week's training, with a picture of "

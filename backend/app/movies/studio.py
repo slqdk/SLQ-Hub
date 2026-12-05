@@ -1386,8 +1386,10 @@ class Studio(SoundJobs):
             todo = [hid for hid in todo if C.talk_state(s, self._shot(e, hid), env) != "unspoken"]
         if unspoken and (shots or not todo):
             many = len(unspoken) > 1
-            raise MovieError(f"Speak the lines of shot{'s' if many else ''} {_and(unspoken)} first - "
-                             f"{'their talking clips move' if many else 'its talking clip moves'} the lips with them.")
+            where = "each one's" if many else "its"                       # 0.123.0: where they are spoken
+            raise MovieError(f"Speak the lines of shot{'s' if many else ''} {_and(unspoken)} first ({where} Sound, "
+                             f"2 Lines) - {'their talking clips move' if many else 'its talking clip moves'} the lips "
+                             "with them.")
         if not todo:
             raise MovieError("No shot has a chosen, up-to-date keyframe without a clip.")
         for hid in todo:

@@ -8,7 +8,7 @@ import { api, type LoraList, type TrainingBase, type TrainingDetail, type Traini
 import { KIND_CATEGORY, loraCategoryNames } from "../lib/loras";
 import { bytes, seconds } from "../lib/format";
 import { useApp } from "../state";
-import { ConfirmButton, Lamp, type LampState, Modal } from "./ui";
+import { ConfirmButton, Lamp, type LampState, Modal, ProduceButton } from "./ui";
 import { TrainingBaseFiles } from "./ModelUpload";
 
 const ACTIVE = ["captioning", "preparing", "queued", "training"];
@@ -498,6 +498,8 @@ function TrainingEditor({ rid, data, onClose, onAdded, onDuplicate, onBaseFiles 
   const steps = [...new Set(run.samples.map((s) => s.step))].sort((a, b) => b - a);
   const checkpoint = (step: number) => run.checkpoints.find((c) => c.step === step);
   const ready = pics.length >= data.min_images && uncaptioned === 0;
+  const startWhy = working ? (run.state === "captioning" ? "The captions are being written" : "It is working now")
+    : !ready ? "Pictures and captions first" : !data.service ? "The trainer is not running" : busy ? "A moment" : "";
   const s = settings ?? { name: run.name, steps: String(run.steps) };
   const runCategory = run.category ?? KIND_CATEGORY[run.kind] ?? "";      // a training made before 0.70.0: by kind
   const shownCategory = category ?? runCategory;
@@ -634,15 +636,19 @@ function TrainingEditor({ rid, data, onClose, onAdded, onDuplicate, onBaseFiles 
               what they leave out is what the trigger word learns.</p>
             <div className="row" style={{ marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
               {data.can_caption ? <>
-                <button className="btn small" disabled={!editable || !!busy || uncaptioned === 0}
+                <ProduceButton what={`captions for the ${uncaptioned} picture${uncaptioned === 1 ? "" : "s"} without one`}
+                  reason={run.state === "captioning" ? "Being written now" : !editable ? "Not while it trains"
+                    : busy ? "A moment" : uncaptioned === 0 ? "Every picture has a caption" : ""}
                   onClick={() => act("captions", () => api(`/hub/api/training/runs/${rid}/captions/auto`,
-                    { body: { overwrite: false } }))}>Write {uncaptioned || ""} caption{uncaptioned === 1 ? "" : "s"}</button>
+                    { body: { overwrite: false } }))} />
                 <ConfirmButton className="btn quiet small" confirmText="Replace every caption?"
                   disabled={!editable || !!busy} onConfirm={() => act("captions", () =>
                     api(`/hub/api/training/runs/${rid}/captions/auto`, { body: { overwrite: true } }))}>
                   Rewrite all</ConfirmButton>
               </> : <span className="faint small">The chat model cannot see pictures - type the captions.</span>}
             </div>
+            {run.state === "captioning" && <div className="mv-job row small" style={{ marginBottom: 10 }}>
+              <Lamp state="run" size="sm" pulse /><span>{progressText(run)}</span></div>}
             <div className="train-pics">
               {pics.map((im) => (
                 <div className="train-pic" key={im.name}>
@@ -663,8 +669,8 @@ function TrainingEditor({ rid, data, onClose, onAdded, onDuplicate, onBaseFiles 
         )}
       </section>
 
-      {/* Start */}
-      {editable && (
+      {/* Start - 0.123.0: Produce Now, grey while it works, and how far right under it */}
+      {(editable || working) && (<>
         <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
           <span className="grow muted small" style={{ minWidth: 200 }}>
             {pics.length < data.min_images ? `At least ${data.min_images} pictures (15-40 is best).`
@@ -678,19 +684,24 @@ function TrainingEditor({ rid, data, onClose, onAdded, onDuplicate, onBaseFiles 
                       : ""}`}
             {base?.download_gb && <> <button type="button" className="link-btn" onClick={() => onBaseFiles(base)}>
               Base model files</button></>}</span>
-          {run.resume_step != null && (
-            <ConfirmButton className="btn primary" disabled={!ready || !data.service || !!busy}
+          {run.resume_step != null && !working ? <>
+            <ProduceButton large what={`the training, on from step ${run.resume_step}`} reason={startWhy}
               confirmText={`The card is busy until step ${run.steps} - continue?`}
-              onConfirm={() => act("continue", () => api(`/hub/api/training/runs/${rid}/continue`, { method: "POST" }))}>
-              Continue from step {run.resume_step}</ConfirmButton>)}
-          <ConfirmButton className={run.resume_step != null ? "btn" : "btn primary"}
-            disabled={!ready || !data.service || !!busy}
+              onClick={() => act("continue", () => api(`/hub/api/training/runs/${rid}/continue`, { method: "POST" }))} />
+            <ConfirmButton className="btn" disabled={!!startWhy}
+              confirmText={run.checkpoints.length ? "Busy for hours, and these checkpoints go (Duplicate keeps them) - start?"
+                : "The card is busy for hours - start?"}
+              onConfirm={() => act("start", () => api(`/hub/api/training/runs/${rid}/start`, { method: "POST" }))}>
+              Start over</ConfirmButton>
+          </> : <ProduceButton large what={run.state === "draft" ? "the training" : "the training, from the start"}
+            reason={startWhy}
             confirmText={run.checkpoints.length ? "Busy for hours, and these checkpoints go (Duplicate keeps them) - start?"
               : "The card is busy for hours - start?"}
-            onConfirm={() => act("start", () => api(`/hub/api/training/runs/${rid}/start`, { method: "POST" }))}>
-            {run.state === "draft" ? "Start training" : "Start over"}</ConfirmButton>
+            onClick={() => act("start", () => api(`/hub/api/training/runs/${rid}/start`, { method: "POST" }))} />}
         </div>
-      )}
+        {working && <div className="mv-job row small"><Lamp state={lampOf(run)} size="sm" pulse={run.state === "training"} />
+          <span>{progressText(run)}</span></div>}
+      </>)}
     </Modal>
   );
 }

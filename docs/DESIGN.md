@@ -2942,6 +2942,32 @@ routing), and the system prompt says what each costs.
     keeps the episode-wide buttons (all lines, all effects, the theme), like
     the other steps' "Make the missing"; the theme belongs to the series,
     on Look.
+  - **Produce Now** (0.123.0). Søren: "Action knapperne der får huben til
+    at arbejde skal have samme logo og text. 'Produce Now'. Det gælder over
+    det hele." - and then: "Lav status neden under knappen for den funktion
+    der er igang. (Og gør knappen grå når den er i gang i den sektion)".
+    Every button that sets the Hub to work producing something is one
+    component, `ProduceButton` (components/ui.tsx): the Hub's logo (`Logo`,
+    its lamp lit while the button can be pressed, grey while it cannot), the
+    words "Produce Now", a green edge; `what` says what it makes (hover and
+    screen reader), `reason` why it is grey, `confirmText` a second press
+    for one that replaces work. In Movies: a set's or a sheet's pictures, a
+    voice from words, the theme, the six steps (storyboard, the missing
+    keyframes, the missing clips, the preview, the sound, the cut), a shot's
+    pictures, clip, lines, each line, its effect; Characters: the anchor's
+    four, the 24 (and each one), training; Personas: portraits, a post now,
+    another post; LoRA training: captions, the training. Not: chat (send,
+    send again), checks and tests (Check them, Run test), running code,
+    downloads, and decisions (Keep, Approve, Choose, Tonight, Decline,
+    Stop). Where two would stand side by side doing different things, the
+    one that throws work away keeps its words (Start over, Rewrite all).
+    The episode's Sound step has one Produce Now for the lines, the effects
+    and the theme together - whatever of it can start - so no step has
+    two. Right under each button is what it set going (`Status` in
+    MoviesView: the job's lamp, how far, Stop; amber "Waiting its turn -
+    now: ..." while the section waits behind another), else why it is grey,
+    else how the last one ended; the button is grey meanwhile. The list of
+    jobs under the six steps is gone: each is under its step's button.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

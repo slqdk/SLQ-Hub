@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.123.0 - 2026-12-05
+
+- Every button that sets the Hub to work now looks the same and says the
+  same: **Produce Now**, with the Hub's logo - its lamp lit while it can be
+  pressed, grey while it cannot. Movies (pictures, voices, the theme, the
+  storyboard, keyframes, clips, the preview, the sound, the cut, a shot's
+  lines and effect, each line), Characters (pictures, training), Personas
+  (portraits, posts) and LoRA training (captions, the training). Hover
+  says what it makes.
+- What a Produce Now set going shows right under it - how far it has come,
+  with Stop, or "Waiting its turn" behind another - and the button is grey
+  meanwhile. The episode's six steps each show their own; the list under
+  them is gone.
+- The episode's Sound step has one Produce Now for what of the sound can be
+  made: the lines, the effects and the theme.
+
 ## 0.122.0 - 2026-12-05
 
 - Movies: the tab The sound is gone - everything about a shot is on that

@@ -4,8 +4,8 @@
 // 0.73.0: the sound - each character's voice, the lines spoken, an effect for each shot, the series' theme - and the
 // cut: the film with the lines at their times, the theme under them, speech bubbles and an end card.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronLeft, CircleStop, Clapperboard, Download, Menu, Mic, Music, Plus,
-  RefreshCw, Scissors, Trash2, Upload, Volume2, WandSparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronLeft, CircleStop, Clapperboard, Download, Menu, Mic, Plus,
+  Scissors, Trash2, Upload, Volume2 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { andList, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkText, textToLines, unvoiced,
   voicesFirst, type CastMember, type Line,
@@ -14,7 +14,7 @@ import { andList, jobText, linesToText, movieFile, queuedFor, STAGE_LABEL, talkT
   type Series, type SeriesItem, type Shot, type Variant } from "../lib/movies";
 import { linkProps, navigate } from "../lib/router";
 import { useApp } from "../state";
-import { ConfirmButton, Empty, Lamp, Tabs } from "../components/ui";
+import { ConfirmButton, Empty, Lamp, ProduceButton, Tabs } from "../components/ui";
 import { Draft, NumberDraft, PlayButton } from "../components/fields";
 
 type Act = (call: () => Promise<unknown>, done?: string) => Promise<unknown>;
@@ -119,17 +119,30 @@ function Pictures({ sid, variants, chosen, onPick }: { sid: string; variants: Va
   );
 }
 
-function JobLine({ job, error, onStop }: { job?: MovieJob; error?: string; onStop?: () => void }) {
+function JobLine({ job, error, onStop, waiting }: { job?: MovieJob; error?: string; onStop?: () => void;
+  waiting?: boolean }) {
   if (job) {
     return (
       <div className="mv-job row small">
-        <Lamp state="run" size="sm" pulse />
-        <span className="grow">{jobText(job)}{job.queued.length > 0 ? ` - ${job.queued.length} more waiting` : ""}</span>
-        {onStop && <button className="btn quiet small" onClick={onStop}><CircleStop size={14} /> Stop</button>}
+        <Lamp state={waiting ? "wait" : "run"} size="sm" pulse={!waiting} />
+        <span className="grow">{waiting ? `Waiting its turn - now: ${jobText(job)}` : jobText(job)}
+          {job.queued.length > 0 ? ` - ${job.queued.length} more waiting` : ""}</span>
+        {onStop && !waiting && <button className="btn quiet small" onClick={onStop}><CircleStop size={14} /> Stop</button>}
       </div>
     );
   }
   return error ? <div className="mv-job small warn-text">{error}</div> : null;
+}
+
+/** 0.123.0, Søren: "Lav status neden under knappen for den funktion der er igang. (Og gør knappen grå når den er i
+ *  gang i den sektion)" - right under a Produce Now button: the job it set going, while it works on this (how far,
+ *  Stop) or while this waits its turn in it; else why the button is grey; else how the last one ended. The button is
+ *  grey meanwhile: its reason says "Being made now" or "Waiting its turn", and this line says how far. */
+function Status({ job, here, waiting, reason, error, onStop }: { job?: MovieJob; here?: boolean; waiting?: boolean;
+  reason?: string; error?: string; onStop?: () => void }) {
+  if (job && here) return <JobLine job={job} onStop={onStop} />;
+  if (job && waiting) return <JobLine job={job} waiting />;
+  return <>{reason && <Why reason={reason} />}{error && <div className="mv-job small warn-text">{error}</div>}</>;
 }
 
 function StateTag({ state, kept, fresh = "chosen" }: { state: string; kept?: boolean; fresh?: string }) {
@@ -409,11 +422,11 @@ function MemberCard({ series, options, kind, item, act }: { series: Series; opti
         {c && <VoiceRow series={series} c={c} base={base} act={act} />}
         {notes.map((n) => <div key={n} className="small warn-text">{cap(n)}.</div>)}
         <div className="row">
-          <button className="btn small" disabled={!!series.jobs[key]}
-            onClick={() => act(() => api(`${base}/make`, { method: "POST" }))}>
-            <WandSparkles size={14} /> {item.variants.length ? "More pictures" : c ? "Make the sheet" : "Make the picture"}</button>
+          <ProduceButton what={item.variants.length ? "more pictures" : c ? `${c.name}'s sheet` : "the picture of the set"}
+            reason={series.jobs[key] ? "Being made now" : ""}
+            onClick={() => act(() => api(`${base}/make`, { method: "POST" }))} />
         </div>
-        <JobLine job={series.jobs[key]} error={series.errors[key]}
+        <Status job={series.jobs[key]} here error={series.errors[key]}
           onStop={() => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key } }))} />
         {item.variants.length > 0 && <Pictures sid={sid} variants={item.variants} chosen={chosen}
           onPick={(file) => act(() => api(`${base}/pick`, { body: { file } }))} />}
@@ -436,17 +449,15 @@ function MadeVoice({ series, who, name, words, made, clip, onWords, act, compact
         <Draft value={words} maxLength={300} onSave={onWords}
           placeholder="Who speaks: gender, age, character - e.g. a young mother, warm and quick" />
         {!compact && <small>{series.audio.speech} makes the voice once from these words; every line is then said in it, in
-          the line's own mood. Not right? Make another - the same words give a new voice each time.</small>}</label>
+          the line's own mood. Not right? Produce Now again - the same words give a new voice each time.</small>}</label>
       <div className="row mv-tools">
-        <button type="button" className="btn small" disabled={!!why} title={why || undefined}
-          onClick={() => act(() => api(`/hub/api/movies/${series.id}/voices/make`, { body: { who } }))}>
-          <WandSparkles size={14} /> {made ? "Make another" : "Make the voice"}</button>
+        <ProduceButton what={made ? `another voice for ${name}, from the words` : `${name}'s voice, from the words`}
+          reason={why} onClick={() => act(() => api(`/hub/api/movies/${series.id}/voices/make`, { body: { who } }))} />
         {clip && <PlayButton src={movieFile(series.id, clip)} label={`${name}'s voice`} />}
         <span className="small faint">{made ? (made === words ? "Made from these words" : `Made from: ${made}`)
           : clip ? "A real voice (the clip)" : "No voice made yet"}</span>
       </div>
-      <Why reason={why} />
-      <JobLine job={job} error={series.errors[key]}
+      <Status job={job} here reason={why} error={series.errors[key]}
         onStop={() => act(() => api(`/hub/api/movies/${series.id}/jobs/cancel`, { body: { key } }))} />
     </div>
   );
@@ -633,11 +644,11 @@ function ThemeSection({ series, act, bare }: { series: Series; act: Act; bare?: 
       </div>
       {th.state === "stale" && <Stale onKeep={() => act(() => api(`${base}/theme/pick`, { body: { keep: true } }))} />}
       <div className="row">
-        <button className="btn small" disabled={!!series.jobs.theme || !series.audio.music}
-          onClick={() => act(() => api(`${base}/theme/make`, { method: "POST" }))}>
-          <Music size={14} /> {th.variants.length ? "Another version" : "Make the theme"}</button>
+        <ProduceButton what={th.variants.length ? "another version of the theme" : "the theme"}
+          reason={reasonOf([series.jobs.theme, "Being made now"], [!series.audio.music, "No music model is downloaded (Settings -> Models)"])}
+          onClick={() => act(() => api(`${base}/theme/make`, { method: "POST" }))} />
       </div>
-      <JobLine job={series.jobs.theme} error={series.errors.theme}
+      <Status job={series.jobs.theme} here error={series.errors.theme}
         onStop={() => act(() => api(`${base}/jobs/cancel`, { body: { key: "theme" } }))} />
       {th.variants.length > 0 && (
         <div className="list">
@@ -669,15 +680,16 @@ function Why({ reason }: { reason: string }) {
   return reason ? <span className="mv-why small">{reason}</span> : null;
 }
 
-function Stage({ n, title, done, detail, why, children }: { n: number; title: string; done: boolean; detail: string;
-  why?: string[]; children: ReactNode }) {
-  const reasons = (why ?? []).filter(Boolean);
+/** One of an episode's six steps: its Produce Now (and what else it has), and under them what it set going (0.123.0:
+ *  here, not in a list under all six). */
+function Stage({ n, title, done, detail, status, children }: { n: number; title: string; done: boolean; detail: string;
+  status?: ReactNode; children: ReactNode }) {
   return (
     <div className={`mv-stage${done ? " done" : ""}`}>
       <div className="mv-stage-head"><span className="mv-stage-n">{done ? <Check size={13} /> : n}</span><b>{title}</b></div>
       <div className="small faint">{detail}</div>
       <div className="row mv-stage-actions">{children}</div>
-      {reasons.map((r) => <div key={r} className="mv-why small">{r}</div>)}
+      {status}
     </div>
   );
 }
@@ -727,28 +739,39 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
   const why = {
     write: reasonOf([job("storyboard"), "Being written now"], [!e.premise.trim(), "Write what happens first"]),
     again: reasonOf([job("storyboard"), "Being written now"]),
-    frames: reasonOf([job("keyframes"), "Being made now - see below"], [!p.approved, "Approve the storyboard first"],
+    frames: reasonOf([job("keyframes"), "Being made now"], [!p.approved, "Approve the storyboard first"],
       [writing, cap(written)], [p.keyframes === p.shots, "Nothing missing: every shot has its keyframe"]),
-    clips: reasonOf([job("clips"), "Being made now - see below"], [!p.keyframes, "Choose keyframes first"],
+    clips: reasonOf([job("clips"), "Being made now"], [!p.keyframes, "Choose keyframes first"],
       [writing, cap(written)], [p.clips >= p.keyframes, p.keyframes < p.shots
         ? "Every chosen keyframe has its clip: choose the other keyframes first"
         : "Nothing missing: every shot has its clip"]),
     preview: reasonOf([job("preview"), "Being joined now"], [!e.shots.some((s) => s.clip), "No clip yet"],
       [writing, cap(written)]),
-    speak: reasonOf([job("voices"), "Speak the lines: being spoken now"], [!p.approved, "Speak the lines: approve the storyboard first"],
-      [writing, `Speak the lines: ${written}`], [!audio.speech, "Speak the lines: no speech model is downloaded (Settings -> Models)"],
-      [!p.lines, "Speak the lines: no shot has lines"],
-      [p.spoken === p.lines, `Speak the lines: all ${p.lines} are spoken - "Again" on a line speaks it anew`],
-      [unvoicedAll.length, `Speak the lines: ${voicesFirst(unvoicedAll).replace(/^M/, "m")}`]),
-    effects: reasonOf([job("sounds"), "Make the effects: being made now"], [!p.approved, "Make the effects: approve the storyboard first"],
-      [writing, `Make the effects: ${written}`], [!audio.sound, "Make the effects: no sound-effect model is downloaded (Settings -> Models)"],
-      [!p.effects, "Make the effects: no shot has anything written under Sound"],
-      [p.effects_made === p.effects, `Make the effects: all ${p.effects} are made`]),
-    theme: reasonOf([series.jobs.theme, "Make the theme: being made now"],
-      [!audio.music, "Make the theme: no music model is downloaded (Settings -> Models)"]),
+    speak: reasonOf([job("voices"), "Lines: being spoken now"], [!p.approved, "Lines: approve the storyboard first"],
+      [writing, `Lines: ${written}`], [!audio.speech, "Lines: no speech model is downloaded (Settings -> Models)"],
+      [!p.lines, "Lines: no shot has lines"],
+      [p.spoken === p.lines, `Lines: all ${p.lines} are spoken - Produce Now on a line makes a new take`],
+      [unvoicedAll.length, `Lines: ${voicesFirst(unvoicedAll).replace(/^M/, "m")}`]),
+    effects: reasonOf([job("sounds"), "Effects: being made now"], [!p.approved, "Effects: approve the storyboard first"],
+      [writing, `Effects: ${written}`], [!audio.sound, "Effects: no sound-effect model is downloaded (Settings -> Models)"],
+      [!p.effects, "Effects: no shot has anything written under What is heard"],
+      [p.effects_made === p.effects, `Effects: all ${p.effects} are made`]),
+    theme: reasonOf([series.jobs.theme, "Theme: being made now"],
+      [!audio.music, "Theme: no music model is downloaded (Settings -> Models)"]),
     cut: reasonOf([job("cut"), "Being cut now"], [!p.shots, "No shots yet"], [writing, cap(written)],
       [p.cut_missing.length > 0, `First: ${p.cut_missing.join(", ")}`]),
   };
+  // 0.123.0: Sound's one Produce Now makes what of the sound can be made now - the lines not spoken, the effects not
+  // made, the theme when there is none - and is grey while any of it is being made
+  const soundCalls: (() => Promise<unknown>)[] = [];
+  if (!why.speak) soundCalls.push(() => api(`${base}/voices`, { body: {} }));
+  if (!why.effects) soundCalls.push(() => api(`${base}/sounds`, { body: {} }));
+  if (!series.theme.file && !why.theme) soundCalls.push(() => api(`/hub/api/movies/${sid}/theme/make`, { method: "POST" }));
+  const soundBusy = !!job("voices") || !!job("sounds") || !!series.jobs.theme;
+  const soundWhyNot = reasonOf([soundBusy, "Being made now"], [!soundCalls.length, "Nothing of it can be made now - see why below"]);
+  const stopTheme = () => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: "theme" } }));
+  const status = (w: string, reason: string) =>
+    <Status job={job(w)} here reason={reason} error={series.errors[key(w)]} onStop={() => stop(w)} />;
   const shotTab = e.shots.find((sh) => sh.id === tab);
   const shown = tab === "cut" ? "cut" : (shotTab ?? e.shots[0])?.id ?? "cut";
   const addShot = async () => {
@@ -770,68 +793,68 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
       <div className="mv-stages">
         <Stage n={1} title="Storyboard" done={p.approved}
           detail={p.shots ? `${p.shots} shot${p.shots === 1 ? "" : "s"}, ${p.seconds} s${over ? ` - over ${series.style.max_seconds} s` : ""}` : "Not written yet"}
-          why={[e.shots.length ? why.again : why.write]}>
+          status={status("storyboard", e.shots.length ? why.again : why.write)}>
           {!e.shots.length
-            ? <button className="btn small primary" disabled={!!why.write} title={why.write || undefined}
-              onClick={() => act(() => api(`${base}/storyboard`, { body: {} }))}><WandSparkles size={14} /> Write it</button>
-            : <ConfirmButton className="btn small" disabled={!!why.again}
+            ? <ProduceButton what="the storyboard - the shots, from what happens" reason={why.write}
+              onClick={() => act(() => api(`${base}/storyboard`, { body: {} }))} />
+            : <ProduceButton what="a new storyboard, in place of these shots" reason={why.again}
               confirmText="Replace the shots?"
-              onConfirm={() => act(() => api(`${base}/storyboard`, { body: { replace: true } }))}>
-              <RefreshCw size={14} /> Write it again</ConfirmButton>}
+              onClick={() => act(() => api(`${base}/storyboard`, { body: { replace: true } }))} />}
           {e.shots.length > 0 && (p.approved
             ? <button className="btn small quiet" onClick={() => patch({ approved: false })}>Unapprove</button>
             : <button className="btn small primary" onClick={() => patch({ approved: true })}><Check size={14} /> Approve</button>)}
         </Stage>
         <Stage n={2} title="Keyframes" done={p.shots > 0 && p.keyframes === p.shots}
-          detail={`${p.keyframes} of ${p.shots} chosen`} why={[why.frames]}>
-          <button className="btn small" disabled={!!why.frames} title={why.frames || undefined}
-            onClick={() => act(() => api(`${base}/keyframes`, { body: {} }))}><WandSparkles size={14} /> Make the missing</button>
+          detail={`${p.keyframes} of ${p.shots} chosen`} status={status("keyframes", why.frames)}>
+          <ProduceButton what="the missing keyframes" reason={why.frames}
+            onClick={() => act(() => api(`${base}/keyframes`, { body: {} }))} />
         </Stage>
         <Stage n={3} title="Clips" done={p.shots > 0 && p.kept === p.shots}
           detail={`${p.kept} of ${p.shots} kept` + (waiting.length ? ` · talking shot${waiting.length > 1 ? "s" : ""} ${andList(waiting)} ${waiting.length > 1 ? "wait" : "waits"} for the lines (Sound)` : "")}
-          why={[why.clips]}>
-          <button className="btn small" disabled={!!why.clips} title={why.clips || undefined}
-            onClick={() => act(() => api(`${base}/clips`, { body: {} }))}><Clapperboard size={14} /> Make the missing</button>
+          status={status("clips", why.clips)}>
+          <ProduceButton what="the missing clips" reason={why.clips}
+            onClick={() => act(() => api(`${base}/clips`, { body: {} }))} />
         </Stage>
         <Stage n={4} title="Preview" done={p.preview === "fresh"}
           detail={p.preview === "none" ? "The clips joined, no sound" : p.preview === "stale" ? "Made before a change" : `${e.preview?.seconds} s, no sound`}
-          why={[why.preview]}>
-          <button className="btn small" disabled={!!why.preview} title={why.preview || undefined}
-            onClick={() => act(() => api(`${base}/preview`, { method: "POST" }))}><Clapperboard size={14} /> Join the clips</button>
+          status={status("preview", why.preview)}>
+          <ProduceButton what="the preview - the clips joined, no sound" reason={why.preview}
+            onClick={() => act(() => api(`${base}/preview`, { method: "POST" }))} />
           {e.preview && <button type="button" className="link-btn small" onClick={() => setTab("cut")}>Watch it</button>}
         </Stage>
         <Stage n={5} title="Sound" done={p.shots > 0 && soundDone}
           detail={!audio.speech && p.lines ? "No speech model is downloaded"
             : `Lines ${p.spoken} of ${p.lines} spoken · effects ${p.effects_made} of ${p.effects} · `
               + (series.theme.file ? (series.theme.state === "stale" ? "the theme is from before a change" : "theme chosen") : "no theme yet")}
-          why={[why.speak, why.effects, series.theme.file ? "" : why.theme]}>
-          <button className="btn small" disabled={!!why.speak} title={why.speak || undefined}
-            onClick={() => act(() => api(`${base}/voices`, { body: {} }))}><Mic size={14} /> Speak the lines</button>
-          <button className="btn small" disabled={!!why.effects} title={why.effects || undefined}
-            onClick={() => act(() => api(`${base}/sounds`, { body: {} }))}><WandSparkles size={14} /> Make the effects</button>
-          {!series.theme.file && <button className="btn small" disabled={!!why.theme} title={why.theme || undefined}
-            onClick={() => act(() => api(`/hub/api/movies/${sid}/theme/make`, { method: "POST" }))}><Music size={14} /> Make the theme</button>}
+          status={<>
+            {status("voices", why.speak)}
+            {status("sounds", why.effects)}
+            {(!series.theme.file || series.jobs.theme) && <Status job={series.jobs.theme} here reason={why.theme}
+              error={series.errors.theme} onStop={stopTheme} />}
+            <span className="small faint">Each shot's tab has its own sound at the bottom: the voices, the lines and
+              the effect.</span>
+          </>}>
+          <ProduceButton what="the missing sound - the lines, the effects, the theme" reason={soundWhyNot}
+            onClick={() => act(async () => {
+              let r: unknown = null;
+              for (const call of soundCalls) r = await call();
+              return r;
+            })} />
           {staleLines && <button type="button" className="link-btn small" onClick={() => keep("lines")}
             title="Lines spoken before a change of voice or speech model: keep them as they are">Keep the lines as they are</button>}
           {staleEffects && <button type="button" className="link-btn small" onClick={() => keep("effects")}
             title="Effects made before a change: keep them as they are">Keep the effects as they are</button>}
-          <span className="small faint">Each shot's tab has its own sound at the bottom: the voices, the lines and
-            the effect.</span>
         </Stage>
         <Stage n={6} title="Cut" done={p.final === "fresh"}
           detail={p.final === "fresh" ? `${e.final?.seconds.toFixed(1)} s with sound` : p.final === "stale" ? `Made before a change: ${p.final_why}`
             : `${p.total.toFixed(1)} s with sound · ${cutSummary(e.cut)}`}
-          why={[why.cut]}>
-          <button className="btn small primary" disabled={!!why.cut} title={why.cut || undefined}
-            onClick={() => act(() => api(`${base}/cut`, { method: "POST" }))}><Scissors size={14} /> {e.final ? "Cut it again" : "Cut it"}</button>
+          status={status("cut", why.cut)}>
+          <ProduceButton what={e.final ? "the film again, with sound" : "the film, with sound"} reason={why.cut}
+            onClick={() => act(() => api(`${base}/cut`, { method: "POST" }))} />
           <button type="button" className="link-btn small" onClick={() => setTab("cut")}>
             {e.final ? "Watch it, and how it is cut" : "How it is cut"}</button>
         </Stage>
       </div>
-      {(["storyboard", "keyframes", "clips", "preview", "voices", "sounds", "cut"] as const).map((w) =>
-        <JobLine key={w} job={job(w)} error={series.errors[key(w)]} onStop={() => stop(w)} />)}
-      <JobLine job={series.jobs.theme} error={series.errors.theme}
-        onStop={() => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: "theme" } }))} />
       {e.notes.length > 0 && <div className="callout small">{e.notes.map((n) => <div key={n}>{cap(n)}.</div>)}</div>}
       <div className="tabs sub mv-shot-tabs" role="tablist" aria-label="The shots, and the cut">
         {e.shots.map((sh, i) => {
@@ -882,7 +905,7 @@ function CutPanel({ e, onChange }: { e: Episode; onChange: (cut: Partial<CutSett
   const c = e.cut;
   return (
     <section className="stack mv-cut">
-      <div><b>How it is cut</b> <span className="small faint">- used by Cut it (step 6): the clips joined, with the
+      <div><b>How it is cut</b> <span className="small faint">- used by step 6, Cut (its Produce Now): the clips joined, with the
         lines, the effects and the theme</span></div>
       <div className="form-grid">
         <label className="field"><span>On screen while a line is heard</span>
@@ -904,7 +927,7 @@ function CutPanel({ e, onChange }: { e: Episode; onChange: (cut: Partial<CutSett
       </div>
       <div className="row mv-checks">
         <label className="check"><input type="checkbox" checked={c.music} onChange={(ev) => onChange({ music: ev.target.checked })} />
-          The theme under it <span className="small faint">- the series' theme (Sound: Make the theme) under the whole episode</span></label>
+          The theme under it <span className="small faint">- the series' theme (Look, Theme music) under the whole episode</span></label>
         <label className="check"><input type="checkbox" checked={c.end_card} onChange={(ev) => onChange({ end_card: ev.target.checked })} />
           An end card with the title <span className="small faint">- {END_CARD_SECONDS} s at the end with the episode's title</span></label>
       </div>
@@ -931,11 +954,13 @@ function soundWhy(series: Series, e: Episode, sh: Shot) {
   };
 }
 
-/** A shot's sound effect: play it, make it (again), keep it. */
-function EffectRow({ series, e, sh, i, reason, sounding, act }: { series: Series; e: Episode; sh: Shot; i: number;
-  reason: string; sounding: boolean; act: Act }) {
+/** A shot's sound effect: play it, make it (again), keep it - and under it what is being done. */
+function EffectRow({ series, e, sh, i, reason, act }: { series: Series; e: Episode; sh: Shot; i: number;
+  reason: string; act: Act }) {
   const sid = series.id;
   const base = `/hub/api/movies/${sid}/episodes/${e.id}`;
+  const job = series.jobs[`sounds:${e.id}`];
+  const sounding = job?.shot === sh.id;
   return (
     <>
             {sh.sfx_state === "unwanted" ? <div className="small faint">No effect: nothing written under Sound.</div> : (
@@ -946,11 +971,11 @@ function EffectRow({ series, e, sh, i, reason, sounding, act }: { series: Series
                 <StateTag state={sh.sfx_state} fresh="made" />
                 {sh.sfx_state === "stale" && <button type="button" className="link-btn small"
                   onClick={() => act(() => api(`${base}/keep`, { body: { what: "effects", shot: sh.id } }))}>Keep</button>}
-                <button className="btn small" disabled={!!reason} title={reason || undefined}
-                  onClick={() => act(() => api(`${base}/sounds`, { body: { shots: [sh.id] } }))}>
-                  <WandSparkles size={14} /> {sh.sfx ? "Again" : "Make it"}</button>
+                <ProduceButton what={sh.sfx ? `a new effect for shot ${i + 1}` : `shot ${i + 1}'s effect`} reason={reason}
+                  onClick={() => act(() => api(`${base}/sounds`, { body: { shots: [sh.id] } }))} />
               </div>)}
-            {sh.sfx_state !== "unwanted" && <Why reason={reason} />}
+            {sh.sfx_state !== "unwanted" && <Status job={job} here={sounding} waiting={queuedFor(job, sh.id)} reason={reason}
+              onStop={() => act(() => api(`/hub/api/movies/${sid}/jobs/cancel`, { body: { key: `sounds:${e.id}` } }))} />}
             {sh.sfx_error && <div className="small warn-text">{sh.sfx_error}</div>}
             
     </>
@@ -958,11 +983,14 @@ function EffectRow({ series, e, sh, i, reason, sounding, act }: { series: Series
 }
 
 /** One line: play its take, its time in the shot, its mood (VoxCPM2), speak it (again), keep it. */
-function LineRow({ series, e, sh, ln, reason, act }: { series: Series; e: Episode; sh: Shot; ln: Line; reason: string;
-  act: Act }) {
+function LineRow({ series, e, sh, ln, k, reason, act }: { series: Series; e: Episode; sh: Shot; ln: Line; k: number;
+  reason: string; act: Act }) {
   const sid = series.id;
   const base = `/hub/api/movies/${sid}/episodes/${e.id}`;
   const sbase = `${base}/shots/${sh.id}`;
+  const job = series.jobs[`voices:${e.id}`];
+  const now = job?.shot === sh.id && job.line === k + 1;              // 0.123.0: this line is being spoken
+  const waiting = !now && !!job?.queued.includes(`${sh.id}:${ln.id}`);
   return (
               <div className="mv-line">
                 <div className="small"><b>{ln.name}:</b> {ln.text}</div>
@@ -983,10 +1011,11 @@ function LineRow({ series, e, sh, ln, reason, act }: { series: Series; e: Episod
                       onSave={(v) => act(() => api(`${sbase}/line`, { body: { line: ln.id, at: v } }))} /> s</label>
                   {ln.at !== null && <button type="button" className="link-btn small" title="Right after the line before"
                     onClick={() => act(() => api(`${sbase}/line`, { body: { line: ln.id, at: null } }))}>by itself</button>}
-                  <button className="btn small quiet" disabled={!!reason} title={reason || undefined}
-                    onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], line: ln.id } }))}>
-                    {ln.audio ? "Again" : "Speak"}</button>
+                  <ProduceButton what={ln.audio ? "a new take of this line" : "this line"} reason={reason}
+                    onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], line: ln.id } }))} />
                 </div>
+                {(now || waiting) && <div className="mv-job row small"><Lamp state={now ? "run" : "wait"} size="sm" pulse={now} />
+                  <span>{now ? "Being spoken now" : "Waiting its turn"}</span></div>}
                 {series.audio.designs && (
                   <label className="mv-mood small"><span className="faint">Mood</span>
                     <Draft value={ln.mood} maxLength={120} placeholder="how it is said, in English: heartfelt and slow"
@@ -995,7 +1024,7 @@ function LineRow({ series, e, sh, ln, reason, act }: { series: Series; e: Episod
                 {ln.error && <div className="small warn-text">{ln.error}</div>}
                 {ln.audio?.heard !== undefined && <div className="small warn-text">After {1 + (ln.audio.again ?? 0)} tries
                   the listening check heard {ln.audio.heard ? `"${ln.audio.heard}"` : "nothing"} - the end may be cut
-                  short or words missing. Listen to it; Again tries new seeds.</div>}
+                  short or words missing. Listen to it; Produce Now on the line tries new seeds.</div>}
               </div>
   );
 }
@@ -1099,12 +1128,10 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
             {sh.keyframe_error && <div className="small warn-text">{sh.keyframe_error}</div>}
             {notes.map((n) => <div key={n} className="small warn-text">{cap(n)}.</div>)}
             <div className="row mv-tools">
-              <button className="btn small" disabled={!!why.pictures} title={why.pictures || undefined}
-                onClick={() => act(() => api(`${base}/keyframes`, { body: { shots: [sh.id] } }))}>
-                <WandSparkles size={14} /> {sh.variants.length ? "More pictures" : "Make pictures"}</button>
-              <Why reason={why.pictures} />
+              <ProduceButton what={sh.variants.length ? `more pictures for shot ${i + 1}` : `pictures for shot ${i + 1}`}
+                reason={why.pictures} onClick={() => act(() => api(`${base}/keyframes`, { body: { shots: [sh.id] } }))} />
             </div>
-            {making && <JobLine job={frames} onStop={() => stop("keyframes")} />}
+            <Status job={frames} here={making} waiting={framesWait} reason={why.pictures} onStop={() => stop("keyframes")} />
             {sh.variants.length > 0 && <Pictures sid={sid} variants={sh.variants} chosen={sh.keyframe}
               onPick={(file) => act(() => api(`${sbase}/pick`, { body: { file } }))} />}
           </div>
@@ -1122,12 +1149,10 @@ function ShotCard({ series, e, sh, i, act }: { series: Series; e: Episode; sh: S
               {sh.clip && sh.clip_state === "fresh" && (sh.clip.kept
                 ? <button className="btn small" onClick={() => act(() => api(`${sbase}/clip`, { body: { kept: false } }))}><Check size={14} /> Kept</button>
                 : <button className="btn small primary" onClick={() => act(() => api(`${sbase}/clip`, { body: { kept: true } }))}>Keep</button>)}
-              <button className="btn small" disabled={!!why.clip} title={why.clip || undefined}
-                onClick={() => act(() => api(`${base}/clips`, { body: { shots: [sh.id] } }))}>
-                <Clapperboard size={14} /> {sh.clip ? "Again" : "Make the clip"}</button>
-              <Why reason={why.clip} />
+              <ProduceButton what={sh.clip ? `a new clip for shot ${i + 1}` : `shot ${i + 1}'s clip`} reason={why.clip}
+                onClick={() => act(() => api(`${base}/clips`, { body: { shots: [sh.id] } }))} />
             </div>
-            {clipping && <JobLine job={clips} onStop={() => stop("clips")} />}
+            <Status job={clips} here={clipping} waiting={clipWait} reason={why.clip} onStop={() => stop("clips")} />
             {sh.takes.length > 0 && <div className="small faint mv-takes">Earlier takes:{" "}
               {sh.takes.map((t, k) => <span key={t.file}>{k > 0 && ", "}<button type="button" className="link-btn"
                 onClick={() => act(() => api(`${sbase}/clip`, { body: { take: t.file } }))}>{k === 0 ? "the one before" : `${k + 1} before`}</button></span>)}</div>}
@@ -1163,7 +1188,8 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
   const here = (r: string) => r.replace(/ \((Cast|Look|Cast; the narrator's on Look|in the shots' Sound)\)$/, " (1 Voices, above)");
   const lineWhy = here(sw.line);
   const speakWhy = here(reasonOf([!!sw.line, sw.line], [sh.lines.length > 0 && spoken === sh.lines.length,
-    "Every line here is spoken - Again on a line makes a new take"]));
+    "Every line here is spoken - Produce Now on a line makes a new take"]));
+  const voicesJob = series.jobs[`voices:${e.id}`];
   const effectDone = sh.sfx_state === "unwanted" || sh.sfx_state === "fresh";
   const linesDone = spoken === sh.lines.length;
   return (
@@ -1175,14 +1201,15 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
       </div>
       <p className="small mv-sound-how">In this order: <b>1</b> a voice for each one who speaks, <b>2</b> the lines
         {audio.designs ? " - each with a mood -" : ""} spoken and listened to, <b>3</b> what is heard, made into an effect.
-        The theme plays under the whole episode by itself (Look). A take marked <i>before a change</i> was made before its
-        voice, text or mood changed: <b>Again</b> makes it anew, <b>Keep</b> keeps it.</p>
+        The theme plays under the whole episode by itself (Look). <b>Produce Now</b> sets the Hub to work; what it does
+        shows under it, and the button is grey meanwhile. A take marked <i>before a change</i> was made before its
+        voice, text or mood changed: <b>Produce Now</b> makes it anew, <b>Keep</b> keeps it.</p>
       <div className="mv-shot-sound-parts">
         <div className={`mv-sound-part${speakers.length && !unmade.length ? " done" : ""}`}>
           <h4><span className="mv-stage-n">{speakers.length && !unmade.length ? <Check size={13} /> : 1}</span> Voices</h4>
           {!speakers.length && <p className="small faint">Nobody speaks in this shot. Write the lines under 2.</p>}
           {speakers.length > 0 && <p className="small faint">{audio.designs
-            ? `Describe each voice in English - gender, age, character - and Make the voice; listen, and Make another until it is right.`
+            ? `Describe each voice in English - gender, age, character - and Produce Now; listen, and Produce Now again until it is right.`
             : `One of ${audio.speech || "the speech model"}'s voices, or a clip of a real voice.`}{" "}
             A voice belongs to the series: the same in every shot and episode.</p>}
           {speakers.map(({ who, lines }) => {
@@ -1203,18 +1230,18 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
               placeholder="Name: what is said - one a line; empty when nobody speaks" /></label>
           {sh.lines.length > 0 && <>
             <p className="small faint">{audio.designs ? "Give each line a Mood - how it is said, in English: \"heartfelt and slow\", \"excited\", \"whispering\". Then " : ""}
-              Speak the lines and listen; Again makes a new take of one. At is where a line starts in the shot.</p>
+              Produce Now speaks the lines not spoken yet - listen to each; Produce Now on a line makes a new take of it.
+              At is where a line starts in the shot.</p>
             <div className="row mv-tools">
-              <button className="btn small primary" disabled={!!speakWhy} title={speakWhy || undefined}
-                onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], missing: true } }))}>
-                <Mic size={14} /> Speak the lines</button>
+              <ProduceButton what={`the lines of shot ${i + 1} not spoken yet`} reason={speakWhy}
+                onClick={() => act(() => api(`${base}/voices`, { body: { shots: [sh.id], missing: true } }))} />
             </div>
-            <Why reason={speakWhy} />
+            <Status job={voicesJob} here={sw.speaking} waiting={!sw.speaking && queuedFor(voicesJob, sh.id)} reason={speakWhy}
+              onStop={() => stop("voices")} />
             {stale > 0 && <button type="button" className="link-btn small"
               onClick={() => act(() => api(`${base}/keep`, { body: { what: "lines", shot: sh.id } }))}>
               Keep the {stale} from before a change</button>}
-            {sw.speaking && <JobLine job={series.jobs[`voices:${e.id}`]} onStop={() => stop("voices")} />}
-            {sh.lines.map((ln, k) => <LineRow key={ln.id || k} series={series} e={e} sh={sh} ln={ln} reason={lineWhy} act={act} />)}
+            {sh.lines.map((ln, k) => <LineRow key={ln.id || k} series={series} e={e} sh={sh} ln={ln} k={k} reason={lineWhy} act={act} />)}
           </>}
         </div>
         <div className={`mv-sound-part${sh.sound.trim() && effectDone ? " done" : ""}`}>
@@ -1222,10 +1249,9 @@ function ShotSound({ series, e, sh, i, act }: { series: Series; e: Episode; sh: 
           <label className="field"><span>What is heard</span>
             <Draft value={sh.sound} maxLength={1500} onSave={(v) => patch({ sound: v })}
               placeholder="A door creaks, snow crunches - empty: no effect" /></label>
-          <p className="small faint">Make it turns the words into a sound under this shot; empty means none - the theme
+          <p className="small faint">Produce Now turns the words into a sound under this shot; empty means none - the theme
             plays by itself.</p>
-          <EffectRow series={series} e={e} sh={sh} i={i} reason={sw.effect} sounding={sw.sounding} act={act} />
-          {sw.sounding && <JobLine job={series.jobs[`sounds:${e.id}`]} onStop={() => stop("sounds")} />}
+          <EffectRow series={series} e={e} sh={sh} i={i} reason={sw.effect} act={act} />
         </div>
       </div>
     </section>

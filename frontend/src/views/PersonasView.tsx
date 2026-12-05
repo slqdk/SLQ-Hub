@@ -2,8 +2,8 @@
 // "also with memory"): who someone is, how they talk, their picture and voice, and what they remember about you.
 // A chat with a persona has the persona's own instructions instead of the assistant's.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, CircleStop, Drama, ImagePlus, Menu, MessageCircle, Plus, Square, Trash2, Upload, Volume2,
-  WandSparkles } from "lucide-react";
+import { Check, ChevronLeft, CircleStop, Drama, ImagePlus, Menu, MessageCircle, Plus, Square, Trash2, Upload, Volume2
+  } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { ago } from "../lib/format";
 import { personaFile, playSample, stopPlaying, unlockAudio, usePlaying, type Persona, type PersonaItem,
@@ -12,7 +12,7 @@ import { linkProps, navigate } from "../lib/router";
 import { useApp } from "../state";
 import { Avatar } from "../components/Avatar";
 import { Draft, NumberDraft, PlayButton } from "../components/fields";
-import { ConfirmButton, Empty, Lamp, SwitchRow, Tabs } from "../components/ui";
+import { ConfirmButton, Empty, Lamp, ProduceButton, SwitchRow, Tabs } from "../components/ui";
 import { PostsTab, ReviewList, TasksTab } from "./PersonaTasks";
 
 type Act = (call: () => Promise<unknown>, done?: string) => Promise<unknown>;
@@ -306,10 +306,9 @@ function LookTab({ p, options, act, save }: { p: Persona; options: PersonaOption
               0.5-0.8 is usually enough for a person. Above 1, hands and bodies break more often.</small>}
           </>)}
           <div className="row" style={{ flexWrap: "wrap" }}>
-            <button className="btn small" disabled={!!job || !options.pictures}
-              title={options.pictures ? "Four portraits with the picture model" : "No picture model is downloaded (Settings, Models)"}
-              onClick={() => act(() => api(`${base}/portraits`, { method: "POST" }))}>
-              <WandSparkles size={14} /> {p.variants.length ? "More portraits" : "Make portraits"}</button>
+            <ProduceButton what={p.variants.length ? "four more portraits, with the picture model" : "four portraits, with the picture model"}
+              reason={job ? "Being made now" : options.pictures ? "" : "No picture model is downloaded (Settings, Models)"}
+              onClick={() => act(() => api(`${base}/portraits`, { method: "POST" }))} />
             <button className="btn small" onClick={() => picInput.current?.click()}>
               <ImagePlus size={14} /> A picture of your own</button>
             <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => {
@@ -325,7 +324,8 @@ function LookTab({ p, options, act, save }: { p: Persona; options: PersonaOption
               <button className="btn quiet small" onClick={() => act(() => api(`${base}/portraits/cancel`, { method: "POST" }))}>
                 <CircleStop size={14} /> Stop</button>
             </div>
-          ) : p.error ? <div className="mv-job small warn-text">{p.error}</div> : null}
+          ) : p.error ? <div className="mv-job small warn-text">{p.error}</div>
+            : !options.pictures ? <span className="mv-why small">No picture model is downloaded (Settings, Models)</span> : null}
           {p.variants.length > 0 && (
             <div className="mv-pics">
               {p.variants.map((v) => (

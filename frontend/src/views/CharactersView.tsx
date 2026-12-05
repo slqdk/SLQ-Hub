@@ -3,15 +3,15 @@
 // pictures made from it (checked by the chat model; keep, drop or make one again), the training, and a checkpoint
 // chosen by its samples as the LoRA. Shared characters can be used by everyone on the Hub.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, CircleStop, Menu, Plus, ScanSearch, Trash2, Upload, UserRound, WandSparkles } from "lucide-react";
+import { Check, ChevronLeft, CircleStop, Menu, Plus, ScanSearch, Trash2, Upload, UserRound } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { characterFile, characterJobText, characterSample, STAGE_LABEL, trainingText, type Character,
   type CharacterItem, type CharacterJob, type CharacterList, type CharacterOptions, type RecipeEntry } from "../lib/movies";
 import { linkProps, navigate } from "../lib/router";
 import { useApp } from "../state";
-import { ConfirmButton, Empty, Lamp } from "../components/ui";
+import { ConfirmButton, Empty, Lamp, ProduceButton } from "../components/ui";
 import { Draft, NumberDraft } from "../components/fields";
-import { MoviesTabs } from "./MoviesView";
+import { MoviesTabs, reasonOf } from "./MoviesView";
 
 type Act = (call: () => Promise<unknown>, done?: string) => Promise<unknown>;
 const TRAINING_WORKS = ["queued", "preparing", "training"];
@@ -137,7 +137,8 @@ function ListPage({ list, act, reload }: { list: CharacterList; act: Act; reload
                   <div className="meta">{r.by_name} · {r.pictures} pictures{r.state === "tonight" ? " · tonight" : ""}</div>
                 </div>
                 <div className="row" style={{ flexWrap: "wrap" }}>
-                  <button className="btn small primary" onClick={() => decide(r.id, "now")}>Train now</button>
+                  <ProduceButton what={`${r.name}'s training, now - the graphics card is busy for an hour or more`}
+                    onClick={() => decide(r.id, "now")} />
                   {r.state !== "tonight" && <button className="btn small" onClick={() => decide(r.id, "tonight")}>Tonight</button>}
                   <ConfirmButton className="btn small quiet" confirmText="Decline it?" onConfirm={() => decide(r.id, "decline")}>
                     Decline</ConfirmButton>
@@ -271,10 +272,12 @@ function AnchorSection({ c, act, edit, onStop }: { c: Character; act: Act; edit:
           : <div className="mv-pic-empty ch-anchor">No anchor yet</div>}
         {edit && (
           <div className="stack" style={{ gap: 8 }}>
-            <button className="btn small" disabled={!!c.jobs.cast || !c.look.trim()}
-              title={c.look.trim() ? undefined : "Describe how it looks first"}
-              onClick={() => act(() => api(`${base}/cast`, { method: "POST" }))}>
-              <WandSparkles size={14} /> {c.candidates.length ? "Four more pictures" : "Make four pictures"}</button>
+            <ProduceButton what={c.candidates.length ? "four more pictures to choose the anchor from"
+              : "four pictures to choose the anchor from"}
+              reason={c.jobs.cast ? "Being made now" : c.look.trim() ? "" : "Describe how it looks first"}
+              onClick={() => act(() => api(`${base}/cast`, { method: "POST" }))} />
+            {c.jobs.cast ? <JobLine job={c.jobs.cast} error={c.errors.cast} onStop={edit ? onStop : undefined} />
+              : !c.look.trim() && <span className="mv-why small">Describe how it looks first</span>}
             <button className="btn small" disabled={sending} onClick={() => input.current?.click()}>
               <Upload size={14} /> {sending ? "Reading the picture" : "Use a picture of your own"}</button>
             <label className="check small"><input type="checkbox" checked={photo} onChange={(e) => setPhoto(e.target.checked)} />
@@ -287,7 +290,7 @@ function AnchorSection({ c, act, edit, onStop }: { c: Character; act: Act; edit:
           </div>
         )}
       </div>
-      <JobLine job={c.jobs.cast} error={c.errors.cast} onStop={edit ? onStop : undefined} />
+      {!c.jobs.cast && <JobLine error={c.errors.cast} />}
       {c.candidates.length > 0 && (
         <div className="mv-pics">
           {c.candidates.map((v) => (
@@ -315,7 +318,7 @@ function RecipeCell({ c, e, edit, busy, act }: { c: Character; e: RecipeEntry; e
     <div className={`ch-cell${p && !p.keep ? " dropped" : ""}${e.state === "stale" ? " stale" : ""}`}>
       {p ? <a href={characterFile(c.id, p.file)} target="_blank" rel="noreferrer">
         <img src={characterFile(c.id, p.file)} alt={e.label} loading="lazy" /></a>
-        : <div className="ch-cell-empty">{making ? "Making it" : waiting ? "Waiting" : "Not made"}</div>}
+        : <div className="ch-cell-empty">Not made</div>}
       <div className="ch-cell-label" title={e.words}>{e.label}</div>
       <div className="row ch-cell-tags">
         {e.state === "stale" && <span className="tag mv-warn">old anchor</span>}
@@ -329,10 +332,13 @@ function RecipeCell({ c, e, edit, busy, act }: { c: Character; e: RecipeEntry; e
           {p && e.state === "fresh" && <button className="btn small quiet"
             onClick={() => act(() => api(`${base}/keep`, { body: { slot: e.slot, keep: !p.keep } }))}>
             {p.keep ? "Drop" : "Keep"}</button>}
-          <button className="btn small quiet" disabled={busy || making || waiting}
-            onClick={() => act(() => api(`${base}/pictures`, { body: { slots: [e.slot] } }))}>{p ? "Again" : "Make"}</button>
+          <ProduceButton what={p ? `a new "${e.label}"` : `"${e.label}"`}
+            reason={making ? "Being made now" : waiting ? "Waiting its turn" : busy ? "Not now" : ""}
+            onClick={() => act(() => api(`${base}/pictures`, { body: { slots: [e.slot] } }))} />
         </div>
       )}
+      {(making || waiting) && <div className="mv-job row small"><Lamp state={making ? "run" : "wait"} size="sm" pulse={making} />
+        <span>{making ? "Being made now" : "Waiting its turn"}</span></div>}
     </div>
   );
 }
@@ -350,10 +356,9 @@ function PicturesSection({ c, options, act, edit, onStop }: { c: Character; opti
         character from what they share - drop any that is not the same character.</p>
       {edit && (
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <button className="btn small primary" disabled={!missing || !!c.jobs.pictures}
-            onClick={() => act(() => api(`${base}/pictures`, { body: {} }))}>
-            <WandSparkles size={14} /> {missing === 24 ? "Make the 24 pictures" : missing ? `Make the ${missing} missing`
-              : "All 24 are made"}</button>
+          <ProduceButton what={missing === 24 ? "the 24 pictures" : `the ${missing} missing pictures`}
+            reason={c.jobs.pictures ? "Being made now" : missing ? "" : "All 24 are made"}
+            onClick={() => act(() => api(`${base}/pictures`, { body: {} }))} />
           <button className="btn small" disabled={!options.can_check || !unchecked || !!c.jobs.check || !!c.jobs.pictures}
             title={options.can_check ? "The chat model compares each with the anchor" : "The chat model cannot see pictures"}
             onClick={() => act(() => api(`${base}/check`, { method: "POST" }))}>
@@ -398,7 +403,7 @@ function TrainingSection({ c, options, act, edit, reload }: { c: Character; opti
       ) : null}
       {options.admin && waiting && (
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <button className="btn small primary" onClick={() => decide("now")}>Train now</button>
+          <ProduceButton what="the training, now - the graphics card is busy for an hour or more" onClick={() => decide("now")} />
           {t?.state !== "tonight" && <button className="btn small" onClick={() => decide("tonight")}>Tonight</button>}
           <ConfirmButton className="btn small quiet" confirmText="Decline it?" onConfirm={() => decide("decline")}>Decline</ConfirmButton>
         </div>
@@ -418,9 +423,13 @@ function TrainingSection({ c, options, act, edit, reload }: { c: Character; opti
             </select></label>
           <label className="field mv-strength"><span>Steps</span>
             <NumberDraft value={steps} min={250} max={6000} step={250} onSave={setSteps} /></label>
-          <button className="btn small primary" disabled={c.kept < c.min_keep || !options.training || !!c.jobs.pictures || !!c.jobs.check}
-            title={c.kept < c.min_keep ? `Keep at least ${c.min_keep} pictures first` : undefined} onClick={train}>
-            {options.admin ? "Train the LoRA" : "Ask the admin to train it"}{t ? " again" : ""}</button>
+          {options.admin
+            ? <ProduceButton what={`the LoRA${t ? " again" : ""}, trained on the kept pictures`} onClick={train}
+              reason={reasonOf([c.kept < c.min_keep, `Keep at least ${c.min_keep} pictures first`],
+                [!options.training, "This Hub has no LoRA training"], [!!c.jobs.pictures || !!c.jobs.check, "Not while pictures are made or checked"])} />
+            : <button className="btn small primary" disabled={c.kept < c.min_keep || !options.training || !!c.jobs.pictures || !!c.jobs.check}
+              title={c.kept < c.min_keep ? `Keep at least ${c.min_keep} pictures first` : undefined} onClick={train}>
+              Ask the admin to train it{t ? " again" : ""}</button>}
         </div>
       )}
       {t && t.samples.length > 0 && (

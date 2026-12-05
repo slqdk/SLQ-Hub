@@ -200,6 +200,18 @@ a.btn { text-decoration: none; }
 .btn.quiet { border-color: transparent; background: transparent; box-shadow: none; }
 .btn.quiet:hover { background: var(--rule-2); }
 .btn.small { height: 28px; padding: 0 10px; font-size: 13.5px; }
+/* 0.123.0: Produce Now - every button that sets the Hub to work looks the same: the Hub's logo, its lamp lit while
+   the button can be pressed, a green edge; grey and dashed like any other while it cannot (being made, waiting, or
+   something first), and amber while it asks for the second press of one that replaces work. */
+.btn.produce { border-color: color-mix(in srgb, var(--run) 55%, var(--rule));
+  background: color-mix(in srgb, var(--run) 10%, var(--sheet)); }
+.btn.produce:hover { background: color-mix(in srgb, var(--run) 20%, var(--sheet)); }
+.btn.produce:disabled, .btn.produce:disabled:hover { border-color: var(--rule); background: var(--paper); }
+.btn.produce.armed { border-color: var(--wait); background: color-mix(in srgb, var(--wait) 16%, var(--sheet)); }
+.btn.produce .hub-logo { width: 18px; height: 18px; flex: none; margin-left: -4px; }
+.btn.produce.small .hub-logo { width: 17px; height: 17px; margin-left: -3px; }
+.btn.produce:disabled .hub-logo .logo-lens { fill: var(--off); }
+.btn.produce:disabled .hub-logo .logo-glint { opacity: 0.2; }
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -1113,6 +1125,7 @@ div.tests-result-head { cursor: default; }
 .mv-sound-part h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
 .mv-sound-part p { margin: 0; }
 .mv-sound-part > .link-btn { align-self: flex-start; text-align: left; }
+.mv-stage-actions .link-btn { text-align: left; }
 .mv-sound-voice { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule-2); }
 @media (max-width: 1100px) { .mv-shot-sound-parts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .mv-shot-sound-parts > :nth-child(2) { grid-row: span 2; } }

@@ -277,7 +277,7 @@ async def delete_task(pid: str, tid: str, request: Request):
 
 @router.post("/{pid}/tasks/{tid}/run")
 async def run_task(pid: str, tid: str, request: Request):
-    """Make one now - its post comes with the others."""
+    """Produce Now (0.123.0; Make one now before): one post now - it comes with the others."""
     p = _p(request)
     try:
         p.start_task(pid, tid)

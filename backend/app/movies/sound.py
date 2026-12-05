@@ -119,7 +119,7 @@ class SoundJobs:
     def make_voice(self, sid: str, who: str) -> None:
         """A character's or the narrator's voice from its words, by the series' voice model (VoxCPM2): a sample of
         about ten seconds, kept as the voice's clip - VoxCPM2 makes a new voice each time it reads a description,
-        so every line is then said in this one. Again: another voice from the same words."""
+        so every line is then said in this one. Produce Now again: another voice from the same words."""
         s = self.load(sid)
         if who == C.NARRATOR_ID:
             words, name = s["style"].get("narrator_words") or "", "the narrator"
@@ -190,7 +190,7 @@ class SoundJobs:
             todo = [f"{sh['id']}:{ln['id']}" for sh in e["shots"] if sh["id"] in shots for ln in sh.get("lines") or []
                     if not missing or C.line_state(s, ln, env) != "fresh"]
             if not todo and missing and any(sh.get("lines") for sh in e["shots"] if sh["id"] in shots):
-                raise MovieError("Every line there is spoken - Again on a line makes a new take.")
+                raise MovieError("Every line there is spoken - Produce Now on a line makes a new take.")
         else:
             todo = [f"{sh['id']}:{ln['id']}" for sh in e["shots"] for ln in sh.get("lines") or []
                     if C.line_state(s, ln, env) != "fresh"]

@@ -11,16 +11,34 @@ export function Lamp({ state, size, pulse, title }: { state: LampState; size?: "
     role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true} />;
 }
 
-export function Logo() {
+export function Logo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true">
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={className}>
       <rect width="64" height="64" rx="14" fill="#3a4145" />
       <circle cx="32" cy="32" r="19" fill="#262b2e" />
       <circle cx="32" cy="32" r="17" fill="none" stroke="#9aa3a6" strokeWidth="2.5" />
-      <circle cx="32" cy="32" r="12" fill="#3fb950" />
-      <circle cx="28" cy="28" r="4" fill="#b8f0c2" opacity=".75" />
+      <circle className="logo-lens" cx="32" cy="32" r="12" fill="#3fb950" />
+      <circle className="logo-glint" cx="28" cy="28" r="4" fill="#b8f0c2" opacity=".75" />
     </svg>
   );
+}
+
+/** 0.123.0: the one button that sets the Hub to work - pictures, a clip, a voice, a line, an effect, music, a
+ *  storyboard, a film, portraits, a post, captions, a LoRA. Søren: "Action knapperne der får huben til at arbejde skal
+ *  have samme logo og text. 'Produce Now'. Det gælder over det hele." The Hub's logo - its lamp lit while the button
+ *  can be pressed, grey while it cannot - and always the same words; `what` says what it makes (on hover, and to a
+ *  screen reader), `reason` why it cannot be pressed now (the line under it says so too, where the page has one).
+ *  `confirmText`: a second press first, for one that replaces work (a new storyboard, a training from the start). */
+export function ProduceButton({ onClick, what, reason, disabled, confirmText, large }: { onClick: () => void;
+  what: string; reason?: string; disabled?: boolean; confirmText?: string; large?: boolean }) {
+  const off = !!disabled || !!reason;
+  const className = `btn produce${large ? "" : " small"}`;
+  const label = reason || `Produce Now: ${what}`;
+  const body = <><Logo className="hub-logo" /> Produce Now</>;
+  if (confirmText) return <ConfirmButton className={className} disabled={off} confirmText={confirmText} label={label}
+    onConfirm={onClick}>{body}</ConfirmButton>;
+  return <button type="button" className={className} disabled={off} title={label} aria-label={label}
+    onClick={onClick}>{body}</button>;
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void;
