@@ -22,8 +22,11 @@ which the Dockerfile installs; the whole suite ran in a fresh environment made f
 skipped - after one disk-dependent Qwen4 test was made independent of this machine's free disk). The speech image's
 requirements.txt gained the 20 dependencies it left to pip (typer, httpx, sympy, ...; `uv pip compile` adds only
 torch, which the Dockerfile installs). `tests/test_lock.py` checks the Dockerfile, the lock against
-requirements.txt, and the telemetry. Søren also grew the VM's disk by 100 GB (07:07) - not yet seen whether the
-root filesystem grew (cloud image: cloud-init's growpart does it at boot; live: growpart + resize2fs).
+requirements.txt, and the telemetry. Søren also grew the VM's disk by 100 GB (07:07). Seen 07:29: the root is
+**LVM** - `/dev/mapper/ubuntu--vg-ubuntu--lv`, 715G, 632G used, 77G free - not the cloud image's plain sda1 (my
+growpart/resize2fs advice was a guess; `growpart /dev/sda 1`: "NOCHANGE: partition 1 is size 2201600", the 1.1 GB
+EFI partition). To grow it: the LVM partition (from `lsblk`), `pvresize`, `lvextend -r` - asked for `lsblk` and
+`vgs` first.
 
 **0.120.0 (2026-12-04): Movies - voices made from words, a mood per line - pushed, not yet installed.** Step 2 of
 the VoxCPM2 work. Built: `style.speech_model` (validated against the downloaded speech models; `audio_env` and
