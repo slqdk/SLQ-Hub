@@ -25,8 +25,9 @@ torch, which the Dockerfile installs). `tests/test_lock.py` checks the Dockerfil
 requirements.txt, and the telemetry. Søren also grew the VM's disk by 100 GB (07:07). Seen 07:29: the root is
 **LVM** - `/dev/mapper/ubuntu--vg-ubuntu--lv`, 715G, 632G used, 77G free - not the cloud image's plain sda1 (my
 growpart/resize2fs advice was a guess; `growpart /dev/sda 1`: "NOCHANGE: partition 1 is size 2201600", the 1.1 GB
-EFI partition). To grow it: the LVM partition (from `lsblk`), `pvresize`, `lvextend -r` - asked for `lsblk` and
-`vgs` first.
+EFI partition). `lsblk`: sda 830G = sda1 1G /boot/efi, sda2 2G /boot, sda3 726.9G LVM (`ubuntu-vg`, one PV, VFree
+0). Grown 07:31 with `growpart /dev/sda 3`, `pvresize /dev/sda3`, `lvextend -r -l +100%FREE
+/dev/ubuntu-vg/ubuntu-lv` (online, ext4): the root is now 813G, 632G used, **176G free**.
 
 **0.120.0 (2026-12-04): Movies - voices made from words, a mood per line - pushed, not yet installed.** Step 2 of
 the VoxCPM2 work. Built: `style.speech_model` (validated against the downloaded speech models; `audio_env` and
