@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.127.1 - 2026-12-05
+
+- Movies -> Characters: a character's voice says which language it is
+  made in - Danish or English, its accent - and the page says the lines
+  are spoken in each series' own language (its Look tab). A voice made
+  says which language it was made in.
+
 ## 0.127.0 - 2026-12-05
 
 - Movies -> Characters: a character has its own voice, on its page under

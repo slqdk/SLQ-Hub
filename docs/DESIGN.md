@@ -3063,6 +3063,12 @@ routing), and the system prompt says what each costs.
     as the member's own (`_own_voice`). Expression (Chatterbox, Røst) stays
     the series'. The page: `VoiceSection` (Characters), `CharacterVoice`
     (a series: the voice, its play button and a link to the page).
+    0.127.1, Søren: "Hvad med hvilket sprog der skal tales?" The language a
+    line is spoken in stays the series' (Look) - one voice speaks Danish in
+    a Danish series and English in an English one; what the character keeps
+    is the language its voice is made in, its accent (`voice_language`, the
+    languages `VOICE_SAMPLE` has: Danish, English; Danish unless chosen),
+    and the one it was made in (`voice_made_in`).
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

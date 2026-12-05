@@ -267,8 +267,10 @@ function VoiceSection({ c, options, act, edit, onStop }: { c: Character; options
     await act(() => api(`${base}/voice`, { form }), `${c.name} speaks with the clip's voice`);
     setSending(false);
   };
+  const lang = (code: string) => options.voice_languages.find((l) => l.code === code)?.name ?? code;
   const what = c.voice_clip ? (c.voice_made ? (c.voice_made === c.voice_words ? "Made from these words"
-    : `Made from: ${c.voice_made}`) : `A real voice (${c.voice_clip_seconds} s)`) : "No voice yet";
+    : `Made from: ${c.voice_made}`) + (c.voice_made_in ? `, in ${lang(c.voice_made_in)}` : "")
+    : `A real voice (${c.voice_clip_seconds} s)`) : "No voice yet";
   return (
     <section className="stack ch-voice">
       <div><b>Voice</b> <span className="small faint">- {c.name}'s voice in every series it is in. How each line is said -
@@ -280,6 +282,15 @@ function VoiceSection({ c, options, act, edit, onStop }: { c: Character; options
           <small>{options.voice_model ? `${options.voice_model} makes the voice once from these words. Not right? Produce `
             + "Now again - the same words give a new voice each time." : "A voice from words needs VoxCPM2 (Settings -> Models)."}</small></label>
       ) : c.voice_words ? <div className="small">{c.voice_words}</div> : null}
+      {edit && options.voice_model && (
+        <label className="field"><span>Made in</span>
+          <select className="select" value={c.voice_language}
+            onChange={(e) => act(() => api(base, { method: "PATCH", body: { voice_language: e.target.value } }))}>
+            {options.voice_languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+          </select>
+          <small>The language the voice is made in - its accent. The lines are spoken in each series' own language
+            (its Look tab): {c.name} speaks Danish in a Danish series, English in an English one, in this voice.</small></label>
+      )}
       <div className="row mv-tools">
         {edit && <ProduceButton what={c.voice_made ? `another voice for ${c.name}, from the words` : `${c.name}'s voice, from the words`}
           reason={why} onClick={() => act(() => api(`${base}/voice/make`, { method: "POST" }))} />}

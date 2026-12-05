@@ -44,8 +44,13 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from .. import auth
+from ..audio.pipeline import LANGUAGE_NAMES
 from . import cut as C
 from .common import PRIORITY, MovieError, _now, _text, is_member, pipeline_pictures
+
+
+def _and_or(items: list[str]) -> str:
+    return items[0] if len(items) < 2 else f"{', '.join(items[:-1])} or {items[-1]}"
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +67,7 @@ STEPS = 1500                         # Training's default; 250-6000
 NIGHT = (1, 6)                       # tonight: a person's training starts between 01:00 and 06:00, local time
 TICK = 60
 JOBS = ("cast", "pictures", "check", "voice")
-VOICE_LANGUAGE = "Danish"            # 0.127.0: what a voice made from words says - a series' lines' language by default
+VOICE_LANGUAGE = "da"                # 0.127.0: the language a voice from words is made in (0.127.1: its own choice)
 
 # The recipe: (slot, label, the words). The words go after the identity sentence in the change's prompt, and - with
 # the first letter small and the trigger word first - are the picture's caption for the training.
@@ -366,7 +371,9 @@ class Characters:
     def voice_view(c: dict) -> dict:
         """Its voice (0.127.0): the words, the clip - made from the words, or a real voice given as a clip."""
         return {"voice_words": c.get("voice_words") or "", "voice_clip": c.get("voice_clip") or "",
-                "voice_clip_seconds": c.get("voice_clip_seconds") or 0, "voice_made": c.get("voice_made") or ""}
+                "voice_clip_seconds": c.get("voice_clip_seconds") or 0, "voice_made": c.get("voice_made") or "",
+                "voice_language": c.get("voice_language") or VOICE_LANGUAGE,
+                "voice_made_in": c.get("voice_made_in") or (VOICE_LANGUAGE if c.get("voice_made") else "")}
 
     def list(self, user: dict | None) -> dict:
         mine, others, requests = [], [], []
@@ -392,6 +399,7 @@ class Characters:
         voice = self._voice_model()
         return {"models": models, "default_model": {"id": default, "name": (entry or {}).get("name") or default},
                 "voice_model": (voice or {}).get("name") or "",
+                "voice_languages": [{"code": k, "name": LANGUAGE_NAMES.get(k, k)} for k in C.VOICE_SAMPLE],
                 "bases": bases, "recipe": [{"slot": s, "label": label} for s, label, _ in RECIPE],
                 "min_keep": MIN_KEEP, "night": f"{NIGHT[0]:02d}:00-{NIGHT[1]:02d}:00", "admin": self._admin(user),
                 "can_check": self._seer() is not None, "training": tr is not None}
@@ -425,6 +433,11 @@ class Characters:
                 c["shared"] = bool(fields["shared"])
             if fields.get("voice_words") is not None:
                 c["voice_words"] = _text(fields["voice_words"], C.VOICE_WORDS_MAX)
+            if fields.get("voice_language") is not None:  # 0.127.1: what its voice is made in - its accent
+                code = C.lang_code(str(fields["voice_language"]))
+                if code not in C.VOICE_SAMPLE:
+                    raise CharacterError(f"A voice can be made in {_and_or([LANGUAGE_NAMES[k] for k in C.VOICE_SAMPLE])}.")
+                c["voice_language"] = code
             if fields.get("model") is not None:
                 model = str(fields["model"] or "")
                 pipe = self.hub.extras.get("images")
@@ -482,7 +495,7 @@ class Characters:
         key = (cid, "voice")
         c = self.load(cid)
         words = c.get("voice_words") or ""
-        code = C.lang_code(VOICE_LANGUAGE) or "en"
+        code = c.get("voice_language") or VOICE_LANGUAGE      # 0.127.1: its own; the lines are the series' language
         self.live[key] = {"what": "voice", "name": c["name"]}
         try:
             out = await self.hub.extras["audio"].speak(
@@ -492,7 +505,7 @@ class Characters:
             raise CharacterError(f"The voice could not be made: {exc}") from exc
         async with self.edit(cid) as c2:
             c2.update(voice_clip=self._put(cid, f"voice/{secrets.token_hex(4)}.wav", out["data"]),
-                      voice_clip_seconds=round(float(out["seconds"]), 1), voice_made=words)
+                      voice_clip_seconds=round(float(out["seconds"]), 1), voice_made=words, voice_made_in=code)
 
     async def set_voice_clip(self, cid: str, user: dict, data: bytes, filename: str = "") -> dict:
         """A real voice: the clip's first 30 s as the speech models take it (24 kHz mono WAV), converted by ffmpeg in
@@ -507,7 +520,7 @@ class Characters:
             raise CharacterError(str(exc), exc.status) from exc
         async with self.edit(cid) as c:
             c.update(voice_clip=self._put(cid, f"voice/{secrets.token_hex(4)}.wav", out),
-                     voice_clip_seconds=round(seconds, 1), voice_made="")
+                     voice_clip_seconds=round(seconds, 1), voice_made="", voice_made_in="")
         return self.detail(cid, user)
 
     def voice_bytes(self, cid: str, rel: str) -> bytes:

@@ -373,8 +373,21 @@ async def test_a_characters_voice_is_made_on_its_page_and_used_in_every_series(s
         "voxcpm2", words, C.VOICE_SAMPLE["da"], "wav") and body["voice"] is None
     ch = await ok(await signed_in.get(f"{CHARS}/{cid}"))
     assert ch["voice_made"] == words and ch["voice_clip"].startswith("voice/") and ch["voice_clip"].endswith(".wav")
+    assert (ch["voice_language"], ch["voice_made_in"]) == ("da", "da")
     made = (await signed_in.get(f"{CHARS}/{cid}/file", params={"path": ch["voice_clip"]})).content
     assert made
+    # 0.127.1: the language it is made in (its accent) is its own; the lines are said in the series' language
+    r = await signed_in.patch(f"{CHARS}/{cid}", json={"voice_language": "Klingon"}, headers=ORIGIN)
+    assert r.status_code == 400 and "A voice can be made in Danish or English" in r.text
+    ch = await ok(await signed_in.patch(f"{CHARS}/{cid}", json={"voice_language": "English"}, headers=ORIGIN))
+    assert (ch["voice_language"], ch["voice_made_in"]) == ("en", "da")
+    assert [x["code"] for x in (await ok(await signed_in.get(CHARS)))["options"]["voice_languages"]] == ["da", "en"]
+    await ok(await signed_in.post(f"{CHARS}/{cid}/voice/make", headers=ORIGIN))
+    await char_done(cid, "voice")
+    assert (fakes.speech["requests"][-1]["text"], fakes.speech["requests"][-1]["language"]) == (C.VOICE_SAMPLE["en"], "en")
+    ch = await ok(await signed_in.get(f"{CHARS}/{cid}"))
+    assert ch["voice_made_in"] == "en"
+    made = (await signed_in.get(f"{CHARS}/{cid}/file", params={"path": ch["voice_clip"]})).content
     # in a series: its voice comes from the character, and the series cannot change it
     s = await ok(await signed_in.post(f"{API}/{sid}/cast", json={"character": cid}, headers=ORIGIN))
     nisse = next(c for c in s["cast"] if c.get("character") == cid)

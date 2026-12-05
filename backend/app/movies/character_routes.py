@@ -64,6 +64,7 @@ class CharacterPatch(BaseModel):
     shared: bool | None = None
     model: str | None = None              # the picture model ("": Settings')
     voice_words: str | None = None        # 0.127.0: its voice in words (VoxCPM2 makes it once into the clip)
+    voice_language: str | None = None     # 0.127.1: the language its voice is made in ("da", "en")
 
 
 @router.patch("/{cid}")

@@ -138,6 +138,7 @@ export interface Character extends CharacterItem {
   jobs: Record<string, CharacterJob>; errors: Record<string, string>;
   /** 0.127.0: its voice - in words, and the clip made from them or a real voice (voice_made "") */
   voice_words: string; voice_clip: string; voice_clip_seconds: number; voice_made: string;
+  voice_language: string; voice_made_in: string;   // 0.127.1: the language it is made in ("da"), and was
 }
 export interface CharacterBase { id: string; label: string; family: string; ready: boolean; download_gb?: number;
   licence?: string; note?: string; gated?: string[] }
@@ -146,6 +147,7 @@ export interface CharacterOptions {
   bases: CharacterBase[]; recipe: { slot: string; label: string }[]; min_keep: number; night: string;
   admin: boolean; can_check: boolean; training: boolean;
   voice_model: string;      // 0.127.0: the speech model that makes a voice from words (VoxCPM2), "" when none
+  voice_languages: { code: string; name: string }[];   // 0.127.1: what a voice can be made in
 }
 export interface CharacterList { mine: CharacterItem[]; others: CharacterItem[]; requests: CharacterRequest[];
   options: CharacterOptions }

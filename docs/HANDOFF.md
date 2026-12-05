@@ -4,7 +4,13 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.127.0)
+## Next session - start here (written 2026-12-05, at 0.127.1)
+
+**0.127.1 (2026-12-05): the language a character's voice is made in - pushed, not yet installed.** Søren, 16:50, with
+a phone screenshot of 0.127.0 on the VM (Gammel nisse's Voice: "Young boy", "Making Gammel nisse's voice - about ten
+seconds of speech" under the grey Produce Now): "Hvad med hvilket sprog der skal tales?" Answered: the lines are
+spoken in the series' language (Look); the voice was made from a Danish sample. Built: "Made in" (Danish/English) on
+the character's Voice, saying so on the page; see DESIGN. Tested in the character-voice test.
 
 **0.127.0 (2026-12-05): a character's voice on its page - pushed, not yet installed.** Søren, 16:12, with a phone
 screenshot of Movies -> Characters: "Definition af stemmen på en karakter skal ligge her. Man skal kunne uploade sin
