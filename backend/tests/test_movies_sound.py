@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import base64
 import json
+import math
+import re
 import shutil
 import subprocess
 import sys
@@ -471,6 +473,7 @@ async def test_the_cut_with_the_lines_at_their_times_the_theme_bubbles_and_an_en
     s = await ok(await signed_in.patch(base, json={"cut": {"text": "captions", "music_volume": 0.5}}, headers=ORIGIN))
     e = s["episodes"][0]
     assert e["progress"]["final"] == "stale" and (e["cut"]["text"], e["cut"]["music_volume"]) == ("captions", 0.5)
+    assert e["progress"]["final_why"] == "its settings changed (on screen and theme volume)"
     r = await signed_in.patch(base, json={"cut": {"text": "subtitles"}}, headers=ORIGIN)
     assert r.status_code == 400 and "bubbles, captions or none" in r.text
     await ok(await signed_in.post(f"{base}/cut", headers=ORIGIN))
@@ -513,6 +516,37 @@ async def test_the_cut_with_the_lines_at_their_times_the_theme_bubbles_and_an_en
     p = s["episodes"][0]["progress"]
     assert (p["final"], p["final_why"], p["cut_missing"]) == ("stale", "the episode has changed since",
                                                               ["shot 1 has lines not spoken"])
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_the_volumes_reach_the_mix(tmp_path):
+    """0.123.2, Søren: "Jeg syntes ikke volume kontrollen virker." A tone for each part - the speech 3 kHz, the effect
+    1 kHz, the theme 200 Hz - cut at 1/1/1 and at 1/0.2/0.1, each measured in the film by its own band: the effect
+    14 dB lower, the theme 20 dB, the speech as it was."""
+    def make(*args: str) -> None:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *args], cwd=tmp_path, check=True)
+    make("-f", "lavfi", "-i", "color=c=blue:s=160x120:r=24:d=6", "-c:v", "libx264", "-pix_fmt", "yuv420p", "c1.mp4")
+    for name, freq, secs in (("l1.mp3", 3000, 1), ("s1.mp3", 1000, 6), ("m.mp3", 200, 10)):
+        make("-f", "lavfi", "-i", f"sine=frequency={freq}:duration={secs}:sample_rate=48000", "-af", "volume=0.5",
+             "-c:a", "libmp3lame", "-b:a", "192k", name)
+
+    def level(band: int, start: float, seconds: float) -> float:
+        out = subprocess.run(["ffmpeg", "-v", "info", "-ss", str(start), "-t", str(seconds), "-i", "final.mp4", "-af",
+                              f"bandpass=f={band}:width_type=q:w=8,bandpass=f={band}:width_type=q:w=8,volumedetect",
+                              "-f", "null", "-"], cwd=tmp_path, capture_output=True, text=True).stderr
+        return float(re.search(r"mean_volume: (-?[\d.]+) dB", out).group(1))
+
+    def cut(speech: float, effects: float, music: float) -> tuple[float, float, float]:
+        tl = {"cut": {**C.CUT_DEFAULTS, "speech_volume": speech, "effects_volume": effects, "music_volume": music},
+              "total": 5.0, "fps": 24, "end": None, "shots": [{"seconds": 5.0, "frames": 120}],
+              "lines": [{"file": "l", "start": 0.5}], "effects": [{"seconds": 5.0, "start": 0.0}]}
+        subprocess.run(C.cut_command(tl, 160, 120, [], True), shell=True, cwd=tmp_path, check=True)
+        return level(3000, 0.6, 0.8), level(1000, 2.0, 1.4), level(200, 2.0, 1.4)
+
+    loud, low = cut(1, 1, 1), cut(1, 0.2, 0.1)
+    assert abs(low[0] - loud[0]) < 0.5
+    assert abs((low[1] - loud[1]) - 20 * math.log10(0.2)) < 1
+    assert abs((low[2] - loud[2]) - 20 * math.log10(0.1)) < 1
 
 
 def test_the_timeline_the_overlays_and_the_command():

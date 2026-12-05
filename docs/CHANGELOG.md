@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.124.0 - 2026-12-05
+
+- Movies: Export for troubleshooting, at the top of an episode - a ZIP with
+  everything the Hub knows about it: its shots, lines and takes, clips, the
+  film, keyframes, effects, the theme and the voices made from words, the
+  page's states, the models and their settings, where everything goes in
+  the cut and ffmpeg's command for it, each talking shot's voice track and
+  speech-to-video graph, and ComfyUI's recent log. The media are kept to
+  about 28 MB, so it can be sent in a chat; what is left out is listed.
+- The cut tab has its own Produce Now, right under How it is cut: a change
+  of the volumes, the text on screen or the end card is heard only in a
+  film made after it, and the film there was the one made before. The film
+  now says which settings changed since it was made ("its settings changed
+  (theme volume)").
+
 ## 0.123.1 - 2026-12-05
 
 - Movies: a shot's Lines had two Produce Now - one for the shot's lines not

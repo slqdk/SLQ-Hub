@@ -2974,6 +2974,33 @@ routing), and the system prompt says what each costs.
     has a few lines; step 5 speaks all of the episode's at once), its status
     in its row; why they are all grey is said once above them. The API's
     `missing` (0.122.0) stays, unused by the page.
+  - **The cut's settings and the film** (0.124.0). Søren: "Jeg syntes ikke
+    volume kontrollen virker. (0.1) Osv..." The mix was measured first: a
+    tone for each part, cut at 1/1/1 and 1/0.2/0.1 with the sandbox's ffmpeg
+    (6.1.1, Ubuntu 24.04) - the effect 14.0 dB lower, the theme 20.1 dB, the
+    speech the same (`test_the_volumes_reach_the_mix`). What failed him was
+    the page: the settings are on The cut tab under the film, the film there
+    is the one made before them, and the cut's button was up in step 6. So
+    the tab has its own Produce Now under the settings, with its status; the
+    film keeps the settings it was made with (`final["cut"]`) and, when they
+    differ, says which (`CUT_NAMES`, in the page's order: "its settings
+    changed (on screen and theme volume)"), before the stamp's general
+    "the episode has changed since".
+  - **An episode exported for troubleshooting** (0.124.0). Søren, about a
+    talking shot whose lips seemed slow: "Måske du kan lave en export til
+    troubleshooting, ligesom i chats.. så kan jeg sende den til dig".
+    `GET /hub/api/movies/{sid}/episodes/{eid}/export` (movies/export.py), as
+    the chat's: episode.json (the series as stored with this episode only,
+    the page's view - states, reasons, jobs, errors - `env`, the picture,
+    video and sound settings: no keys or tokens live there), cut.json (the
+    timeline, the overlays, ffmpeg's command as made now), talking.json (each
+    talking shot's voice lines, the command that joins them, the S2V frames
+    and chunks, and the graph as `wan_s2v` builds it now with the clip's seed
+    and size), logs/comfyui.txt (its last 3000 lines), files/. The media in
+    order of what tells most - the lines' takes, the talking clips, the other
+    clips, the film, the keyframes, the effects, the theme, the voices, the
+    preview, earlier takes - until about 28 MB (one upload to a chat);
+    `full=1` to 400 MB; the rest listed as left out, with why.
   - **Pinned images** (0.120.1). The Hub image installs
     `backend/requirements.lock`, every package at the version the tests ran
     with (`requirements.txt` names the direct ones; the lock is made from it

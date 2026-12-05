@@ -4,7 +4,26 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.123.1)
+## Next session - start here (written 2026-12-05, at 0.124.0)
+
+**0.124.0 (2026-12-05): an episode's troubleshooting export, and the cut's Produce Now on The cut tab - pushed, not
+yet installed.** Søren, 11:07, with a phone screenshot of How it is cut (speech 1, effects 0,2, theme 0,1): "Jeg
+syntes ikke volume kontrollen virker. (0.1) Osv...". Measured here before changing anything: the cut's graph
+(`cut_command`) with a tone for each part, at 1/1/1 and 1/0.2/0.1, through ffmpeg 6.1.1 - the version the sandbox
+image (Ubuntu 24.04) has - each part measured by its band in final.mp4: effect -14.0 dB, theme -20.1 dB, speech 0.0
+(now `test_the_volumes_reach_the_mix`). The final file's name changes with each cut (`final-<hex>.mp4`), so no cache
+plays an old one. So the likely cause - not confirmed with him: the film on The cut tab was the one made before the
+change, and the cut's button was only in step 6 at the top. Built: Produce Now and its status under How it is cut
+(`CutPanel` children); `final["cut"]` keeps the settings a film was made with and `final_state` names the ones changed
+since (`C.CUT_NAMES`: "its settings changed (on screen and theme volume)"); the tab says so under the film.
+Søren, 11:11: "Og den scene hvor læberne skulle følge talen, der virker det som om at læberne snakker meget
+langsomt... Måske du kan lave en export til troubleshooting, ligesom i chats.. så kan jeg sende den til dig". The lip
+sync is **not diagnosed**: waiting for his export. Built: `movies/export.py` and `GET .../episodes/{eid}/export`
+(see DESIGN); the button "Export for troubleshooting" beside the episode's title. Tested in test_talking.py (the ZIP's
+files, the talking clip byte for byte, talking.json's 160 frames wanted / 2 chunks / 158 made, the graph's seed) and
+on the dev server (438 KB for the fake episode). Things to look at in his export: the talking clip's frames and fps
+against its voice track (talking.json's voice lines and starts), the S2V settings (fast: 4 steps with the lightx2v
+LoRA), and ComfyUI's log of that run.
 
 **0.123.1 (2026-12-05): one Produce Now to a line - pushed, not yet installed.** Søren, 10:35, with a phone
 screenshot of 0.123.0 on the VM (so 0.123.0 is installed; the Produce Now buttons show as built - lit, grey and

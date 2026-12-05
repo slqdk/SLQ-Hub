@@ -783,6 +783,10 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
       <div className="row mv-head">
         <Draft className="input mv-title-input" value={e.title} maxLength={80}
           onSave={(v) => v.trim() && patch({ title: v })} />
+        {/* 0.124.0, Søren: "Måske du kan lave en export til troubleshooting, ligesom i chats" */}
+        <a className="btn quiet small" href={`${base}/export`} download
+          title="Everything the Hub knows about the episode, as a ZIP to send when something looks wrong">
+          <Download size={14} /> Export for troubleshooting</a>
         <ConfirmButton className="btn quiet small" confirmText="Delete the episode with its pictures and clips?"
           onConfirm={async () => {
             if (await act(() => api(base, { method: "DELETE" }))) navigate(`/movies/${sid}`);
@@ -878,9 +882,17 @@ function EpisodePage({ series, eid, act }: { series: Series; eid: string; act: A
                 <a className="btn small" href={movieFile(sid, e.final.file)} download={`${e.title}.mp4`}><Download size={14} /> Download</a>
                 <StateTag state={p.final} fresh="up to date" />
               </div>
+              {p.final === "stale" && <div className="small warn-text">This film was made before a change - {p.final_why}:
+                Produce Now under How it is cut makes it again.</div>}
             </div>
           )}
-          {e.shots.length > 0 && <CutPanel e={e} onChange={(cut) => patch({ cut })} />}
+          {e.shots.length > 0 && <CutPanel e={e} onChange={(cut) => patch({ cut })}>
+            <div className="row mv-tools">
+              <ProduceButton what={e.final ? "the film again, with these settings" : "the film, with these settings"}
+                reason={why.cut} onClick={() => act(() => api(`${base}/cut`, { method: "POST" }))} />
+            </div>
+            {status("cut", why.cut)}
+          </CutPanel>}
           {e.preview && <div className="stack">
             <div className="small"><b>The preview</b> - the clips joined, no sound</div>
             <video className="mv-preview" src={movieFile(sid, e.preview.file)} controls playsInline preload={e.final ? "none" : "metadata"} />
@@ -901,12 +913,15 @@ function cutSummary(c: CutSettings): string {
 
 /** How the episode is cut: the text on screen, the end card, the theme under it, the volumes - each with what it
  * does (0.116.0: Søren found them folded away and did not know what they were for). */
-function CutPanel({ e, onChange }: { e: Episode; onChange: (cut: Partial<CutSettings>) => void }) {
+/** How the film is cut, and (0.123.2) its Produce Now right under the settings: a change here is heard only in a film
+ *  made after it - Søren took the volumes for broken while the film above was the one made before. */
+function CutPanel({ e, onChange, children }: { e: Episode; onChange: (cut: Partial<CutSettings>) => void;
+  children?: ReactNode }) {
   const c = e.cut;
   return (
     <section className="stack mv-cut">
-      <div><b>How it is cut</b> <span className="small faint">- used by step 6, Cut (its Produce Now): the clips joined, with the
-        lines, the effects and the theme</span></div>
+      <div><b>How it is cut</b> <span className="small faint">- the clips joined, with the lines, the effects and the
+        theme. A change here is heard once the film is made again: Produce Now at the bottom.</span></div>
       <div className="form-grid">
         <label className="field"><span>On screen while a line is heard</span>
           <select className="select" value={c.text} onChange={(ev) => onChange({ text: ev.target.value as CutSettings["text"] })}>
@@ -931,6 +946,7 @@ function CutPanel({ e, onChange }: { e: Episode; onChange: (cut: Partial<CutSett
         <label className="check"><input type="checkbox" checked={c.end_card} onChange={(ev) => onChange({ end_card: ev.target.checked })} />
           An end card with the title <span className="small faint">- {END_CARD_SECONDS} s at the end with the episode's title</span></label>
       </div>
+      {children}
     </section>
   );
 }

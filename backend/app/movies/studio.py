@@ -315,6 +315,11 @@ def final_state(series: dict, episode: dict, env: dict | None = None) -> tuple[s
             return "stale", f"a line in shot {n + 1} was spoken before a change"
     if C.cut_settings(episode)["music"] and C.theme_state(series, env) == "stale":
         return "stale", "the theme is from before a change"
+    made, now = f.get("cut"), C.cut_settings(episode)
+    if made is not None:                    # 0.123.2: which of the settings changed since it was made
+        changed = [name for k, name in C.CUT_NAMES.items() if made.get(k) != now.get(k)]   # in the page's order
+        if changed:
+            return "stale", f"its settings changed ({_and(changed)})"
     if f.get("stamp") != C.cut_stamp(series, episode, env):
         return "stale", "the episode has changed since"
     return "fresh", ""

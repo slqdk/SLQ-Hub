@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from ..state import get_hub
@@ -391,6 +391,20 @@ async def file(sid: str, path: str, request: Request):
                                                                    "X-Content-Type-Options": "nosniff"})
     except MovieError as exc:
         _fail(exc)
+
+
+@router.get("/{sid}/episodes/{eid}/export")
+async def export_episode(sid: str, eid: str, request: Request, full: bool = False):
+    """0.124.0: everything the Hub knows about an episode as a ZIP, for troubleshooting (movies/export.py) - its media
+    up to about 28 MB, the size one message to a chat takes; full=1 up to 400 MB."""
+    from . import export
+    m = _s(request, sid)
+    try:
+        name, data = await export.bundle(m, sid, eid, full)
+    except MovieError as exc:
+        _fail(exc)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # The cast's and the sets' routes last: "/{sid}/{kind}" would also take "/{sid}/episodes".

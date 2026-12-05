@@ -23,6 +23,9 @@ CUT_DEFAULTS = {"music": True, "music_volume": 0.3, "effects_volume": 0.8, "spee
                 "text": "bubbles", "end_card": True}
 TEXT_STYLES = ("bubbles", "captions", "none")
 VOLUMES = ("music_volume", "effects_volume", "speech_volume")
+# 0.123.2: the settings by the names the page gives them - a cut made before one changed says which
+CUT_NAMES = {"text": "on screen", "speech_volume": "speech volume", "effects_volume": "effects volume",
+             "music_volume": "theme volume", "music": "the theme under it", "end_card": "the end card"}
 LINE_START, LINE_GAP = 0.3, 0.25         # a shot's first line, and the pause between lines (seconds)
 END_SECONDS = 2.5                        # the end card
 FADE = 0.3                               # an effect's fade-out at its shot's end

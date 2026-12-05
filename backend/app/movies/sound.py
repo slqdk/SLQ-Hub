@@ -469,4 +469,5 @@ class SoundJobs:
             e2 = _by_id(s2["episodes"], eid)
             if e2 is not None:
                 e2["final"] = {"file": self._put(sid, f"{eid}/final-{secrets.token_hex(3)}.mp4", data),
-                               "stamp": stamp, "seconds": tl["total"], "width": w, "height": h, "made": _now()}
+                               "stamp": stamp, "seconds": tl["total"], "width": w, "height": h, "made": _now(),
+                               "cut": dict(tl["cut"])}      # 0.123.2: the settings it was made with

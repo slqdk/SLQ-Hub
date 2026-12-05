@@ -5,6 +5,8 @@ fix); the clip is stamped with the lines' takes, so a line spoken again makes it
 from __future__ import annotations
 
 import json
+import zipfile
+import io
 import shutil
 import subprocess
 
@@ -187,6 +189,28 @@ async def test_a_talking_shot_moves_the_speakers_lips_with_their_line(signed_in,
     assert not list((tmp_path / "comfy" / "input").iterdir())     # the keyframe and the voice left its input folder
     clip = sh["clip"]
     assert clip["talk"] is True and clip["fps"] == 16 and sh["clip_state"] == "fresh" and sh["talk_state"] == "ready"
+    # 0.124.0: the episode exported for troubleshooting - its talking shot's voice track and graph, its media
+    r = await signed_in.get(f"{base}/export")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert r.headers["content-disposition"].startswith(f'attachment; filename="episode-{eid}-kagen-')
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    names = set(z.namelist())
+    assert {"README.txt", "episode.json", "cut.json", "talking.json", "logs/comfyui.txt", "files/shot1/clip.mp4",
+            "files/shot2/clip-talking.mp4", "files/shot2/line1-mor.mp3", "files/shot2/keyframe.png"} <= names
+    assert z.read("files/shot2/clip-talking.mp4") == (await signed_in.get(f"{API}/{sid}/file",
+                                                                            params={"path": clip["file"]})).content
+    doc = json.loads(z.read("episode.json"))
+    assert [e["id"] for e in doc["series"]["episodes"]] == [eid] and doc["view"]["episode"]["id"] == eid
+    assert doc["exported"]["full"] is False and not [f for f in doc["files"] if f.get("skipped")
+                                                     and "too big" in f["skipped"]]
+    talking = json.loads(z.read("talking.json"))
+    assert [t["shot"] for t in talking] == [2]
+    s2v = talking[0]["s2v"]
+    assert (s2v["fps"], s2v["frames_wanted"], s2v["chunks"], s2v["frames_made"]) == (16, 160, 2, 158)
+    assert node(s2v["graph_now"], "ImageFromBatch")[0]["length"] == 158
+    assert node(s2v["graph_now"], "KSampler")[0]["seed"] == clip["seed"]
+    assert talking[0]["voice_lines"][0]["start"] == 0.3 and "adelay=delays=300" in talking[0]["voice_command"]
+    assert json.loads(z.read("cut.json"))["command"].startswith("ffmpeg ")
     # Mor's line spoken again: the clip is from before a change
     line = sh["lines"][0]["id"]
     await ok(await signed_in.post(f"{base}/voices", json={"shots": [hid], "line": line}, headers=ORIGIN))

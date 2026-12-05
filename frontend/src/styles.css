@@ -1050,7 +1050,8 @@ div.tests-result-head { cursor: default; }
 .mv .tag.mv-warn { color: color-mix(in srgb, var(--wait) 60%, var(--ink)); background: color-mix(in srgb, var(--wait) 14%, var(--sheet)); }
 .mv-new { flex-wrap: wrap; }
 .mv-new .input { min-width: 200px; }
-.mv-head { gap: 10px; }
+.mv-head { gap: 10px; flex-wrap: wrap; }
+.mv-head .mv-title-input { flex-basis: 220px; }
 .mv-title-input { font-family: var(--font-plate); font-weight: 600; font-size: 19px; flex: 1; min-width: 0; }
 .mv-series-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
 .mv-series-card { display: flex; flex-direction: column; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden;

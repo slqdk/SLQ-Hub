@@ -900,6 +900,8 @@ export const SECTIONS: HelpSection[] = [
             + "has come while it works - the button is grey meanwhile - or why it is grey: what has to come first.",
           "A change marks only what depends on it as made before a change - make it again, or keep it as it is.",
           "You can leave while it works: it goes on, and the page shows where it is when you come back.",
+          "Export for troubleshooting, at the top of an episode: a ZIP with everything about it - its shots, lines, "
+            + "clips, the film, the settings and ComfyUI's log - to send when something comes out wrong.",
           "A line starts by itself just after the one before; set its time on the shot when it should wait.",
           "The theme gets quieter by itself while someone speaks.",
           "With the speech-to-video model downloaded the storyboard marks the shots where someone speaks facing the "
