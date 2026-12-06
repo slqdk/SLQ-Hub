@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.130.1 - 2026-12-06
+
+- Talk gets the chat ready when it opens: the chat's model is loaded and
+  reads the chat - its system prompt, tools and history - while you start to
+  talk, so the first answer comes as quickly as the rest. The bar says
+  "Getting ready" until then, and what you say meanwhile is sent as soon as it
+  is ready. On a new chat, Talk saves the chat first; End talk with nothing
+  said deletes it again.
+- A new chat's first answer no longer waits while the model reads the whole
+  system prompt and tools again (16,000 tokens, 23 s with Gemma 4 31B): a
+  chat's own folder is no longer named in its system prompt, so every chat of
+  its own has the same one, and the model reads a new chat's from the chat
+  before. Each existing chat reads its prompt again once.
+- Talk: talking while it thinks no longer throws the answer away - a cough or
+  noise in the room is not a turn, and words you say become the next message
+  in place of the answer at work. Talking over its voice stops the voice; the
+  answer is still written in the chat.
+- Talk's ear no longer repeats itself: a phrase heard three or more times in
+  a row is kept once.
+- Settings -> Models: after changing a loaded model's server settings, "Load
+  it again now" loads it with them. With one slot, the field says what that
+  costs: a chat's title takes the chat's place on the card, and its next
+  message is read again from the start.
+
 ## 0.130.0 - 2026-12-05
 
 - Talk: talk with the chat's model, in English - the Talk button under the

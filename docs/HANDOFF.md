@@ -4,7 +4,30 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-05, at 0.130.0)
+## Next session - start here (written 2026-12-06, at 0.130.1)
+
+**0.130.1 (2026-12-06): Talk's first answer, and every new chat's - pushed, not yet installed.** Søren, after
+installing 0.130.0: "Jeg syntes den tænker for længe". His exports, chat 360 (Talk) and chat 361: (1) ComfyUI had the
+card - Gemma 4 31B loaded for 20 s, then read 16,700 tokens of system prompt and 38 tools (~700 tokens/s: 17-24 s);
+meanwhile he (and his kids) went on talking, and each new piece stopped the turn before (`interrupt` at the first
+sound). (2) His Gemma ran with **one slot** (`n_slots = 1`): the title after the first answer took the only slot, the
+chat's 2.8 GB state was over the 2 GB RAM cache ("exceeds cache size limit ... skipping"), and the next turn read all
+16,811 tokens again (24 s, 1 cached). He set Slots to 2 at 07:17 but the server was not loaded again (chat 361's log
+is the same process, still slot 0 only) - told him to press Free the GPU; Settings now offers "Load it again now".
+(3) A new chat never reused the chat before: the system prompt named `/workspace/chats/<id>` ~800 tokens in, before
+the rest and the tools, and llama-server reuses a slot only at >= 10 % similarity - chat 361's first turn: 16,060
+tokens, 1 cached, 23 s. Built (DESIGN §7 and "Talk"): `Agent.warm` + `/hub/api/talk/ready` (Talk reads the chat when
+it opens; a test checks the request equals the next spoken turn's but for its words), a new chat saved when Talk
+opens (deleted again if nothing is said), talking while it thinks no longer drops the answer (words replace the turn
+at work; talking over the voice stops only the voice), `unloop()` in the speech service (his "I don't know what to
+say." x6), the folder not named for chats of their own ("pwd shows where it is"), the reload toast and a one-slot
+note. Seen in the dev server with a fake microphone: getting ready (loading, reading, ready) with a turn heard
+meanwhile and sent after, a cough while it thinks (the answer still said), words while it thinks (Stop, then the
+message), talking over the voice, a new chat from the home page used and unused (deleted), 1280 and 390 px. **Not
+verified on the VM**: that a new chat's first request now reuses ~16,000 tokens from the chat before (look at
+`cached_tokens` in an export: two new chats in a row at the same level); Gemma 4's `<|think|>` sits at the top of the
+system turn, so Quick (Talk) and Think (typed chats by default) share nothing - Talk's warm-up covers its first turn,
+but switching levels in a chat re-reads it once. Whether he pressed Free the GPU (2 slots). Haru 4B: still later.
 
 **0.130.0 (2026-12-05): Talk - a spoken conversation with the chat's model, in English - pushed, not yet installed.**
 Søren, 20:40: "Haru 4B er det rigtigt at jeg kan snakke med en model lige som den her nærmst live?", then (English only)

@@ -36,9 +36,10 @@ export function forgetSettings() {
   settingsCache = null;
 }
 
-/** Talk (0.130.0) on a new chat: its first words open the chat's own page, which is a new ChatView - they are carried
- *  there, and Talk goes on there. */
-let talkHandOver: { chat: number; text: string; turn: TalkTurn; at: number } | null = null;
+/** Talk on a new chat (0.130.1): the chat is saved when Talk opens - its model can read it before anything is said -
+ *  and Talk goes on on the chat's own page, a new ChatView. made: the chat was made for Talk (End talk with nothing
+ *  said deletes it again); text/turn: words heard on the page before. */
+let talkHandOver: { chat: number; at: number; made?: boolean; text?: string; turn?: TalkTurn } | null = null;
 
 export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel, pinned }: { chatId?: number; projectId?: number;
   openPanel: (p: PanelState) => void;
@@ -366,20 +367,8 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
   };
 
   /** Talk: a turn heard. A turn still at work was talked over - it is stopped first, and the new one answers. */
-  const sendSpoken = async (text: string, turn: TalkTurn): Promise<string | null> => {
-    if (!chatId) {                                   // a new chat: saved, and Talk goes on on its own page
-      try {
-        const created = await api<{ id: number }>("/hub/api/chats", { body: { project_id: projectId ?? null,
-          settings: draft } });
-        talkHandOver = { chat: created.id, text, turn, at: Date.now() };
-        refreshLists();
-        keepPanel();
-        navigate({ name: "chat", id: created.id }, true);
-      } catch (e) {
-        toast((e as Error).message, "fault");
-      }
-      return null;
-    }
+  const sendSpoken = async (text: string, _turn: TalkTurn): Promise<string | null> => {
+    if (!chatId) return null;                        // (Talk opens on a chat's own page)
     const busy = liveRef.current;
     if (busy) {
       await api(`/hub/api/runs/${busy.runId}/stop`, { method: "POST" }).catch(() => undefined);
@@ -389,9 +378,30 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
     }
     return (await post(text, [], [], true)) || null;
   };
-  const talkedOver = () => {
-    const busy = liveRef.current;
-    if (busy) api(`/hub/api/runs/${busy.runId}/stop`, { method: "POST" }).catch(() => undefined);
+  /** Talk opened: on a new chat the chat is saved first and Talk opens on its own page (see talkHandOver). */
+  const openTalk = async () => {
+    if (chatId) {
+      setTalking(true);
+      return;
+    }
+    try {
+      const created = await api<{ id: number }>("/hub/api/chats", { body: { project_id: projectId ?? null,
+        settings: draft } });
+      talkHandOver = { chat: created.id, at: Date.now(), made: true };
+      refreshLists();
+      keepPanel();
+      navigate({ name: "chat", id: created.id }, true);
+    } catch (e) {
+      toast((e as Error).message, "fault");
+    }
+  };
+  /** End talk. A chat made for Talk in which nothing was said is deleted again. */
+  const endTalk = async () => {
+    setTalking(false);
+    if (handOver?.made && chatId && !liveRef.current && (data?.messages.length ?? 0) === 0) {
+      const fresh = await api<ChatData>(`/hub/api/chats/${chatId}`).catch(() => null);
+      if (fresh && fresh.messages.length === 0) await remove();
+    }
   };
   // the answer as it streams, for Talk to say
   useEffect(() => {
@@ -708,8 +718,9 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
 
       <div className="composer-wrap">
         <div className="column">
-          {talking && <TalkBar engine={talk} onHeard={sendSpoken} onInterrupt={talkedOver} first={handOver ?? undefined}
-            onClose={() => setTalking(false)} onError={(m) => toast(m, "fault")} />}
+          {talking && chatId && <TalkBar engine={talk} chatId={chatId} onHeard={sendSpoken}
+            first={handOver?.text && handOver.turn ? { text: handOver.text, turn: handOver.turn } : undefined}
+            onClose={() => void endTalk()} onError={(m) => toast(m, "fault")} />}
           <Composer running={running} onSend={send} onStop={stop} settings={effective} onSettings={changeSettings}
             simple={!!persona} showLibraries={!persona}
             answered={answeredIn(data?.messages ?? [])}
@@ -724,7 +735,7 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
             <span>{running ? "What you send now is read after the step it is working on. The square stops it."
               : <>Enter sends, Shift+Enter makes a new line. Paste or drop files to attach them
               {folder ? <>, or put {project ? "project" : "the chat's"} files in the message from <b>Files</b>.</> : "."}</>}</span>
-            {!talking && <button type="button" className="btn small talk-open" onClick={() => setTalking(true)}
+            {!talking && <button type="button" className="btn small talk-open" onClick={() => void openTalk()}
               title="Talk with the chat's model, in English: it hears you and answers aloud">
               <Mic size={14} /> Talk</button>}
           </div>

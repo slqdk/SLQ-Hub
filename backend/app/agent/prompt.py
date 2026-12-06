@@ -79,11 +79,11 @@ context might help, and save durable facts the user tells you or asks you to rem
 projects, decisions) - briefly, without duplicates, never passwords or secrets.
 {memory_index}"""
 
-TOOLS_LINE = """- File tools take paths relative to the working folder. bash starts in it ({sandbox_path}) inside a sandbox \
+TOOLS_LINE = """- File tools take paths relative to the working folder. bash starts in it{where} inside a sandbox \
 (Ubuntu with Python, Node, .NET 10 (C#), ImageMagick, ffmpeg, Tesseract) that has internet access but no access to \
 the local network. Install what you need with pip or npm."""
 # Settings -> Assistant -> Web -> Internet for the assistant: ask first.
-TOOLS_LINE_ASKS = """- File tools take paths relative to the working folder. bash starts in it ({sandbox_path}) inside a \
+TOOLS_LINE_ASKS = """- File tools take paths relative to the working folder. bash starts in it{where} inside a \
 sandbox (Ubuntu with Python, Node, .NET 10 (C#), ImageMagick, ffmpeg, Tesseract) with no access to the local network."""
 # C# in the sandbox (the .NET 10 SDK, with the Windows targeting packs): where builds go, which versions build
 # offline, and Windows programs - seen with windows_app where the sandbox has Wine, else only built here.
@@ -272,7 +272,9 @@ def system_prompt(*, user: str, model_name: str, folder_text: str, sandbox_path:
                   windows: bool = False, video: bool = False, web: bool = False, model3d: bool = False) -> str:
     now = datetime.now(ZoneInfo(tz) if tz else local_tz())
     csharp = CSHARP.format(windows=CSHARP_SCREEN if windows else CSHARP_NO_SCREEN)
-    tools_line = ((TOOLS_LINE_ASKS if internet_asks else TOOLS_LINE).format(sandbox_path=sandbox_path) + csharp
+    # sandbox_path "": a chat's own folder, not named (0.130.1: see folder_text)
+    where = f" ({sandbox_path})" if sandbox_path else ""
+    tools_line = ((TOOLS_LINE_ASKS if internet_asks else TOOLS_LINE).format(where=where) + csharp
                   if code else NO_CODE_LINE) + ((INTERNET_ASKS if code else INTERNET_ASKS_NO_CODE) if internet_asks
                                                 else "")
     seen = [what for what, ok in (("web_app for web pages and browser games", web),
@@ -398,7 +400,10 @@ def folder_text(project: dict | None, sandbox_path: str, notes: str = "", moved_
                 text += (" Attachments the project had by the same names were renamed on the way: "
                          + ", ".join(f"{a} is now {b}" for a, b in renamed.items()) + ".")
     else:
-        text = f"This chat has its own scratch folder ({sandbox_path}). Files you create there stay with this chat."
+        # 0.130.1: not named - every chat of its own gets the same system prompt, so the model server reads a new
+        # chat's 16,000 tokens of prompt and tools from the one before (chat 361: 23 s before the first word).
+        text = ("This chat has its own scratch folder, the working folder (pwd shows where it is). Files you create "
+                "there stay with this chat.")
     if notes:
         text += (f"\n- {notes} in the working folder holds the notes of this work, kept across chats: read it before "
                  "you start, and keep it up to date as you go - what you checked, apart from what you only guess.")

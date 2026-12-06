@@ -252,11 +252,14 @@ def responder(body: dict) -> dict:
     if "continues in a new chat" in low:      # Continue in a new chat (0.27.0): the notes, slowly enough to watch
         return {"content": "## Goal\n- Carry on with the work of the chat before.\n## Decisions and facts\n"
                            "- Everything that mattered there.\n## Next\n- The next step.", "delay": 1.5}
+    if body.get("max_tokens") == 1:                      # Talk's getting ready (0.130.1): the chat read, one token
+        return {"content": "x", "delay": 2.5}
     if "(said aloud in a voice conversation" in low:       # Talk (0.130.0): plain sentences, streamed to be said
         heard = text.rsplit(")", 1)[-1].strip()
+        spoken = sum(1 for m in msgs if m["role"] == "user" and "(Said aloud" in json.dumps(m["content"]))
         return {"content": f"I heard you say {heard!r}. The pump on line two has run for six hours without a fault. "
                            "Its pressure is steady at three bar. Do you want me to look at the log as well?",
-                "delay": 0.8, "content_pace": 0.05}
+                "delay": 5.0 if spoken == 1 else 0.8, "content_pace": 0.05}   # the first one thinks for a while
     system = str(msgs[0].get("content") or "") if msgs and msgs[0]["role"] == "system" else ""
     persona = re.match(r"You are ([^,.]+)[^\n]*? You are chatting with", system)
     if persona and "short title" not in low:       # Personas (0.74.0): in character; "husk"/"remember" notes it

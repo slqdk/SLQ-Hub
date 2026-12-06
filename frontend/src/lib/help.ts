@@ -188,7 +188,10 @@ export const SECTIONS: HelpSection[] = [
           + "answer aloud as it is written. What you say goes into the chat as your message, so the conversation is "
           + "kept, and the model can use its tools as in any chat.",
         how: [
-          "Hands-free: just talk - it sends what you said when you pause. Talk over an answer to stop it.",
+          "When Talk opens it gets the chat ready - the model loaded and the chat read - so the first answer comes "
+            + "as quickly as the rest. You can start at once: what you say is sent when it is ready.",
+          "Hands-free: just talk - it sends what you said when you pause. Talk over its voice to stop it; what you "
+            + "say while it thinks is sent in place of the answer it was working on.",
           "Push to talk: hold the button - or Space, when the cursor is not in the message box - and let go to send.",
           "Choose the voice in the bar: it says a sentence in the new voice.",
           "Use a headset: from speakers, its own voice can come back into the microphone.",

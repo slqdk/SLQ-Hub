@@ -1,10 +1,12 @@
 /** Talk (0.130.0): a live conversation in a chat, in English. The microphone is heard here - when you pause
  *  (hands-free) or while you hold the button (push to talk) - each turn goes to the Hub to be heard (speech
  *  recognition on its CPU), its words are sent as the chat's next message, and the answer is said sentence by
- *  sentence as it streams in (Pocket TTS, also on the CPU). Speaking while it answers stops it (hands-free). */
+ *  sentence as it streams in (Pocket TTS, also on the CPU). Talking over its voice stops the voice; words heard
+ *  while it is still thinking become the next message, which the chat page sends in place of the turn at work
+ *  (0.130.1: a cough, a click or the room no longer throws an answer away). */
 import { api } from "./api";
 
-export type TalkState = "starting" | "listening" | "hearing" | "sending" | "thinking" | "speaking";
+export type TalkState = "starting" | "readying" | "listening" | "hearing" | "sending" | "thinking" | "speaking";
 export type TalkMode = "hands-free" | "push";
 export interface TalkTimes {
   heard?: number;          // the turn's words back from the Hub, seconds after it ended
@@ -18,9 +20,9 @@ export interface TalkTurn { ended: number; times: TalkTimes }
 
 interface Events {
   state(s: TalkState): void;
-  heard(text: string, turn: TalkTurn): Promise<string | null>;  // send it as the chat's next message: the turn
-                                                                // that answers it (null: none to say here)
-  interrupt(): void;                       // the person spoke over the answer: stop the turn at work
+  heard(text: string, turn: TalkTurn): Promise<string | null>;  // send it as the chat's next message (in place
+                                                                // of a turn still at work): the turn that answers
+                                                                // it (null: none to say here)
   times(t: TalkTimes): void;
   error(message: string): void;
   level?(db: number): void;                // the microphone's loudness, for the meter
@@ -192,6 +194,10 @@ export class Talk {
   private floor = -60;                     // the room's noise, dB
   private holding = false;                 // push to talk: the button is held
   private frames = 0;
+  private hearing = false;                 // a turn's words are on their way back from the Hub
+  // the chat (0.130.1): read by the model before anything is said (TalkBar asks the Hub; a turn waits for it)
+  private isReady = true;
+  private readyWaiters: (() => void)[] = [];
   // the answer
   private runId = "";
   private said = 0;                        // where the next sentence starts in the answer's sayable text
@@ -199,6 +205,7 @@ export class Talk {
   private playing: AudioBufferSourceNode | null = null;
   private pumping = 0;                     // the gen whose next() waits for its sound (0: none)
   private answerDone = false;
+  private posting = false;                 // the words are being sent as the chat's next message
   private gen = 0;                         // a new answer or an interruption makes older sound stale
   private times: TalkTimes = {};
   private turnEnded = 0;                   // when the last turn ended (performance.now)
@@ -242,7 +249,7 @@ export class Talk {
       src.connect(node).connect(mute);
       this.nodes = [src, node, mute];
     }
-    this.set("listening");
+    this.update();
   }
 
   stop(): void {
@@ -259,21 +266,28 @@ export class Talk {
   setMode(mode: TalkMode): void {
     this.mode = mode;
     this.resetTurn();
-    if (this.state === "hearing") this.set("listening");
+    this.resume();
   }
 
-  /** Push to talk: the button is pressed (it stops an answer) or let go (the turn is sent). */
+  /** Whether the chat has been read by its model (0.130.1): until then a turn heard waits before it is sent. */
+  setReady(ready: boolean): void {
+    this.isReady = ready;
+    if (ready) this.readyWaiters.splice(0).forEach((go) => go());
+    this.update();
+  }
+
+  /** Push to talk: the button is pressed (its voice stops) or let go (the turn is sent). */
   hold(down: boolean): void {
     if (this.mode !== "push" || this.stopped) return;
     if (down && !this.holding) {
       this.holding = true;
-      if (this.busy()) this.interrupt();
+      if (this.playing) this.dropAnswer();
       this.resetTurn();
       this.inTurn = true;
-      this.set("hearing");
+      this.update();
     } else if (!down && this.holding) {
       this.holding = false;
-      this.endTurn();
+      void this.endTurn();
     }
   }
 
@@ -290,10 +304,8 @@ export class Talk {
     const [parts, next] = sentences(say, this.said, done);
     this.said = next;
     for (const p of parts) this.enqueue(p);
-    if (done) {
-      this.answerDone = true;
-      if (!this.queue.length && !this.playing && this.state !== "hearing") this.set("listening");
-    }
+    if (done) this.answerDone = true;
+    this.update();
   }
 
   /** A turn heard on the page before (a new chat's first words: sending them opened the chat's own page). */
@@ -345,21 +357,21 @@ export class Talk {
     }
     // hands-free: the room's noise floor follows quiet frames down fast and up slowly
     if (!this.inTurn) this.floor = db < this.floor ? db : Math.min(this.floor + 0.05, -20);
-    const answering = this.state === "thinking" || this.state === "speaking";
-    const threshold = answering ? Math.max(this.floor + 18, -40) : Math.max(this.floor + 12, -52);
+    const speaking = this.playing !== null;           // its own voice may come back: talking over it must be louder
+    const threshold = speaking ? Math.max(this.floor + 18, -40) : Math.max(this.floor + 12, -52);
     const isLoud = db > threshold;
     if (!this.inTurn) {
       this.ring.push(f);
       if (this.ring.length > PREROLL) this.ring.shift();
       this.loud = isLoud ? this.loud + 1 : 0;
-      if (this.loud >= (answering ? BARGE : START)) {
-        if (answering) this.interrupt();
+      if (this.loud >= (speaking ? BARGE : START)) {
+        if (speaking) this.dropAnswer();          // talked over: the voice stops (the chat keeps the answer)
         this.inTurn = true;
         this.turn = [...this.ring];
         this.voiced = this.loud;
         this.quiet = 0;
         this.ring = [];
-        this.set("hearing");
+        this.update();
       }
       return;
     }
@@ -380,65 +392,79 @@ export class Talk {
     this.loud = this.quiet = this.voiced = 0;
   }
 
-  private busy(): boolean {
-    return this.state === "thinking" || this.state === "speaking" || this.state === "sending";
-  }
-
   private async endTurn() {
     const frames = this.turn;
     const voiced = this.mode === "push" ? frames.length : this.voiced;
     this.resetTurn();
-    if (voiced < MIN_VOICED) {
-      this.set(this.queue.length || this.playing ? "speaking" : "listening");
+    if (voiced < MIN_VOICED) {                       // a cough or a click: the answer at work goes on
+      this.resume();
       return;
     }
     const all = new Float32Array(frames.length * FRAME);
     frames.forEach((f, i) => all.set(f, i * FRAME));
-    this.turnEnded = performance.now();
-    this.times = {};
-    this.wordsAt = 0;
-    this.set("sending");
+    const ended = performance.now();
+    this.hearing = true;
+    this.update();
     const form = new FormData();
     form.append("file", wavOf(all), "turn.wav");
     try {
       const r = await api<{ text: string }>("/hub/api/talk/hear", { form });
+      this.hearing = false;
       if (this.stopped) return;
-      this.times.heard = (performance.now() - this.turnEnded) / 1000;
-      this.ev.times({ ...this.times });
       const text = r.text.trim();
-      if (!/[\p{L}\p{N}]/u.test(text)) {
-        this.set("listening");
+      if (!/[\p{L}\p{N}]/u.test(text)) {          // no words in it: as a cough
+        this.resume();
         return;
       }
+      this.turnEnded = ended;
+      this.times = { heard: (performance.now() - ended) / 1000 };
+      this.wordsAt = 0;
+      this.ev.times({ ...this.times });
       await this.answer(text);
     } catch (e) {
+      this.hearing = false;
       this.ev.error((e as Error).message);
-      this.set("listening");
+      this.resume();
     }
   }
 
-  /** The words of a turn go to the chat; the turn that answers them is said. */
+  /** The words of a turn go to the chat - once it has been read (setReady) - and the turn that answers them is said.
+   *  An answer not yet said is not said any more: the chat page sends the words in place of its turn. */
   private async answer(text: string) {
-    this.silence();
-    this.runId = "";
-    this.set("thinking");
-    const run = await this.ev.heard(text, { ended: this.turnEnded, times: { ...this.times } });
+    this.dropAnswer();
+    this.posting = true;
+    this.update();
+    if (!this.isReady) await new Promise<void>((go) => this.readyWaiters.push(go));
     if (this.stopped) return;
-    if (!run) {
-      this.set("listening");
-      return;
+    const run = await this.ev.heard(text, { ended: this.turnEnded, times: { ...this.times } });
+    this.posting = false;
+    if (this.stopped) return;
+    if (run) {
+      this.runId = run;                         // its answer is fed from the start: nothing streamed is lost
+      this.said = 0;
+      this.answerDone = false;
     }
-    this.runId = run;                           // its answer is fed from the start: nothing streamed is lost
-    this.said = 0;
-    this.answerDone = false;
+    this.update();
+  }
+
+  /** The person is talking, or their words are on their way back: nothing is said meanwhile. */
+  private userTalking(): boolean {
+    return this.inTurn || this.hearing;
+  }
+
+  /** A turn that came to nothing (a cough, no words): what was held back is said now. */
+  private resume() {
+    this.update();
+    if (!this.playing && this.queue.length && this.pumping !== this.gen) void this.next();
   }
 
   // ------------------------------------------------------------ speaking
-  private interrupt() {
+  /** The answer at work is not said (any more): its voice stops, and its later sentences are not fetched. */
+  private dropAnswer() {
     this.silence();
     this.answerDone = true;
     this.runId = "";
-    this.ev.interrupt();
+    this.update();
   }
 
   /** Stop what is said and forget the sentences still to come. */
@@ -456,7 +482,7 @@ export class Talk {
     const clip: Clip = { text };
     this.queue.push(clip);
     this.fetchAhead();
-    if (!this.playing && this.pumping !== this.gen) void this.next();    // one next() at a time
+    if (!this.playing && this.pumping !== this.gen && !this.userTalking()) void this.next();   // one at a time
   }
 
   private fetchAhead() {
@@ -487,7 +513,7 @@ export class Talk {
     if (!clip) {
       this.playing = null;
       this.pumping = 0;
-      if (this.answerDone && this.state !== "hearing" && this.state !== "sending") this.set("listening");
+      this.update();
       return;
     }
     const gen = this.gen;
@@ -496,6 +522,7 @@ export class Talk {
     const buf = await clip.audio;
     if (gen !== this.gen || this.stopped) return;     // stale: silence() began a new gen (and maybe a new next())
     this.pumping = 0;
+    if (this.userTalking()) return;                   // held back until the turn is heard (resume() or dropped)
     this.queue.shift();
     this.fetchAhead();
     if (!buf || !this.ctx) return this.next();
@@ -509,12 +536,23 @@ export class Talk {
       }
     };
     this.playing = src;
-    if (this.state !== "hearing" && this.state !== "sending") this.set("speaking");
+    this.update();
     if (this.times.firstSound === undefined && this.turnEnded) {
       this.times.firstSound = (performance.now() - this.turnEnded) / 1000;
       this.ev.times({ ...this.times });
     }
     src.start();
+  }
+
+  /** What the bar shows, from what is going on. */
+  private update() {
+    if (this.stopped || this.state === "starting" && !this.ctx) return;
+    const answering = this.posting || (!!this.runId && !this.answerDone) || this.queue.length > 0;
+    this.set(this.inTurn ? "hearing"
+      : this.hearing ? "sending"
+      : this.playing ? "speaking"
+      : answering ? (this.posting && !this.isReady ? "readying" : "thinking")
+      : this.isReady ? "listening" : "readying");
   }
 
   private set(s: TalkState) {

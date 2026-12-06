@@ -2176,6 +2176,20 @@ memory and settings (default model, cloud escalation). Its files live in
 outputs go to `.hub/` inside the folder, which sync ignores (attachments to
 `hub/attachments/` in a project with a synced folder, below).
 
+**A chat's own folder is not named in its system prompt (0.130.1).** The
+prompt says "its own scratch folder, the working folder (pwd shows where it
+is)" and bash starts there, as before. Named, the path made every chat's
+system prompt different about 800 tokens in, before the rest of it and the
+tool definitions (Gemma 4's template puts them after the system text), and
+llama-server reuses a slot's cache for a new prompt only when they share at
+least 10 % (`--slot-prompt-similarity`): chat 361's first message read all its
+16,060 tokens again, 23 s on Gemma 4 31B, with 1 cached. Not named, every chat
+of its own has the same system prompt on a given day, and a new chat's first
+request is read from the chat before. A project's chats share its folder,
+which is still named. Gemma 4 also puts its thinking switch at the very top
+(`<|think|>`), so a chat at Quick and one at Think share nothing; Talk's
+warm-up (below) covers its own first turn.
+
 **Files in a message.** In a chat, files of its folder can be put in the next
 message (the + in the Files panel, or + -> Project files in the composer).
 The message stores a `file_ref` block per file. A text file's content goes
@@ -3425,16 +3439,37 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   plain sentences, no Markdown, lists, code or links unless asked, numbers
   as they are said. In the message, the prompt cache stays as it was. The
   page marks such a message "Said in Talk".
-- **Talking over it.** Hands-free, speech while it thinks or speaks - 18 dB
-  over the floor for 0.26 s, so its own voice from speakers is less likely
-  to - stops the sound and the turn at work, and the new turn answers.
-  Push to talk: pressing the button does. Only the turn that answers what
-  was heard is said (its run id): a turn started by writing is not, and an
-  older turn's late text is not.
-- **A new chat's first words** save the chat and open its page, which is a
-  new ChatView: the words and their times are carried there (a module
-  variable, 30 s) and Talk goes on there, from the words.
+- **Only the turn that answers what was heard is said** (its run id): a turn
+  started by writing is not, and an older turn's late text is not.
 - A persona that reads aloud (0.74.0) does not read a Talk answer again.
+- **Getting ready (0.130.1).** Chat 360, the first test on the VM: ComfyUI
+  had the card, so the first spoken turn waited 20 s for Gemma 4 31B to load
+  and 17 s for it to read 16,700 tokens of system prompt and tools - Søren
+  went on talking meanwhile, and every new piece stopped the turn before. So
+  Talk gets the chat ready when it opens: `POST /hub/api/talk/ready` starts
+  `Agent.warm`, which takes the card through the scheduler (interactive) and
+  sends the request the next spoken turn will send - system prompt, tools,
+  history and the start of a spoken message, at Quick - with `max_tokens: 1`;
+  nothing of it is kept or shown, and a chat with a turn at work is skipped.
+  The page polls `GET /hub/api/talk/ready` and says "Getting ready - the model
+  is being loaded / reads the chat"; what is said meanwhile is heard at once
+  and sent when it is ready. Then "Ready in X s - N of the chat's M tokens
+  read now". A test compares the warm request with the turn's: equal but for
+  the new message's words.
+- **A new chat** is saved when Talk opens (it needs its id to be read), and
+  Talk goes on on its own page; End talk with nothing said deletes it again.
+  (0.130.0 saved it at the first words and carried them to the new page.)
+- **Talking while it thinks (0.130.1).** Speech no longer stops the turn at
+  work when it starts: a cough, a click or the room (Søren's kids) is not a
+  turn, and a turn with no words leaves the answer to be said. Words heard
+  become the next message, which the chat page sends in place of the turn at
+  work (Stop, then the message). While someone talks, nothing is played; the
+  answer's sentences wait. Talking over its voice stops the voice at once (the
+  louder threshold, 0.26 s), and the answer goes on being written in the chat.
+- **The ear's loops.** Moonshine, like Whisper, can loop on unclear sound
+  until its token limit (chat 360: "I don't know what to say." six times from
+  one turn): `unloop()` keeps a phrase of up to 12 words said three or more
+  times in a row once; twice stays.
 - **https only.** Browsers give the microphone only to a secure context
   (https, or localhost): on the LAN's plain http address Talk says to open
   the Hub at its https address instead of failing on `mediaDevices`.

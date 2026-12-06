@@ -453,7 +453,36 @@ class Ear:
         cap = int(len(wav16k) / 16000 * 6.5) + 10          # the model card's ceiling: 6.5 tokens a second
         with self.torch.inference_mode():
             ids = self.model.generate(**inp, max_new_tokens=cap)
-        return str(self.processor.batch_decode(ids, skip_special_tokens=True)[0]).strip()
+        return unloop(str(self.processor.batch_decode(ids, skip_special_tokens=True)[0]).strip())
+
+
+def unloop(text: str) -> str:
+    """Speech recognition can go round in a loop on unclear sound until its token limit: chat 360 (2026-12-06) got
+    "I don't know what to say." six times from one turn. A phrase of up to 12 words said three or more times in a
+    row is kept once; said twice, it stays (people do repeat themselves)."""
+    words = text.split()
+    norm = [re.sub(r"[^\w']", "", w.lower()) for w in words]
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        step = 0
+        for n in range(1, 13):
+            if i + 3 * n > len(words):
+                break
+            a = norm[i:i + n]
+            if any(a) and norm[i + n:i + 2 * n] == a and norm[i + 2 * n:i + 3 * n] == a:
+                j = i + 3 * n
+                while norm[j:j + n] == a:
+                    j += n
+                out += words[j - n:j]                     # the last time it was said: its full stop ends it
+                step = j - i
+                break
+        if step:
+            i += step
+        else:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
 
 
 class Pocket:

@@ -63,6 +63,23 @@ async def say(client, chat_id: int, text: str, **kw) -> str:
 
 # ---------------------------------------------------------------- plain turns
 
+async def test_chats_of_their_own_share_one_system_prompt(signed_in, app, fakes):
+    """0.130.1 (chat 361): a chat's own folder is not named in its system prompt - every such chat gets the same
+    system prompt and tools, so the model server reads a new chat's prompt from the chat before (16,000 tokens of
+    it took 23 s on Gemma 4 31B). A project's chats share its folder, which is named."""
+    fakes.llama["replies"] = [{"content": "One."}, {"content": "T1"}, {"content": "Two."}, {"content": "T2"}]
+    a = await new_chat(signed_in)
+    await finish(app, await say(signed_in, a["id"], "hello"))
+    b = await new_chat(signed_in)
+    await finish(app, await say(signed_in, b["id"], "hello again"))
+    first, second = [r for r in fakes.llama["requests"] if r.get("tools")][:2]
+    assert first["messages"][0] == second["messages"][0]
+    assert first["tools"] == second["tools"]
+    system = first["messages"][0]["content"]
+    assert "/workspace/chats/" not in system and "the working folder (pwd shows where it is)" in system
+    assert "bash starts in it inside a sandbox" in system          # (it still starts in the chat's own folder)
+
+
 async def test_a_simple_turn_streams_saves_and_titles(signed_in, app, fakes):
     fakes.llama["replies"] = [{"content": "Hej Søren!", "reasoning": "a greeting"}, {"content": "Danish greeting."}]
     c = await new_chat(signed_in)

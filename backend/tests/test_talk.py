@@ -2,11 +2,13 @@
 spoken message and what the model gets with it."""
 from __future__ import annotations
 
+import asyncio
+
 from app.agent.context import SPOKEN
 from app.audio.talk import speakable
 
 from .mocks import wav_tone
-from .test_agent import finish, last_user, new_chat, say
+from .test_agent import finish, last_user, new_chat, say, until
 from .test_audio import install
 
 
@@ -92,6 +94,66 @@ async def test_a_spoken_message_asks_for_an_answer_to_be_said(signed_in, app, fa
     assert last_user(body) == "thanks"
     users = [m for m in body["messages"] if m["role"] == "user"]
     assert SPOKEN in (users[0]["content"] if isinstance(users[0]["content"], str) else "")
+
+
+async def test_talk_reads_the_chat_before_anything_is_said(signed_in, app, fakes):
+    """0.130.1 (chat 360): Talk opened in a chat gets its model onto the card and the chat read now - the request
+    is the one the next spoken turn sends, up to its words, so that turn reads only them."""
+    fakes.llama["replies"] = [{"content": "Hi."}, {"content": "Greetings"}, {"content": "x"}, {"content": "Sure."}]
+    c = await new_chat(signed_in)
+    await finish(app, await say(signed_in, c["id"], "hello"))          # a written turn first (and its title)
+    assert (await signed_in.get(f"/hub/api/talk/ready?chat_id={c['id']}")).status_code == 404
+    fakes.llama["requests"].clear()
+    r = await signed_in.post("/hub/api/talk/ready", json={"chat_id": c["id"]})
+    assert r.status_code == 200 and r.json()["state"] in ("starting", "loading", "reading", "ready"), r.text
+    url = f"/hub/api/talk/ready?chat_id={c['id']}"
+    states: list[str] = []
+
+    async def ready() -> bool:
+        states.append((await signed_in.get(url)).json()["state"])
+        return states[-1] not in ("starting", "loading", "reading")
+
+    for _ in range(200):
+        if await ready():
+            break
+        await asyncio.sleep(0.02)
+    s = (await signed_in.get(url)).json()
+    assert s["state"] == "ready", s
+    assert s["model"] and s["prompt_tokens"] and "seconds" in s
+    assert len(fakes.llama["requests"]) == 1
+    warm = fakes.llama["requests"][0]
+    assert warm["max_tokens"] == 1
+    assert last_user(warm).startswith(SPOKEN + "\n")
+    await app.state.hub.scheduler.drain()
+    # the spoken turn that follows: the same request but for its words
+    await finish(app, await say(signed_in, c["id"], "what time is it", spoken=True, options={"level": "quick"}))
+    turn = fakes.llama["requests"][1]
+    assert last_user(turn) == SPOKEN + "\nwhat time is it"
+    assert turn["messages"][:-1] == warm["messages"][:-1]
+    assert {k: v for k, v in turn.items() if k not in ("messages", "max_tokens")} == \
+        {k: v for k, v in warm.items() if k not in ("messages", "max_tokens")}
+    # again while nothing has changed: read again (the card may have had something else since)
+    r = await signed_in.post("/hub/api/talk/ready", json={"chat_id": c["id"]})
+    assert r.status_code == 200
+    await until(lambda: len(fakes.llama["requests"]) == 3)
+    assert (await signed_in.post("/hub/api/talk/ready", json={"chat_id": 99999})).status_code == 404
+
+
+async def test_talk_does_not_read_ahead_while_a_turn_is_at_work(signed_in, app, fakes):
+    fakes.llama["replies"] = [{"content": "A long answer.", "delay": 1.0}, {"content": "T"}]
+    c = await new_chat(signed_in)
+    run_id = await say(signed_in, c["id"], "hello")
+    r = await signed_in.post("/hub/api/talk/ready", json={"chat_id": c["id"]})
+    assert r.status_code == 200
+    url = f"/hub/api/talk/ready?chat_id={c['id']}"
+    await until(lambda: True)
+    for _ in range(100):
+        s = (await signed_in.get(url)).json()
+        if s["state"] not in ("starting", "loading", "reading"):
+            break
+        await asyncio.sleep(0.02)
+    assert s == {"state": "skipped", "detail": "a turn is at work"}
+    await finish(app, run_id)
 
 
 def test_the_self_test_measures_talk(app):

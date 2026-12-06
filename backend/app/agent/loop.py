@@ -1450,12 +1450,15 @@ class Agent:
         notes = notes_file.find(wd.own_root) if notes_file.wanted(self.hub.settings) and not subagent else None
         moved = str((chat.get("settings") or {}).get("moved_from") or "") if project else ""
         renamed = (chat.get("settings") or {}).get("moved_renamed") if moved else None
+        # A chat of its own: its folder is not named (0.130.1) - the system prompt is the same in every such chat,
+        # and a new chat's first message is not read from the start (a project's chats share its folder already).
+        shown = wd.sandbox_path if project else ""
         return system_prompt(user=user, model_name=Catalog.label(entry),
-                             folder_text=folder_text(project, wd.sandbox_path, wd.own + notes.name if notes else "",
+                             folder_text=folder_text(project, shown, wd.own + notes.name if notes else "",
                                                      moved, renamed if isinstance(renamed, dict) else None,
                                                      sync_folder=wd.sync_folder,
                                                      history=self._repo_history(project)),
-                             sandbox_path=wd.sandbox_path, memory_index=mem, skills=skills, project=project,
+                             sandbox_path=shown, memory_index=mem, skills=skills, project=project,
                              summary="" if subagent else chat.get("summary") or "",
                              images_available=bool(images and images.available()),
                              handover_to=handover_to, subagent=subagent, cloud_model=cloud_model,
@@ -1466,10 +1469,12 @@ class Agent:
 
     def build_messages(self, chat: dict, project: dict | None, wd: projects.Workdir, entry: dict, run: Run,
                        handover_to: str = "", taken_over_from: str = "", cloud_model: str = "",
-                       cloud_chosen: bool = False, persona: dict | None = None) -> list[dict]:
+                       cloud_chosen: bool = False, persona: dict | None = None,
+                       extra_rows: list[dict] | None = None) -> list[dict]:
+        """extra_rows: messages not stored, after the chat's own (Talk's warm-up: the start of the next one)."""
         sp = self.system_for(chat, project, wd, entry, handover_to=handover_to, taken_over_from=taken_over_from,
                              cloud_model=cloud_model, cloud_chosen=cloud_chosen, persona=persona)
-        rows = chats.messages(chat["id"], after_id=int(chat.get("summary_upto") or 0))
+        rows = chats.messages(chat["id"], after_id=int(chat.get("summary_upto") or 0)) + list(extra_rows or [])
         keep_from = rows[-12]["id"] if len(rows) > 12 else 0
         return [{"role": "system", "content": sp},
                 *C.to_model_messages(rows, run.id, keep_from, vision=vision(entry) or bool(cloud_model),
@@ -1619,6 +1624,69 @@ class Agent:
             return ""
         lines = acc.result()["content"].strip().strip('"').splitlines()
         return lines[0].strip().strip('"*#').rstrip(".")[:80] if lines else ""
+
+    async def warm(self, chat_id: int, options: dict | None = None,
+                   phase: Callable[[str], None] | None = None) -> dict:
+        """Talk (0.130.1): the chat's model on the card and the chat read by the model server before anything is
+        said - its system prompt, tools and history and the start of a spoken message - so the turn that comes next
+        reads only its own words. Chat 360 (2026-12-06): ComfyUI had the card, and the first spoken turn waited 20 s
+        for Gemma 4 31B to load and 17 s for it to read the 16,700 tokens of the system prompt and tools. The request
+        is the one that turn sends, up to the new message's words, and one token comes back; nothing is kept of it.
+        phase(): "loading" (the card has something else), then "reading". {"skipped": why} when it is not done."""
+        options = {"level": "quick", **(options or {})}
+        chat = chats.get_chat(chat_id)
+        if chat is None:
+            raise RuntimeError("the chat was deleted")
+        if self.runs.active_for_chat(chat_id):
+            return {"skipped": "a turn is at work"}       # it reads the chat itself
+        if (chat.get("settings") or {}).get("model") == CLOUD or options.get("handover_from"):
+            return {"skipped": "not a turn on this Hub's card"}
+        project = projects.get_project(chat["project_id"]) if chat.get("project_id") else None
+        persona, chat, options = self.persona_turn(chat, options)
+        entry, thinking, effort = self.resolve(chat, project, options)
+        wd = self.workdir(chat)
+        mcp = self.hub.extras.get("mcp")
+        if mcp is not None:
+            await mcp.ensure_started()                    # as _turn: which tools there are, before the prompt says so
+        from .tools import webapp as webapp_tool
+        from .tools import windows as windows_tool
+        await windows_tool.refresh(self.hub)
+        await webapp_tool.refresh(self.hub)
+        need = self.hub.model_need(entry["id"])
+        if phase is not None:
+            phase("reading" if self.hub.scheduler.current == need else "loading")
+        ticket = await self.hub.scheduler.acquire("web", "talk", need, "interactive",
+                                                  label=f"Talk: {chat['title'][:60]}",
+                                                  meta={"chat_id": chat_id, "model": entry["id"]})
+        try:
+            if phase is not None:
+                phase("reading")
+            run = Run(chat_id)                            # not the chat's run: nothing of it is shown or kept
+            engine = Engine(self.hub, run, chat, project, wd, entry, ticket, thinking=thinking, effort=effort)
+            if persona is not None:
+                self.persona_engine(engine, persona, chat, project, wd, entry)
+            engine.token_ratio = last_token_ratio(chats.runs_for_chat(chat_id))
+            rows = chats.messages(chat_id)
+            start = {"id": (rows[-1]["id"] + 1) if rows else 1, "chat_id": chat_id, "role": "user", "run_id": None,
+                     "content": [{"type": "text", "text": " ", "spoken": True}], "created_at": db.utcnow()}
+            messages = self.build_messages(chat, project, wd, entry, run, engine.handover_label(), persona=persona,
+                                           extra_rows=[start])
+            tools = engine.tools()
+            schemas = engine.schemas(tools)
+            engine.schema_tokens = C.schema_tokens(schemas)
+            messages = await engine._fit(messages, None)
+            pl = P.build(entry, messages, tools=schemas or None, thinking=thinking, effort=effort,
+                         sampling={"max_tokens": 1}, control=True)
+            t0 = time.monotonic()
+            acc = Accumulator()
+            async for chunk in self.hub.llm.stream_chat(self.hub.main_url, pl):
+                acc.feed(chunk)
+            res = acc.result()
+            u, t = res.get("usage") or {}, res.get("timings") or {}
+            return {"model": entry["id"], "prompt_tokens": u.get("prompt_tokens"), "cached_tokens": t.get("cache_n"),
+                    "seconds": round(time.monotonic() - t0, 2)}
+        finally:
+            await ticket.release()
 
     async def _turn(self, run: Run, options: dict) -> None:
         chat = chats.get_chat(run.chat_id)

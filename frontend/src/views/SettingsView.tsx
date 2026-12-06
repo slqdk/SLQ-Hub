@@ -477,7 +477,25 @@ function ModelSettings({ model, thinkingInChats, onClose, onSaved }: { model: Mo
   const put = async (body: Record<string, unknown>, done: string) => {
     try {
       const r = await api<{ reloadNeeded: boolean }>(`/hub/api/models/${model.id}`, { method: "PUT", body });
-      toast(r.reloadNeeded ? "Saved. The model loads with the new server settings the next time it is loaded." : done, "run");
+      // 0.130.1: chat 361 ran on with the old slots - the model is loaded again here, at once if asked
+      if (r.reloadNeeded) {
+        toast("Saved. The model runs with the new server settings once it is loaded again.", "run", {
+          label: "Load it again now",
+          run: () => {
+            void (async () => {
+              try {
+                await api("/hub/api/models/unload", { method: "POST" });
+                await api(`/hub/api/models/${model.id}/load`, { method: "POST" });
+                toast(`${model.name ?? model.id} is loaded with the new server settings.`, "run");
+              } catch (e) {
+                toast((e as Error).message, "fault");
+              }
+            })();
+          },
+        });
+      } else {
+        toast(done, "run");
+      }
       onSaved();
     } catch (e) {
       toast((e as Error).message, "fault");
@@ -548,7 +566,10 @@ function ModelSettings({ model, thinkingInChats, onClose, onSaved }: { model: Mo
         <label className="field"><span>Context per chat (tokens)</span><input className="input" type="number" min={4096}
           value={perChat} placeholder={model.context_per_chat ? String(model.context_per_chat) : "the model card's"}
           onChange={(e) => setPerChat(e.target.value)} /></label>
-        <label className="field"><span>Slots (parallel requests)</span><input className="input" type="number" min={1} max={8} value={parallel} onChange={(e) => setParallel(e.target.value)} /></label>
+        <label className="field"><span>Slots (parallel requests)</span><input className="input" type="number" min={1} max={8} value={parallel} onChange={(e) => setParallel(e.target.value)} />
+          {parallel === "1" && <small>One slot: a chat's title, a summary or a review then takes the chat's place
+            on the card, and the chat's next message is read again from the start. Two slots that share the context
+            cost almost no memory.</small>}</label>
         <label className="field"><span>KV cache type</span><select className="select" value={cache} onChange={(e) => setCache(e.target.value)}>
           {["f16", "q8_0", "q4_0"].map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
         <label className="field"><span>Experts in RAM (layers)</span><input className="input" type="number" min={0} max={256}

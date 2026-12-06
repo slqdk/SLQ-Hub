@@ -1,6 +1,8 @@
 /** Talk (0.130.0): the bar above a chat's composer while you talk with the chat's model - what it is doing, hands-free
- *  or push to talk, its voice, and what each step of a turn took. */
+ *  or push to talk, its voice, and what each step of a turn took. 0.130.1: it gets the chat ready first - the
+ *  chat's model onto the card and the chat read - so the first thing said is answered as fast as the rest. */
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { api } from "../lib/api";
 import { Mic, MicOff, Volume2, X } from "lucide-react";
 import { linkProps } from "../lib/router";
 import { Talk, talkStatus, type TalkMode, type TalkState, type TalkStatus, type TalkTimes, type TalkTurn } from "../lib/talk";
@@ -11,11 +13,21 @@ const VOICE_KEY = "slq.talk.voice";
 
 const SAYS: Record<TalkState, [LampState, string]> = {
   starting: ["wait", "Starting the microphone"],
+  readying: ["wait", "Getting ready"],
   listening: ["run", "Listening - just talk"],
   hearing: ["act", "Hearing you"],
   sending: ["act", "Getting your words"],
   thinking: ["wait", "Thinking"],
   speaking: ["run", "Speaking - talk to stop it"],
+};
+
+/** Getting the chat ready (POST /hub/api/talk/ready): how far it has come. */
+interface Ready { state: "starting" | "loading" | "reading" | "ready" | "skipped" | "failed"; detail?: string;
+  seconds?: number; prompt_tokens?: number; cached_tokens?: number; model?: string }
+const GETTING: Record<string, string> = {
+  starting: "Getting ready",
+  loading: "Getting ready - the model is being loaded",
+  reading: "Getting ready - the model reads the chat",
 };
 
 function stored(key: string, fallback: string): string {
@@ -30,10 +42,10 @@ const secs = (s?: number) => (s === undefined ? "-" : `${s.toFixed(1)} s`);
 /** A voice's name as it is shown: "bill_boerst" is Bill Boerst. */
 const voiceName = (v: string) => v.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
-export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first }: {
+export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
   engine: MutableRefObject<Talk | null>;           // the chat page feeds it the answers
+  chatId: number;
   onHeard: (text: string, turn: TalkTurn) => Promise<string | null>;
-  onInterrupt: () => void;
   onClose: () => void;
   onError: (message: string) => void;
   first?: { text: string; turn: TalkTurn };       // words heard on the page before (a new chat's first)
@@ -45,8 +57,9 @@ export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first 
   const [times, setTimes] = useState<TalkTimes>({});
   const [level, setLevel] = useState(-90);
   const [failed, setFailed] = useState("");
-  const calls = useRef({ onHeard, onInterrupt, onError });
-  calls.current = { onHeard, onInterrupt, onError };
+  const [ready, setReady] = useState<Ready | null>(null);
+  const calls = useRef({ onHeard, onError });
+  calls.current = { onHeard, onError };
 
   useEffect(() => {
     let gone = false;
@@ -61,7 +74,6 @@ export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first 
       talk = new Talk({
         state: setState,
         heard: (text, turn) => calls.current.onHeard(text, turn),
-        interrupt: () => calls.current.onInterrupt(),
         times: setTimes,
         error: (m) => calls.current.onError(m),
         level: setLevel,
@@ -69,6 +81,9 @@ export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first 
       engine.current = talk;
       try {
         await talk.start();
+        if (gone) return;
+        talk.setReady(false);                        // what is said meanwhile waits for it, then goes at once
+        void getReady(talk, () => gone);
         if (first) talk.continueWith(first.text, first.turn);
       } catch (e) {
         const name = (e as Error).name;
@@ -85,6 +100,24 @@ export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first 
       if (engine.current === talk) engine.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The chat's model onto the card and the chat read now; the engine sends nothing before (a turn heard waits). */
+  const getReady = async (talk: Talk, gone: () => boolean) => {
+    let r: Ready;
+    try {
+      r = await api<Ready>("/hub/api/talk/ready", { body: { chat_id: chatId } });
+      setReady(r);
+      while (!gone() && ["starting", "loading", "reading"].includes(r.state)) {
+        await new Promise((go) => setTimeout(go, 700));
+        r = await api<Ready>("/hub/api/talk/ready", { query: { chat_id: String(chatId) } });
+        setReady(r);
+      }
+    } catch (e) {
+      r = { state: "failed", detail: (e as Error).message };
+      setReady(r);
+    }
+    if (!gone()) talk.setReady(true);                // failed or skipped: the first turn reads the chat itself
+  };
 
   // push to talk: Space, when no text field has the keyboard
   useEffect(() => {
@@ -151,10 +184,17 @@ export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first 
       </div>
     );
   }
-  const [lamp, says] = mode !== "push" ? SAYS[state]
+  const [lamp, says] = state === "readying" ? ["wait" as LampState, GETTING[ready?.state ?? "starting"] ?? SAYS.readying[1]]
+    : mode !== "push" ? SAYS[state]
     : state === "listening" ? ["run" as LampState, "Hold the button and talk"]
     : state === "speaking" ? ["run" as LampState, "Speaking - hold the button to talk over it"]
     : SAYS[state];
+  const readyNote = !ready ? ""
+    : ready.state === "ready" ? `Ready in ${secs(ready.seconds)}` + (ready.prompt_tokens
+      ? ` - ${(ready.prompt_tokens - (ready.cached_tokens ?? 0)).toLocaleString("en")} of the chat's `
+        + `${ready.prompt_tokens.toLocaleString("en")} tokens read now` : "")
+    : ready.state === "failed" ? `Could not get the chat ready (${ready.detail ?? "?"}) - the first answer reads it`
+    : "";
   const meter = Math.max(0, Math.min(1, (level + 70) / 55));
   const holdProps = {
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -197,6 +237,7 @@ export function TalkBar({ engine, onHeard, onInterrupt, onClose, onError, first 
           Words back {secs(times.heard)} · answer begins {secs(times.firstWords)} · first sound {secs(times.firstSound)}
         </span>
       </div>
+      {readyNote && <div className="small faint">{readyNote}</div>}
       <div className="small faint">English. A headset keeps its own voice out of the microphone.</div>
     </div>
   );
