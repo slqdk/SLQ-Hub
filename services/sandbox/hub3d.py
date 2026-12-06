@@ -985,8 +985,9 @@ it ([3D point: part "Tag" (id tag) at x 3, y -11, z 1.5 mm, on a face facing -Y 
 Millimetres. X to the right, Y to the back, Z up; x 0, y 0 is the middle of the plate and z 0 its top.
 
 The file: {{"format": "slq-hub-3d", "version": 1, "printer": ..., "bed": [x, y, z], "parts": [...]}} - printer and
-bed are optional (the editor's printer list: bambu-p2s, bambu-p1s, bambu-x1, bambu-a1, bambu-a1-mini, bambu-h2s,
-bambu-h2d, or "custom" with its bed).
+bed: "bambu-p2s" and [256, 256, 256], the Hub's printer, as in the examples - another only when the user names it
+(the editor's printer list: bambu-p2s, bambu-p1s, bambu-x1, bambu-a1, bambu-a1-mini, bambu-h2s, bambu-h2d, or
+"custom" with its bed).
 
 A part:
   id        stays the part's for its life; a new part gets a new one (p1, p2 ... or a word)
@@ -1088,7 +1089,10 @@ outline stands up along X, its points' y is the height (z) and its size z how fa
 wider than the thing. As holes they cut along a curve: one takes away what lies under the underside, one what lies
 above the top. Build it standing as it is used: what stands on the floor is flat on z 0 all along - the picture from
 the front shows whether it is. A part that goes under or round a thing of the user's takes that thing's sizes and
-shape - the user's measurements, or a photo of it straight from above beside a ruler.
+its shape where they meet - the user's measurements, a picture of it from the side, one from straight above beside a
+ruler. Under a shoe that is the sole's underside, which on most shoes rises toward the toe and rounds up at the
+heel: an even platform is as thick everywhere and rises with it - not a flat block, which leaves a gap under the toe
+and does not roll - as in the platform example at the end.
 
 An example - a key tag with a hole, a name on top and a clip with its own slot:
 

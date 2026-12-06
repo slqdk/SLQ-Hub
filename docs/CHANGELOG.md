@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.130.4 - 2026-12-06
+
+- 3D: a part that must fit a thing of yours takes its shape as well as its
+  sizes - the assistant looks at a picture of it, yours or one from its shop
+  page. An even platform under a shoe now rises with the sole at the toe
+  and the heel, instead of being a flat block with a gap under the toe.
+- Reading a web page, the assistant now also gets the addresses of the
+  pictures it shows, and can open one to see it.
+- 3D: the assistant reads the whole design guide, examples included - if it
+  reads only part of it, it is told how to read all of it - and lays designs
+  out for the Hub's P2S unless you name another printer.
+
 ## 0.130.3 - 2026-12-06
 
 - 3D: what the assistant makes to print is now a design you can open and go

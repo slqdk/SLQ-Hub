@@ -28,6 +28,26 @@ async def test_hub3d_format_comes_through_whole(signed_in, app, fakes):
     assert "characters omitted" in tools[1] and guide not in tools[1]
 
 
+async def test_a_reference_read_in_part_says_how_to_read_all_of_it(signed_in, app, fakes):
+    """Chat 366: `hub3d format 2>&1 | head -120` - the model cut the guide at line 120 of 221 itself and never saw its
+    examples. Read in part (head, grep, a cd before it), a reference says how to read all of it; on its own it does
+    not, and neither does any other command."""
+    fakes.sandbox["handler"] = lambda body: _out("A design from the Hub's 3D editor: ...\n")
+    commands = ["hub3d format 2>&1 | head -120", "hub3d recipe | grep extrude", "cd out && hub3d format",
+                "hub3d format", "hub3d format 2>&1", "hub3d design d.3d.json --views out/d.png"]
+    fakes.llama["replies"] = [{"tool_calls": [{"name": "bash", "arguments": {"about": "Read", "command": cmd}}]}
+                              for cmd in commands] + [{"content": "Read."}, {"content": "Format"}]
+    c = await new_chat(signed_in)
+    run = await finish(app, await say(signed_in, c["id"], "Read the 3D format"))
+    assert run.status == "done", run.events[-1]
+    tools = [m["content"] for m in fakes.llama["requests"][-2]["messages"] if m["role"] == "tool"]
+    assert len(tools) == len(commands)
+    assert ("(That was part of `hub3d format`, the Hub's reference: run it on its own - `hub3d format` and nothing "
+            "after it - and all of it comes through, its worked examples at its end too.)") in tools[0]
+    assert "part of `hub3d recipe`" in tools[1] and "part of `hub3d format`" in tools[2]
+    assert not any("That was part of" in t for t in tools[3:])
+
+
 async def test_the_same_result_after_a_change_is_said_then_it_answers(signed_in, app, fakes):
     """A check that gives back what it gave before the last change is told so - the picture's new name in the call
     left out; the second time it is told to ask; the third time the turn is stuck, and with nobody to hand it to it

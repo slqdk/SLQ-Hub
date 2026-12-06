@@ -465,6 +465,8 @@ def test_hub3d_format_is_what_both_read(h3, capsys):
     assert 'hole\'s {"vertical": 5, "bottom": 2} - never its edges at the opening' in guide   # 0.95.0: a hole's lines
     assert "Things whose height changes along them" in guide and "with rotate [90, 0, 0] an" in guide   # 0.130.3
     assert "Build it standing as it is used: what stands on the floor is flat on z 0 all along" in guide
+    assert "an even platform is as thick everywhere and rises with it - not a flat block" in guide   # chat 366
+    assert 'bed: "bambu-p2s" and [256, 256, 256], the Hub\'s printer, as in the examples - another only when the user' in guide
     keys = (ROOT / "frontend" / "src" / "model3d" / "geometry.ts").read_text()
     assert all(f'"{k}"' in keys for k in h3.PART_KEYS)                  # the two know the same keys
     assert h3.MAX_COPIES == 100 and "export const MAX_COPIES = 100;" in keys

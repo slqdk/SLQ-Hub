@@ -327,7 +327,8 @@ def test_what_the_assistant_is_told():
     # 0.87.0: the 3D editor's designs - the file, the marks the user's spots come as, and how to check one
     assert "NAME.3d.json in the working folder" in code and "keep the parts' ids" in code
     assert '[3D point: part "Lid" (id p3) at x 12, y -4, z 20 mm, on a face facing up]' in code
-    assert "Before your first design run `hub3d format` (not the recipe: that is for code)" in code
+    assert "Before your first design read all of `hub3d format` - on its own, not through head" in code
+    assert "its examples are at its end (not the recipe: that is for code)" in code     # 0.130.4, chat 366
     assert "hub3d design NAME.3d.json --views" in code and "mend its ! lines" in code
     assert "flat outlines of your own" in code and "repeated round a centre" in code     # 0.88.0, chat 328
     # 0.130.3, chat 363: the design is what the user gets - said before the code, which only makes what its parts
@@ -339,6 +340,9 @@ def test_what_the_assistant_is_told():
     assert '"4.5 cm higher" is 45 mm under the heel and the toe alike' in code
     assert "an idea of your own - a slope, a taper - is a question first" in code
     assert "what stands on the floor flat on z 0" in code and "say which ones you guessed" in code
+    # 0.130.4, chat 366: the boot was never looked at - its shape comes from a picture, the user's or its page's
+    assert "A thing it must fit (a shoe's sole, a phone) gives its shape: look at a picture of it" in code
+    assert "(the user's, or its page's - web_fetch lists them) and ask for its sizes" in code
     photo = print3d_text(False, True)
     assert "model3d_generate" in photo and "hub3d" not in photo
     assert "hub3d for 3D models to print" in BASH_TEXT

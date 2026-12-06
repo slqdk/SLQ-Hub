@@ -10,6 +10,9 @@ from .base import ABOUT, WHOLE_CHARS, Tool, ToolContext, ToolResult, clip, obj, 
 # The Hub's own references the prompt sends the model to before it works: their output comes through whole, up to
 # WHOLE_CHARS (0.105.0, chat 335 - hub3d format lost its middle: flat things, standing things, the first example).
 REFERENCE = re.compile(r"^\s*hub3d\s+(?:format|recipe)\s*(?:2>&1\s*)?$")
+# 0.130.4 (chat 366): `hub3d format 2>&1 | head -120` - the model cut the guide itself, at line 120 of 221, and never
+# saw the examples (the platform under a boot among them). Read in part, a reference says how to read all of it.
+PART_OF_REFERENCE = re.compile(r"\bhub3d\s+(format|recipe)\b")
 
 
 class SandboxError(RuntimeError):
@@ -84,7 +87,14 @@ async def bash(ctx: ToolContext, args: dict) -> ToolResult:
     failed = bool(res.get("timed_out")) or res.get("exit_code") not in (0, None)
     if offline and failed:
         parts.append(OFFLINE_NOTE)
+    part = PART_OF_REFERENCE.search(cmd)
+    if part and not whole and not failed:
+        parts.append(PART_NOTE.format(ref=f"hub3d {part.group(1)}"))
     return ToolResult("\n".join(parts), is_error=failed, whole=whole)
+
+
+PART_NOTE = ("(That was part of `{ref}`, the Hub's reference: run it on its own - `{ref}` and nothing after it - and "
+             "all of it comes through, its worked examples at its end too.)")
 
 
 OFFLINE_NOTE = ("(This command ran without the network - no connections, no DNS: the user has the assistant ask "

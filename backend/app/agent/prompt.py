@@ -166,7 +166,9 @@ to change it (scale, split, convert) once they attach it."""
 # it in code and handed over STLs the user could not go on with in the editor; it made the heel 45 mm and the toe
 # 12 mm of its own accord, with the slope underneath, so the part stood on its heel with the toe 33 mm in the air.
 # So: the design comes first and is what the user gets; code only for what parts cannot make, put into a design as
-# a mesh; and what was asked, standing as it is used (PRINT3D_FIT).
+# a mesh; and what was asked, standing as it is used (PRINT3D_FIT). 0.130.4 (chat 366): it then made a design, 45 mm
+# all along - but read `hub3d format | head -120` (not its examples), never looked at the boot (no picture in that
+# chat; the shop page's went with its HTML) and so made a flat block, the boot's toe rising over it.
 PRINT3D_EDITOR = """
 - What you make to print is a design that the user goes on working on in the 3D editor beside the chat (the user's \
 3D button): NAME.3d.json in the working folder - boxes, cylinders, text, flat outlines of your own, holes, groups, \
@@ -176,8 +178,9 @@ a curve, so a shape whose height changes along it (a platform under a shoe, a ra
 change to a mesh (a hole in it, text on it). While the editor is open, the user's messages carry the design as it \
 is now, and spots they point at: [3D point: part "Lid" (id p3) at x 12, y -4, z 20 mm, on a face facing up]. \
 Change it with edit_file (write_file for a new one) and keep the parts' ids - the editor shows what you write. \
-Before your first design run `hub3d format` (not the recipe: that is for code); `hub3d design NAME.3d.json --views \
-out/NAME.png` checks it - look at the picture and mend its ! lines - and --3mf writes the slicer's file."""
+Before your first design read all of `hub3d format` - on its own, not through head: its examples are at its end \
+(not the recipe: that is for code); `hub3d design NAME.3d.json --views out/NAME.png` checks it - look at the \
+picture and mend its ! lines - and --3mf writes the slicer's file."""
 PRINT3D_CODE = """
 - Only a shape a design's parts cannot make (a surface curved two ways, an organic form) is built in code: Python \
 with manifold3d - run `hub3d recipe` in bash first (the API and worked examples: do not guess it). hub3d.save \
@@ -186,8 +189,9 @@ in a design as a mesh part, so the user can go on with it in the editor - not a 
 PRINT3D_FIT = """
 - Build what was asked, at the user's sizes: a height they give holds all along it ("4.5 cm higher" is 45 mm under \
 the heel and the toe alike); an idea of your own - a slope, a taper - is a question first. Model it standing as it \
-is used - what stands on the floor flat on z 0 - and check that in the picture. Sizes of a thing it must fit (a \
-shoe's sole, a phone) come from the user: ask, or say which ones you guessed."""
+is used - what stands on the floor flat on z 0 - and check that in the picture. A thing it must fit (a shoe's \
+sole, a phone) gives its shape: look at a picture of it (the user's, or its page's - web_fetch lists them) and ask \
+for its sizes, or say which ones you guessed."""
 PRINT3D_PHOTO = """
 - A shape from a photo of a thing: model3d_generate."""
 

@@ -4,7 +4,25 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.3)
+## Next session - start here (written 2026-12-06, at 0.130.4)
+
+**0.130.4 (2026-12-06): 3D - read all of the format, look at the thing it must fit - pushed, not yet installed.**
+Chat 366 (0.130.3 installed, qwen4-35b-a3b, the same words as chat 363 but no picture): it fetched the shop page,
+asked how much (4.5 cm, typed), what (the platform only) and even or wedge (even), wrote a design, 45 mm, flat on the
+plate, and said its 185 x 68 mm were guesses - what 0.130.3 was for. But: it ran `hub3d format 2>&1 | head -120` and
+read 120 of the guide's 221 lines - the new paragraph, not one example; it never looked at the boot (the page's
+pictures went with its HTML), so the platform is a flat block, the boot's toe spring rising over it; it laid the
+design out for an A1 mini (too short), then a P1S; its notes and answer were Danish to an English message. Built
+(DESIGN §8, the 0.130.4 paragraph under "The design is what the assistant hands over"): the bash tool's note for a
+reference read in part, the prompt's "read all of `hub3d format`", `web_fetch`'s "Pictures on the page",
+`PRINT3D_FIT`'s "a thing it must fit gives its shape: look at a picture of it", the guide's even platform that rises
+with the sole and its printer (the P2S unless the user names another). Tested: test_agent_guards (the note: head,
+grep, cd before it; not on its own, not for hub3d design), test_internet (a fake shop page: share picture first,
+www. once, no logo/badge/SVG/icon, after cut text; the picture fetched reaches the model), test_hub3d,
+test_design3d, `hub3d selftest`; the dense-text budget to 15,900. **Not verified**: real shop pages (dansk.dk's
+HTML was not seen here - only its og:image name); that the model fetches a picture and models the toe spring
+from it; that it now runs `hub3d format` whole. The language drift (Danish notes to an English message) is not
+addressed.
 
 **0.130.3 (2026-12-06): 3D - the design is what the assistant hands over - pushed, not yet installed.** Chat 363
 (0.130.2, qwen4-35b-a3b): "Make a 3D model of this shoe in size 27. focus on the bottom part, as i need to make the

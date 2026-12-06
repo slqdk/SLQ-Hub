@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+from html.parser import HTMLParser
+from urllib.parse import urljoin
 
 import httpx
 
@@ -52,6 +54,65 @@ def html_to_text(html: str, url: str) -> str:
     return re.sub(r"\s+\n", "\n", re.sub(r"[ \t]+", " ", text)).strip()
 
 
+# 0.130.4 (chat 366): a platform for under a boot from its shop page - the page's text says "rund snude", its pictures
+# show the sole rising at the toe, and the model saw only the text: the pictures' addresses went with the HTML. A page
+# now names the pictures it shows of its subject - its share picture (og:image) first - so one can be fetched and seen.
+PICTURES = 8
+PICTURE_FILE = re.compile(r"\.(?:jpe?g|png|webp|avif|gif)(?:$|[?#])", re.I)
+NOT_A_PICTURE = re.compile(r"logo|icon|sprite|favicon|placeholder|spinner|loader|pixel|blank|badge|flag|rating|"
+                           r"trustpilot|payment|avatar|emoji", re.I)
+
+
+class _Pictures(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.shared: list[str] = []                   # og:image, twitter:image, image_src: what the page shows first
+        self.shown: list[str] = []                    # <img>, <source>: in the page's order
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if tag == "meta" and (a.get("property") or a.get("name") or "").lower() in (
+                "og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"):
+            self.shared.append(a.get("content", ""))
+        elif tag == "link" and a.get("rel", "").lower() == "image_src":
+            self.shared.append(a.get("href", ""))
+        elif tag in ("img", "source"):
+            if any(a.get(k, "").isdigit() and int(a[k]) < 80 for k in ("width", "height")):
+                return                                # an icon by its own measure
+            for key in ("data-zoom-image", "data-large", "data-src", "src", "data-srcset", "srcset"):
+                v = a.get(key, "").strip()
+                if v and not v.startswith("data:"):     # a srcset's last is its largest: "a.jpg 320w, b.jpg 1500w"
+                    self.shown.append(re.split(r",\s+", v)[-1].strip().split(" ")[0] if "srcset" in key else v)
+                    break
+
+
+def page_pictures(html: str, url: str, limit: int = PICTURES) -> list[str]:
+    """The pictures a page shows: its own share picture first, then the pictures in it - absolute addresses, each
+    once, photos only (no SVG, no data: addresses, no logos, icons or payment badges), at most `limit`."""
+    p = _Pictures()
+    try:
+        p.feed(html)
+    except Exception:  # noqa: BLE001 - a page too broken to read for pictures still has its text
+        pass
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in p.shared + p.shown:
+        if not raw:
+            continue
+        full = urljoin(url, raw.strip())
+        name = full.split("?", 1)[0].rsplit("/", 1)[-1]
+        same = re.sub(r"^https?://(?:www\.)?", "", full)        # dansk.dk/img/a.png is www.dansk.dk/img/a.png
+        if not full.startswith(("http://", "https://")) or same in seen or NOT_A_PICTURE.search(name):
+            continue
+        if not PICTURE_FILE.search(full) and raw not in p.shared:
+            continue                                  # an <img> of a script or an SVG; a share picture is one
+        seen.add(same)
+        out.append(full)
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def web_fetch(ctx: ToolContext, args: dict) -> ToolResult:
     url = (args.get("url") or "").strip()
     max_chars = max(1000, min(int(args.get("max_chars") or ctx.settings.get("web", "fetch_max_chars") or 30000),
@@ -75,22 +136,27 @@ async def web_fetch(ctx: ToolContext, args: dict) -> ToolResult:
     if ctype.startswith("image/"):
         up = chats.save_upload(data, final.rsplit("/", 1)[-1][:80] or "image", ctype.split(";")[0])
         return ToolResult(f"The image at {final} is shown below.", images=[{"sha": up["sha"], "mime": up["mime"]}])
+    pictures: list[str] = []
     if "pdf" in ctype or final.lower().endswith(".pdf"):
         import pymupdf
         doc = pymupdf.open(stream=data, filetype="pdf")
         text = "\n".join(f"--- page {i + 1} ---\n{p.get_text()}" for i, p in enumerate(doc))
     elif "html" in ctype or data.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
-        text = html_to_text(data.decode("utf-8", "replace"), final)
+        html = data.decode("utf-8", "replace")
+        text = html_to_text(html, final)
+        pictures = page_pictures(html, final)
     else:
         text = data.decode("utf-8", "replace")
     text, cut = clip(text, max_chars)
-    return ToolResult(f"Content of {final}:\n\n{text}" + ("\n\n(cut to fit; ask for more with max_chars)" if cut else ""))
+    shown = ("\n\nPictures on the page (web_fetch one to see it):\n" + "\n".join(pictures)) if pictures else ""
+    return ToolResult(f"Content of {final}:\n\n{text}" + ("\n\n(cut to fit; ask for more with max_chars)" if cut else "")
+                      + shown)
 
 
 SEARCH_TEXT = ("Search the web (SearXNG). Returns titles, URLs and snippets. Use it for anything current or that "
                "you are not sure of; then read the best pages with web_fetch. Cite the URLs you used in your answer.")
-FETCH_TEXT = ("Fetch a public web page, PDF or image and return its readable text (or show the image). Local network "
-              "addresses are refused.")
+FETCH_TEXT = ("Fetch a public web page, PDF or image and return its readable text and the addresses of the pictures a "
+              "page shows (or show the image). Local network addresses are refused.")
 ASKS = (" The user has the assistant ask before it goes online, so each call may wait for their answer: search and "
         "fetch what the task needs, not more.")
 SEARCH_PARAMS = obj({"query": {"type": "string"}, "max_results": {"type": "integer"},

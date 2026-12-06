@@ -131,6 +131,56 @@ def _site(routes: dict[str, tuple[int, str]]):
     return httpx.ASGITransport(app=site)
 
 
+async def test_a_page_names_its_pictures_and_one_is_shown(signed_in, app, fakes):
+    """Chat 366: a platform for under a boot from its shop page - the text said "rund snude", the pictures showed the
+    sole rising at the toe, and the model saw only the text. A page names the pictures it shows of its subject - its
+    share picture first, then its own, each once (www. or not), no SVG, logos, icons or payment badges - after the
+    text, even when the text is cut; fetching one shows it to the model."""
+    import io
+
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse, Response
+    from PIL import Image
+    png = io.BytesIO()
+    Image.new("RGB", (40, 20), (90, 90, 100)).save(png, "PNG")
+    page = ('<html><head><meta property="og:image" content="https://shop.example/img/boot_1.png">'
+            '<link rel="icon" href="/favicon.png"></head><body><h1>Støvler</h1><p>'
+            + "Rund snude og mønstret sål, der giver et trygt fodfæste. " * 40 + '</p>'
+            '<img src="/static/logo.svg"><img src="/img/payment-mobilepay.png" width="40"><img src="/img/boot_1.png">'
+            '<img src="data:image/gif;base64,R0lGOD" data-src="/img/boot_2.png">'
+            '<img srcset="//www.shop.example/img/boot_3_small.jpg 320w, //www.shop.example/img/boot_3.jpg 1500w">'
+            '<img src="https://www.shop.example/img/boot_1.png"><img src="/img/thumb.jpg" height="24"></body></html>')
+    shop = FastAPI()
+
+    @shop.get("/boots")
+    async def boots():
+        return HTMLResponse(page)
+
+    @shop.get("/img/{name}")
+    async def picture(name: str):
+        return Response(png.getvalue(), media_type="image/png")
+    app.state.router.transports["shop.example"] = httpx.ASGITransport(app=shop)
+    fakes.llama["replies"] = [
+        {"tool_calls": [{"name": "web_fetch", "arguments": {"url": "https://shop.example/boots", "max_chars": 1000}}]},
+        {"tool_calls": [{"name": "web_fetch", "arguments": {"url": "https://shop.example/img/boot_1.png"}}]},
+        {"content": "The sole rises at the toe."}, {"content": "Støvler"}]
+    c = await new_chat(signed_in)
+    run = await finish(app, await say(signed_in, c["id"], "Se støvlen"))
+    assert run.status == "done", run.events[-1]
+    page_res, picture_res = [e["data"] for e in run.events if e["type"] == "tool_result"
+                             and e["data"]["name"] == "web_fetch"]
+    assert "Rund snude" in page_res["text"] and "(cut to fit; ask for more with max_chars)" in page_res["text"]
+    assert page_res["text"].endswith("Pictures on the page (web_fetch one to see it):\n"
+                                     "https://shop.example/img/boot_1.png\nhttps://shop.example/img/boot_2.png\n"
+                                     "https://www.shop.example/img/boot_3.jpg")
+    assert "The image at https://shop.example/img/boot_1.png is shown below." in picture_res["text"]
+    after = fakes.llama["requests"][2]["messages"]
+    assert after[-1]["role"] == "user" and after[-1]["content"][1]["type"] == "image_url"
+    from app.agent.tools.web import page_pictures
+    assert page_pictures("<p>no pictures</p>", "https://x.dk/") == [] == page_pictures("<img src=", "https://x.dk/")
+
+
 async def test_a_redirect_to_another_site_asks_again(signed_in, app, fakes):
     """Yes to one site is not yes to wherever it redirects: within the site (www. or not) the fetch follows; to
     another it stops and the model fetches that address itself - which asks. A site always allowed is followed."""

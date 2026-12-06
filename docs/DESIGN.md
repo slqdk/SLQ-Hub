@@ -808,7 +808,7 @@ message's time with the conversation.
 
 | Tool | What it does |
 |---|---|
-| `web_search`, `web_fetch` | SearXNG; fetch with an SSRF guard (no private addresses, the connection made to the checked address, every redirect checked), readable text extraction, truncation. |
+| `web_search`, `web_fetch` | SearXNG; fetch with an SSRF guard (no private addresses, the connection made to the checked address, every redirect checked), readable text extraction, truncation; a page's pictures named after its text (0.130.4: `page_pictures` - og:image first, then its `<img>`s, at most 8, no SVG, logos, icons or badges), and a picture fetched is shown to the model. |
 | `list_files`, `read_file`, `write_file`, `edit_file`, `search_files`, `move_file`, `delete_file` | The project's folder (or the chat's scratch folder). Every write is checked in as a sync revision, so everything can be restored. `read_file` on an image puts the image in front of the model. `write_file` with `append: true` adds to a file's end (0.16.2): a long file goes in parts. `edit_file` takes read_file's line numbers out of a copy and, in one place only, finds it with whitespace ignored, giving the new text the file's indentation; it keeps a file's CRLF line ends (0.46.0). |
 | `bash` | Runs in the sandbox in the project folder, with a timeout and output limits. Long output goes to a file, and the model gets the head, the tail and the path. C# with the .NET 10 SDK (0.15.1, below). |
 | `windows_app` | A Windows desktop program (Windows Forms or WPF on .NET 10) run under Wine on a virtual screen in the sandbox, built first if it is a project: screenshots when its first window is up, at each `shot` step and at the end; steps click (by position or by the text on the screen), type, press keys, drag, scroll and wait (0.16.0, "Windows programs on a virtual screen" below). The owner's chats, where the sandbox has Wine. |
@@ -3711,6 +3711,14 @@ into the Hub, Tinkercad's level, his printer a Bambu Lab P2S but chosen per desi
   would say so, and the guide tells the model to mend ! lines. The "stands on" line now ends with what it means for
   a thing that stands so in use (a sole, a foot, a stand). The selftest builds the platform and checks it stands on
   the floor from the heel to the ball, 45 mm thick, toe rising; the editor builds it the same (the parity test).
+  0.130.4, chat 366 (0.130.3 installed, the same words, no picture): a design, 45 mm, flat, the sizes said to be
+  guesses - and a flat block, the boot's toe rising over it. The model had run `hub3d format 2>&1 | head -120` (the
+  guide's 120 of 221 lines: the paragraph, not the examples), never looked at the boot (the shop page's pictures
+  went with its HTML) and laid it out for an A1 mini, then a P1S. So: the bash tool says when a reference was read
+  in part (`PART_OF_REFERENCE`, `PART_NOTE`) and the prompt says to read all of it; `web_fetch` names a page's
+  pictures; `PRINT3D_FIT` says a thing to fit gives its shape - a picture of it, the user's or its page's; the guide
+  says an even platform under a shoe rises with the sole at the toe and the heel, and printer and bed are the
+  Hub's P2S unless the user names another.
 - **Saving, and two writers.** The editor saves 1.2 s after a change (`PUT /file`) and reads the file every 2.5 s:
   what someone else wrote is taken when there is nothing unsaved here (and can be undone), else a bar asks "Load it"
   or "Keep mine". Closing saves what is not saved. An STL, 3MF or OBJ opens as a new design `NAME.3d.json` beside it,
