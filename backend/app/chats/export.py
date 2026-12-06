@@ -283,6 +283,15 @@ def transcript(chat: dict, project: dict | None, rows: list[dict], runs: list[di
                         who = "You" if ln.get("who") == "user" else name
                         out += [f"- **{who}** ({float(ln.get('at') or 0):.1f} s): {ln.get('text', '')}"]
                     out.append("")
+                    pg = b.get("page") or {}
+                    if "frames" in b:                     # 0.131.1: where Haru's sound went (chat 369 heard none)
+                        out += [f"*(sound: {name} made {b['frames']} frames, the Hub sent {b.get('sent')} on; "
+                                + (f"the page received {pg.get('framesIn')}, played {pg.get('played')} "
+                                   f"({pg.get('late', 0)} late, {pg.get('dropped', 0)} dropped), loudest "
+                                   f"{pg.get('peakDb')} dB; its sound was {pg.get('state')} at {pg.get('rate')} Hz "
+                                   f"({' -> '.join(pg.get('states') or [])}), output latency "
+                                   f"{pg.get('outputLatency')} s; {pg.get('agent', 'browser not said')}"
+                                   if pg else "the page did not say what it played (it did not hang up)") + ")*", ""]
             continue
         if row.get("run_id") != section or section is None:
             close_section()

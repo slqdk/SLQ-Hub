@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.131.1 - 2026-12-06
+
+- Talk with Haru: the microphone goes to Haru as it is - no echo
+  cancellation, noise suppression or automatic gain, as speech.cpp's own
+  page has it (Haru needs headphones anyway). Those settings put the
+  system's audio in its call mode, which can quiet or move the page's sound.
+- Talk with Haru: while you talk, the bar shows what the page does with
+  Haru's sound - frames received and played, how loud, and whether the
+  page's sound runs - and a Test sound button plays two beeps. The numbers
+  are kept with the conversation, so a chat's export shows where the sound
+  went.
+
 ## 0.131.0 - 2026-12-06
 
 - Talk with Haru: in a chat's Talk bar, choose **Haru** and press **Call

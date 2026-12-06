@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { api } from "../lib/api";
 import { Mic, MicOff, Phone, PhoneOff, Square, Volume2, X } from "lucide-react";
-import { HaruTalk, type HaruCard, type HaruState, type HaruWait } from "../lib/haru";
+import { HaruTalk, testSound, type HaruCard, type HaruSound, type HaruState, type HaruWait } from "../lib/haru";
 import { linkProps } from "../lib/router";
 import { Talk, talkStatus, type TalkMode, type TalkState, type TalkStatus, type TalkTimes, type TalkTurn } from "../lib/talk";
 import { Lamp, type LampState } from "./ui";
@@ -350,6 +350,7 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
   const [ended, setEnded] = useState<{ why: string; seconds: number } | null>(null);
   const [saved, setSaved] = useState<{ id: number | null; lines: number } | null>(null);
   const [failed, setFailed] = useState("");
+  const [sound, setSound] = useState<HaruSound | null>(null);
   const engine = useRef<HaruTalk | null>(null);
   const lastWord = useRef(0);
   const sinceRef = useRef(0);
@@ -363,7 +364,10 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
   }, []);
   useEffect(() => {
     if (state !== "talking") return;
-    const t = window.setInterval(() => setNow(performance.now()), 500);
+    const t = window.setInterval(() => {
+      setNow(performance.now());
+      setSound(engine.current?.sound() ?? null);
+    }, 500);
     return () => window.clearInterval(t);
   }, [state]);
 
@@ -390,6 +394,7 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
     setEnded(null);
     setSaved(null);
     setWait(null);
+    setSound(null);
     setEditing(false);
     engine.current?.stop();
     const talk = new HaruTalk({
@@ -465,6 +470,9 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
           <span className="talk-meter" aria-hidden="true"><span style={{ width: `${Math.round(meter * 100)}%` }} /></span>
           <span className="haru-clock" title="How long you have talked, and the most a conversation may last">
             {clock(talked)}{maxSeconds ? ` of ${clock(maxSeconds)}` : ""}</span>
+          <button type="button" className="btn small" onClick={() => engine.current?.testSound()}
+            title="Two beeps through the conversation's sound - if you do not hear them, the browser's sound goes elsewhere">
+            <Volume2 size={14} /> Test sound</button>
         </>}
         <span className="haru-actions">
           {busy
@@ -487,6 +495,8 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
           )}
           <button type="button" className={`btn small${editing ? " on" : ""}`} aria-expanded={editing}
             onClick={() => setEditing(!editing)}>{editing ? "Hide the card" : `${theCard.name}'s card`}</button>
+          <button type="button" className="btn small" onClick={() => testSound()}
+            title="Two beeps: is the browser's sound in your headphones?"><Volume2 size={14} /> Test sound</button>
         </div>
       )}
       {editing && !busy && (
@@ -514,6 +524,7 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
           ))}
         </div>
       )}
+      {sound && state === "talking" && <HaruSoundLine sound={sound} name={theCard.name} />}
       {failed && <div className="small talk-failed">{failed}</div>}
       {ended && (
         <div className="small">Ended after {clock(ended.seconds)}{ended.why && ended.why !== "hung up" && ended.why !== "ended"
@@ -527,6 +538,22 @@ function HaruBar({ chatId, onClose, onSaved, onSwitch }: { chatId: number; onClo
       <div className="small faint">Use headphones: Haru hears what your speakers play and would answer itself. English
         - Haru speaks no Danish, and it chats rather than knows: no tools, no facts to rely on. It has the whole card
         while you talk; your next message loads the chat's model again.</div>
+    </div>
+  );
+}
+
+/** What the page does with Haru's sound (0.131.1, chat 369 heard none): received, played, how loud, the output. */
+function HaruSoundLine({ sound, name }: { sound: HaruSound; name: string }) {
+  const off = sound.state !== "running";
+  const none = sound.framesIn === 0;
+  const unplayed = sound.framesIn > 0 && sound.played === 0;
+  return (
+    <div className={`small ${off || none || unplayed ? "talk-failed" : "faint"}`}>
+      {name}'s sound: {sound.framesIn} frames in, {sound.played} played{sound.late ? `, ${sound.late} late` : ""}
+      {sound.dropped ? `, ${sound.dropped} dropped` : ""}, loudest {sound.peakDb} dB, now {sound.lastDb} dB - the
+      page's sound is {sound.state} at {(sound.rate / 1000).toFixed(1)} kHz.
+      {off ? " The browser has stopped the page's sound: click the page, or check that the tab is not muted."
+        : none ? " Nothing has come from Haru yet." : unplayed ? " Nothing could be played." : ""}
     </div>
   );
 }

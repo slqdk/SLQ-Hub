@@ -100,6 +100,32 @@ def clean_card(card, other_name: str) -> dict:
     return out
 
 
+def clean_page(sound, agent) -> dict | None:
+    """What the page said at the hang-up of Haru's sound (0.131.1: chat 369 heard none) - frames received and played,
+    how loud, its output's state - and its browser, within bounds, for the chat's export."""
+    if not isinstance(sound, dict):
+        return None
+    out: dict = {}
+    for key in ("framesIn", "played", "dropped", "late", "rate"):
+        v = sound.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 10 ** 7:
+            out[key] = int(v)
+    for key in ("peakDb", "lastDb"):
+        v = sound.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and -200 <= v <= 20:
+            out[key] = round(float(v), 1)
+    v = sound.get("outputLatency")
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 10:
+        out["outputLatency"] = round(float(v), 3)
+    if isinstance(sound.get("state"), str):
+        out["state"] = sound["state"][:20]
+    if isinstance(sound.get("states"), list):
+        out["states"] = [str(x)[:20] for x in sound["states"][:8]]
+    if isinstance(agent, str) and agent:
+        out["agent"] = agent[:200]
+    return out or None
+
+
 def wav_of(pcm: bytes, rate: int = RATE) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
@@ -253,6 +279,8 @@ class HaruCall:
         self.started = False
         self.seconds = 0.0
         self.why = ""                         # how it ended
+        self.page: dict | None = None         # what the page did with Haru's sound (its hang-up says)
+        self.sent = 0                         # Haru's frames sent on to the page
 
     # ------------------------------------------------------------ the page
     async def send(self, msg: dict | bytes) -> None:
@@ -444,6 +472,7 @@ class HaruCall:
                 return "gone"
             if isinstance(m, dict):
                 if m.get("type") == "hang_up":
+                    self.page = clean_page(m.get("sound"), m.get("agent"))
                     self.why = self.why or "hung up"
                     try:
                         await srv.send(json.dumps({"type": "hang_up"}))
@@ -469,6 +498,7 @@ class HaruCall:
                 if isinstance(msg, (bytes, bytearray)):
                     self.voice.frame()
                     await self.send(bytes(msg))
+                    self.sent += not self.page_gone
                     continue
                 try:
                     ev = json.loads(msg)
@@ -502,7 +532,9 @@ class HaruCall:
             return await self.send({"type": "saved", "message_id": None, "lines": 0})
         block = {"type": "dialogue", "with": card["name"], "model": entry["name"], "model_id": entry["id"],
                  "seconds": round(self.seconds, 1), "ended": self.why, "heard": self.ear.hear is not None,
-                 "lines": lines}
+                 "lines": lines, "frames": self.voice.frames, "sent": self.sent}
+        if self.page:
+            block["page"] = self.page
         msg = chats.add_message(chat_id, "user", [block])
         if (chat.get("title") or "New chat") == "New chat":
             chats.update_chat(chat_id, title=f"Talk with {card['name']}")

@@ -3589,6 +3589,23 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   - *Why no chat model in it*: Haru is a base model that chats - no tools,
     no instructions - and it holds the card; Talk with the chat's model
     (above) stays the way to work by voice.
+  - *0.131.1, chat 369*: the conversation worked (18.5 s, both sides kept,
+    "My name is Soren" heard) but Søren heard nothing of Haru. Here, in
+    Chrome against the dev server's fake Haru, the frames arrive, are
+    scheduled 150 ms ahead and render (an analyser on the sources read the
+    tone's level throughout) - so the loss is on his side of the page, not
+    measured yet. The microphone now goes to Haru as speech.cpp's own page
+    takes it: echo cancellation, noise suppression and automatic gain off
+    (Haru needs headphones anyway, and it was trained on unprocessed
+    audio). With them on, Chrome puts the system's audio in its call mode
+    ("all" in 0.131.0), which can duck or reroute other sound - Talk with
+    the chat's model keeps them, as it plays from speakers. And the page
+    measures: frames received and played, late and dropped, the loudest and
+    the last second's level, the page's sound state (and its changes) and
+    rate, the output latency - shown under the lines while talking, with a
+    Test sound button (two beeps through the conversation's sound), and
+    sent with the hang-up; the Hub keeps them with Haru's frames made and
+    sent on in the `dialogue` block, and the export prints them.
 
 ### Video (0.19.0)
 

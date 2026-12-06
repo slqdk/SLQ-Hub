@@ -212,7 +212,9 @@ export const SECTIONS: HelpSection[] = [
         how: [
           "Open Talk under the message box, choose Haru in the bar and press Call Haru. Haru speaks first; just talk. "
             + "Hang up ends it, and the conversation is kept in the chat as one message.",
-          "Use headphones: Haru hears what your speakers play and would answer itself.",
+          "Use headphones: Haru hears what your speakers play and would answer itself - the microphone goes to "
+            + "Haru as it is, without echo cancellation. Test sound in the bar plays two beeps; while you talk, the "
+            + "bar shows whether Haru's sound arrives and plays.",
           "Haru's card says who Haru is, how you know each other and where you talk - in English, which is what Haru "
             + "speaks here (it speaks no Danish).",
           "Haru has the whole graphics card while you talk: the chat's model leaves it, and your next message loads "

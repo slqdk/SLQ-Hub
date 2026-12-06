@@ -129,7 +129,11 @@ def test_a_conversation_with_haru_is_relayed_and_kept_in_the_chat(app, fakes, ha
                 continue
             d = json.loads(m["text"])
             (texts if d["type"] == "text" else heard).append(d)
-        ws.send_json({"type": "hang_up"})
+        # 0.131.1: the hang-up says what the page did with Haru's sound (chat 369 heard none)
+        ws.send_json({"type": "hang_up", "agent": "Mozilla/5.0 (Linux; Android 16) Chrome/143.0" + "x" * 300,
+                      "sound": {"framesIn": 23, "played": 23, "dropped": 0, "late": 1, "peakDb": -18.04,
+                                "lastDb": -30, "state": "running", "states": ["running"], "rate": 48000,
+                                "outputLatency": 0.0421, "evil": "<script>", "played_extra": [1]}})
         ended, more, _ = until(ws, "ended")
         saved, last, _ = until(ws, "saved")
         heard += [m for m in more + last if m["type"] == "heard"]
@@ -162,6 +166,10 @@ def test_a_conversation_with_haru_is_relayed_and_kept_in_the_chat(app, fakes, ha
     assert [(ln["who"], ln["text"]) for ln in block["lines"]] == [
         ("haru", "Hi there,"), ("user", "hello there"), ("haru", "how are you?")]
     assert block["lines"][2]["at"] == round(20 * 3200 / 24000, 2)
+    assert block["frames"] == block["sent"] == 23
+    assert block["page"] == {"framesIn": 23, "played": 23, "dropped": 0, "late": 1, "rate": 48000, "peakDb": -18.0,
+                             "lastDb": -30.0, "outputLatency": 0.042, "state": "running", "states": ["running"],
+                             "agent": ("Mozilla/5.0 (Linux; Android 16) Chrome/143.0" + "x" * 300)[:200]}
     assert chats.get_chat(chat["id"])["title"] == "Talk with Haru"
     # the card is free for the next job (Haru stays loaded until something else needs it)
     assert hub.scheduler.snapshot()["running"] == [] and hub.scheduler.current == "dialogue:haru-4b-f16"
@@ -332,14 +340,24 @@ async def test_the_chats_model_reads_the_conversation_as_a_transcript(signed_in,
 
 async def test_a_conversation_in_the_chats_export(signed_in, app):
     c = chats.create_chat(title="Talk with Haru")
-    chats.add_message(c["id"], "user", [{"type": "dialogue", "with": "Haru", "model": "Haru-4B F16",
-                                         "model_id": "haru-4b-f16", "seconds": 12.5, "ended": "hung up",
-                                         "heard": False, "lines": [{"who": "haru", "text": "Hi!", "at": 0.0}]}])
+    block = {"type": "dialogue", "with": "Haru", "model": "Haru-4B F16", "model_id": "haru-4b-f16", "seconds": 12.5,
+             "ended": "hung up", "heard": False, "lines": [{"who": "haru", "text": "Hi!", "at": 0.0}],
+             "frames": 95, "sent": 95, "page": {"framesIn": 95, "played": 95, "late": 2, "dropped": 0,
+                                                "peakDb": -60.0, "state": "running", "states": ["running"],
+                                                "rate": 48000, "outputLatency": 0.04, "agent": "Chrome/143"}}
+    chats.add_message(c["id"], "user", [block])
+    chats.add_message(c["id"], "user", [{**block, "page": None}])
+    del block["frames"]                                  # a conversation of 0.131.0
+    chats.add_message(c["id"], "user", [block])
     r = await signed_in.get(f"/hub/api/chats/{c['id']}/export", params={"format": "md"})
     assert r.status_code == 200, r.text
     text = r.text
     assert "*(a voice conversation with Haru - Haru-4B F16, 12.5 s, ended: hung up; your side was not heard" in text
     assert "- **Haru** (0.0 s): Hi!" in text
+    assert ("*(sound: Haru made 95 frames, the Hub sent 95 on; the page received 95, played 95 (2 late, 0 dropped), "
+            "loudest -60.0 dB; its sound was running at 48000 Hz (running), output latency 0.04 s; Chrome/143)*") in text
+    assert "the Hub sent 95 on; the page did not say what it played (it did not hang up))*" in text
+    assert text.count("*(sound:") == 2
 
 
 async def test_haru_on_the_card_keeps_its_files(signed_in, app):

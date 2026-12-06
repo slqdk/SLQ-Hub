@@ -4,7 +4,24 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.131.0)
+## Next session - start here (written 2026-12-06, at 0.131.1)
+
+**0.131.1 (2026-12-06): Haru without sound - measured from now on, the raw microphone - not yet installed.** Chat 369
+(0.131.0 installed): Talk with Haru worked - Gemma off the card, Haru-4B F16 loaded, 18.5 s, "My name is Soren" heard
+by Moonshine, Haru's lines ("Oh yeah." ... "All right, thank you. You're back."), both sides kept - but Søren: "Det
+virkede... Men jeg havde ingen lyd". Here the page's playback works: in Chrome against the dev server's fake Haru, 31
+sources started 0.15 s ahead with the context running, and an analyser on them read the tone's level throughout. So
+where the sound went on his device is not known: which device, browser and headphones he used, whether Haru's lines
+showed in the bar while he talked, and whether Talk with the chat's model is heard there were asked. Built (DESIGN
+"Talk with Haru", the 0.131.1 paragraph): the microphone raw for Haru, as speech.cpp's own page takes it
+(echoCancellation, noiseSuppression, autoGainControl false - 0.131.0 had "all", which puts the system's audio in its
+call mode); the page counts what it receives and plays, its levels and the AudioContext's state, shows that line under
+the lines while talking with a Test sound button (and one beside the card when idle), and sends it with the hang-up;
+the Hub keeps it with its own frames made/sent in the `dialogue` block (`frames`, `sent`, `page`), and the export
+prints a "sound:" line. Tested: test_haru (the hang-up's numbers kept within bounds, the agent cut, unknown keys
+dropped; the export's line, and its words when the page did not hang up), the suite; in Chrome: the line, both Test
+sound buttons, the export. **Not verified**: anything on his device. Next: his answers, and an export of a call with
+0.131.1 - its "sound:" line says whether the page got Haru's frames, played them, and at what level.
 
 **0.131.0 (2026-12-06): Talk with Haru - built, not yet installed.** Søren ran `tools/haru-test.sh f16`: loaded in
 3.24 s, RTFx 4.25, ~31 ms a step (Q8_0: 47 ms). With his answers (F16, both sides kept, the model's own voice) Talk got
