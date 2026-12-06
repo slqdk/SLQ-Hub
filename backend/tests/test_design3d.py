@@ -416,6 +416,45 @@ def test_the_design_command_says_meshes_and_wrong_cuts(h3, tmp_path, capsys, mon
     assert not any(w in out for w in ("pieces", "wider", "bigger"))     # one inside it, cutting nothing: no word
 
 
+def test_grooves_and_a_group_of_holes_are_said_as_they_are(h3, tmp_path, capsys, monkeypatch):
+    """Chat 367: grooves under a sole - a group of boxes, each a hole, cut nothing (a group is built from its own
+    solids: none), with hole: true on the group as well; nothing said so, twice. Then as solids in a group that is
+    the hole they cut - and its box, wider than the sole, was said to "cut all of sole from z 0 to 1": it cut grooves.
+    Both are said as they are now; a hole that takes all of a part there is still said."""
+    pytest.importorskip("manifold3d")
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+
+    def said(parts: list) -> str:
+        f = tmp_path / "t.3d.json"
+        f.write_text(json.dumps({"parts": parts}))
+        h3.main(["design", str(f)])
+        return capsys.readouterr().out
+
+    sole = {"id": "sole", "shape": "box", "size": [180, 70, 45], "at": [0, 0, 22.5]}
+    grooves = [{"id": f"g{i}", "shape": "box", "size": [110, 7, 2], "at": [x, 0, 0], "rotate": [0, 0, 45 * (-1) ** i]}
+               for i, x in enumerate((-72, -48, -24, 0, 24, 48, 72))]
+    holes = [dict(g, hole=True) for g in grooves]
+    nothing = ("- group grip: its parts are all holes, and a hole cuts only the solids in its own list - none here - "
+               "so the group makes nothing and cuts nothing. To cut with all of them, give the group hole: true and "
+               "make its parts solid.")
+    for group in ({"id": "grip", "shape": "group", "parts": holes},
+                  {"id": "grip", "shape": "group", "parts": holes, "hole": True}):
+        out = said([sole, group])
+        assert nothing in out and "volume 567.0 cm3" in out
+    out = said([sole, {"id": "grip", "shape": "group", "parts": grooves, "hole": True}])
+    assert "group grip" not in out and "volume 567.0 cm3" not in out
+    assert "cuts all of" not in out and "\n!" not in out and out.rstrip().endswith("READY for the slicer.")
+    out = said([sole, {"id": "flat", "shape": "box", "size": [200, 90, 10], "at": [0, 0, 45], "hole": True}])
+    assert ("! hole flat is wider than sole in X and Y (200 x 90 mm over its 180 x 70): it cuts all of sole from z 40 "
+            "to 45 - right to cut it flat, but for a hole in it one of their sizes is wrong") in out
+    out = said([sole, {"id": "big", "shape": "group", "parts": grooves + [dict(sole, id="all", size=[190, 80, 50])],
+                       "hole": True}])
+    assert "! hole big is bigger than sole every way" in out and "It makes nothing to print." in out
+    guide = h3.DESIGN_GUIDE
+    assert "Many cuts as one - a\nrow of grooves - are a group with hole: true whose parts are solid" in guide
+    assert "slopes far less than 45 degrees: the slicer puts supports under it" in guide
+
+
 POINT_JS = """
 process.stdout.write(JSON.stringify({
   lid: F.pointMark("Lid", "p3", false, [12, -4, 20], [0, 0, 1]),

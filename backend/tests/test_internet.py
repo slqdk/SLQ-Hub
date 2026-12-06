@@ -135,7 +135,8 @@ async def test_a_page_names_its_pictures_and_one_is_shown(signed_in, app, fakes)
     """Chat 366: a platform for under a boot from its shop page - the text said "rund snude", the pictures showed the
     sole rising at the toe, and the model saw only the text. A page names the pictures it shows of its subject - its
     share picture first, then its own, each once (www. or not), no SVG, logos, icons or payment badges - after the
-    text, even when the text is cut; fetching one shows it to the model."""
+    text, even when the text is cut; fetching one shows it to the model. Chat 367 (dansk.dk itself): not its header
+    banner, one photo once though a <picture> gives it as .webp and .png (the .png named), no 80 x 80 thumbnails."""
     import io
 
     import httpx
@@ -145,12 +146,15 @@ async def test_a_page_names_its_pictures_and_one_is_shown(signed_in, app, fakes)
     png = io.BytesIO()
     Image.new("RGB", (40, 20), (90, 90, 100)).save(png, "PNG")
     page = ('<html><head><meta property="og:image" content="https://shop.example/img/boot_1.png">'
-            '<link rel="icon" href="/favicon.png"></head><body><h1>Støvler</h1><p>'
+            '<link rel="icon" href="/favicon.png"></head><body>'
+            '<img src="https://cdn.example/pub/media/emaerket-header-shop-dk.png"><h1>Støvler</h1><p>'
             + "Rund snude og mønstret sål, der giver et trygt fodfæste. " * 40 + '</p>'
             '<img src="/static/logo.svg"><img src="/img/payment-mobilepay.png" width="40"><img src="/img/boot_1.png">'
             '<img src="data:image/gif;base64,R0lGOD" data-src="/img/boot_2.png">'
             '<img srcset="//www.shop.example/img/boot_3_small.jpg 320w, //www.shop.example/img/boot_3.jpg 1500w">'
-            '<img src="https://www.shop.example/img/boot_1.png"><img src="/img/thumb.jpg" height="24"></body></html>')
+            '<img src="https://www.shop.example/img/boot_1.png"><img src="/img/thumb.jpg" height="24">'
+            '<picture><source srcset="/img/1500/1500/boot_4_png.webp" type="image/webp">'
+            '<img src="/img/1500/1500/boot_4.png"></picture><img src="/img/80/80/boot_red.png"></body></html>')
     shop = FastAPI()
 
     @shop.get("/boots")
@@ -173,7 +177,9 @@ async def test_a_page_names_its_pictures_and_one_is_shown(signed_in, app, fakes)
     assert "Rund snude" in page_res["text"] and "(cut to fit; ask for more with max_chars)" in page_res["text"]
     assert page_res["text"].endswith("Pictures on the page (web_fetch one to see it):\n"
                                      "https://shop.example/img/boot_1.png\nhttps://shop.example/img/boot_2.png\n"
-                                     "https://www.shop.example/img/boot_3.jpg")
+                                     "https://www.shop.example/img/boot_3.jpg\n"
+                                     "https://shop.example/img/1500/1500/boot_4.png")
+    assert "emaerket" not in page_res["text"] and "80/80" not in page_res["text"] and ".webp" not in page_res["text"]
     assert "The image at https://shop.example/img/boot_1.png is shown below." in picture_res["text"]
     after = fakes.llama["requests"][2]["messages"]
     assert after[-1]["role"] == "user" and after[-1]["content"][1]["type"] == "image_url"

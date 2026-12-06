@@ -808,7 +808,7 @@ message's time with the conversation.
 
 | Tool | What it does |
 |---|---|
-| `web_search`, `web_fetch` | SearXNG; fetch with an SSRF guard (no private addresses, the connection made to the checked address, every redirect checked), readable text extraction, truncation; a page's pictures named after its text (0.130.4: `page_pictures` - og:image first, then its `<img>`s, at most 8, no SVG, logos, icons or badges), and a picture fetched is shown to the model. |
+| `web_search`, `web_fetch` | SearXNG; fetch with an SSRF guard (no private addresses, the connection made to the checked address, every redirect checked), readable text extraction, truncation; a page's pictures named after its text (0.130.4: `page_pictures` - og:image first, then its `<img>`s, at most 8, no SVG, logos, icons or badges; 0.130.5: no header banners or trust marks, no thumbnails by their address - /80/80/, _150x150 - and one photo once, its .png over its .webp), and a picture fetched is shown to the model. |
 | `list_files`, `read_file`, `write_file`, `edit_file`, `search_files`, `move_file`, `delete_file` | The project's folder (or the chat's scratch folder). Every write is checked in as a sync revision, so everything can be restored. `read_file` on an image puts the image in front of the model. `write_file` with `append: true` adds to a file's end (0.16.2): a long file goes in parts. `edit_file` takes read_file's line numbers out of a copy and, in one place only, finds it with whitespace ignored, giving the new text the file's indentation; it keeps a file's CRLF line ends (0.46.0). |
 | `bash` | Runs in the sandbox in the project folder, with a timeout and output limits. Long output goes to a file, and the model gets the head, the tail and the path. C# with the .NET 10 SDK (0.15.1, below). |
 | `windows_app` | A Windows desktop program (Windows Forms or WPF on .NET 10) run under Wine on a virtual screen in the sandbox, built first if it is a project: screenshots when its first window is up, at each `shot` step and at the end; steps click (by position or by the text on the screen), type, press keys, drag, scroll and wait (0.16.0, "Windows programs on a virtual screen" below). The owner's chats, where the sandbox has Wine. |
@@ -3719,6 +3719,16 @@ into the Hub, Tinkercad's level, his printer a Bambu Lab P2S but chosen per desi
   pictures; `PRINT3D_FIT` says a thing to fit gives its shape - a picture of it, the user's or its page's; the guide
   says an even platform under a shoe rises with the sole at the toe and the heel, and printer and bed are the
   Hub's P2S unless the user names another.
+  0.130.5, chat 367 (0.130.4): all four - `hub3d format` whole, the shop's photos fetched and looked at, the toe
+  rising (the example, scaled to 184 x 69), `bambu-p2s` - but 27 steps and 8 minutes, most of them on two traps. A
+  group of grooves, each a hole, cut nothing - holes cut only the solids of their own list, and a group of holes
+  alone has none - and nothing said so (`level` now says it, with the way out: the group the hole, its parts
+  solid; the guide too). Then the grooves, cutting, were said to "cut all of sole from z 0 to 1": `cut_warnings`
+  went by boxes. It now says "all" only when the hole leaves under 1 % of the part there (`takes_all`). And
+  `web_fetch`'s list from the real page began with the e-maerket header banner, named each photo twice (.webp,
+  .png) and filled with 80 x 80 thumbnails: those are left out now. Its answer said the platform prints without
+  supports - the toe's underside slopes about 15 degrees: the example now says the slicer puts supports under it
+  (Søren: supports are the slicer's business - the assistant need not go on about them).
 - **Saving, and two writers.** The editor saves 1.2 s after a change (`PUT /file`) and reads the file every 2.5 s:
   what someone else wrote is taken when there is nothing unsaved here (and can be undone), else a bar asks "Load it"
   or "Keep mine". Closing saves what is not saved. An STL, 3MF or OBJ opens as a new design `NAME.3d.json` beside it,

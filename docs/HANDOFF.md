@@ -4,7 +4,24 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.4)
+## Next session - start here (written 2026-12-06, at 0.130.5)
+
+**0.130.5 (2026-12-06): 3D grooves, true cut warnings, a page's photos - pushed, not yet installed.** Chat 367
+(0.130.4 installed, qwen4-35b-a3b, the same words, no picture): all four of 0.130.4's checks passed - `hub3d format`
+read whole, the shop's two photos fetched (curl) and looked at, the format's platform example scaled to 184 x 69
+with the toe rising, `bambu-p2s`. 27 steps, 502 s: its own scaling broke a polygon's closing edge (the piece-count
+line led it there), and grooves under the sole - a group of hole boxes - cut nothing, silently, with hole: true on
+the group as well; as solids in a hole group they cut, and were then said to "cut all of sole from z 0 to 1" (the
+check went by boxes; the model drew the underside itself to see). `web_fetch`'s list from the real page: the
+e-maerket header banner first, each photo as .webp and .png, 80 x 80 thumbnails of other colours. Its answer said
+"no supports" for a toe underside sloping ~15 degrees. Built (DESIGN §8, the 0.130.5 paragraph): `build_design`'s
+`level` says when a group's parts are all holes; `cut_warnings` says "all of" only when `takes_all`; the guide's
+hole-group sentence and the platform example's supports (the slicer's - Søren: "Det gør sliceren");
+`page_pictures` without banners, trust marks and
+thumbnails, one photo once (.png over .webp). Tested: test_design3d (both group-of-holes forms said, the solid
+untouched; grooves in a hole group cut without a ! line; a flat cut and a bigger-every-way hole still said),
+test_internet (the dansk.dk forms), `hub3d selftest`; chat 367's own design now reports READY. **Not verified**: on
+the VM; other shops' HTML; the language drift (Danish to an English message) is still not addressed.
 
 **0.130.4 (2026-12-06): 3D - read all of the format, look at the thing it must fit - pushed, not yet installed.**
 Chat 366 (0.130.3 installed, qwen4-35b-a3b, the same words as chat 363 but no picture): it fetched the shop page,

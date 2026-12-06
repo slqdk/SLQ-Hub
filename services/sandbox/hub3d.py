@@ -1067,9 +1067,10 @@ A part:
 
 How it is built: in each list - the design's parts, or a group's - the solids are joined and then that list's holes
 cut them; a group is built that way first and then counts as one solid (or one hole, with hole: true). So a hole at
-the top cuts everything it meets; to keep a hole to some parts, put it in a group with them. Let parts that should
-be one piece overlap a little (0.2 mm or more) - only touching at a face, they may print as two; a face mated
-coincident on another is joined to it.
+the top cuts everything it meets; to keep a hole to some parts, put it in a group with them. Many cuts as one - a
+row of grooves - are a group with hole: true whose parts are solid: a group of holes alone has nothing to cut. Let
+parts that should be one piece overlap a little (0.2 mm or more) - only touching at a face, they may print as two; a
+face mated coincident on another is joined to it.
 
 Flat things - ornaments, signs, snowflakes, stars, coasters - are outlines and boxes lying flat on the plate, a few
 mm thick. Not cylinders lying down: they touch the plate in a line, come loose and print rough below (hub3d design
@@ -1106,7 +1107,8 @@ round it:
 {DESIGN_TREE}
 And a platform that makes a child's boot 45 mm higher, its sole 190 x 72 mm: the sole's outline from above; a box
 that takes its top down to 45 mm from the heel to the ball; two outlines on their side that make its top and its
-underside rise together at the toe, as the boot's own sole does - the boot stands on it as before, 45 mm higher:
+underside rise together at the toe, as the boot's own sole does - the boot stands on it as before, 45 mm higher. The
+underside's rise at the toe slopes far less than 45 degrees: the slicer puts supports under it:
 
 {DESIGN_PLATFORM}"""
 
@@ -2640,9 +2642,23 @@ def cut_warnings(b: DesignBuild) -> list[str]:
     """Holes that cut a solid of their list wrongly (0.104.0): one that covers a solid right across - in two of X, Y
     and Z, or all three - and holes that leave a solid in more pieces than it was. Chat 335: a 40 mm hole on a mesh
     squeezed to 20 mm cut it right across, seven times, while the model moved the hole up and down - and at the
-    mesh's real size, the same hole would have cut its wall through: two pieces."""
+    mesh's real size, the same hole would have cut its wall through: two pieces. "All of it" is said only when the hole
+    takes all of it there (0.130.5, chat 367: a group of grooves 7 mm wide, its box wider than the sole, was said to
+    cut all of the sole from z 0 to 1 - the model drew the underside itself to see that it did not)."""
+    import manifold3d as m3d
     out: list[str] = []
     axes = "XYZ"
+
+    def takes_all(s, h, sb, i=None, a=0.0, z=0.0) -> bool:
+        """The hole leaves nothing of the solid - between a and z along axis i, when i is given."""
+        part = s
+        if i is not None:
+            lo, hi = [float(v) - 1 for v in sb[0]], [float(v) + 1 for v in sb[1]]
+            lo[i], hi[i] = float(a), float(z)
+            part = s ^ m3d.Manifold.cube(tuple(hi[k] - lo[k] for k in range(3))).translate(tuple(lo))
+        whole = part.volume()
+        return whole <= 1e-9 or (part - h).volume() <= 0.01 * whole
+
     for solids, holes, cut in b.cuts:
         boxes = {sid: _box_of(s) for sid, s in solids}
         hit: dict[str, list[str]] = {}
@@ -2658,12 +2674,15 @@ def cut_warnings(b: DesignBuild) -> list[str]:
                     continue
                 hs, ss = hb[1] - hb[0], sb[1] - sb[0]
                 if len(covered) == 3:
-                    out.append(f"hole {hid} is bigger than {sid} every way ({' x '.join(_mm1(x) for x in hs)} mm over "
-                               f"its {' x '.join(_mm1(x) for x in ss)}): it cuts all of {sid} away - is one of their "
-                               "sizes wrong?")
+                    if takes_all(s, h, sb):
+                        out.append(f"hole {hid} is bigger than {sid} every way ({' x '.join(_mm1(x) for x in hs)} mm "
+                                   f"over its {' x '.join(_mm1(x) for x in ss)}): it cuts all of {sid} away - is one "
+                                   "of their sizes wrong?")
                     continue
                 i = ({0, 1, 2} - set(covered)).pop()
                 a, z = max(hb[0][i], sb[0][i]), min(hb[1][i], sb[1][i])
+                if not takes_all(s, h, sb, i, a, z):
+                    continue                                    # grooves, a curve: it cuts some of it there, not all
                 out.append(f"hole {hid} is wider than {sid} in {' and '.join(axes[j] for j in covered)} "
                            f"({' x '.join(_mm1(hs[j]) for j in covered)} mm over its "
                            f"{' x '.join(_mm1(ss[j]) for j in covered)}): it cuts all of {sid} from "
@@ -2845,13 +2864,13 @@ def build_design(design: dict, folder=".") -> DesignBuild:
 
     cuts: list = []
 
-    def level(parts: list):
+    def level(parts: list, group: str | None = None):
         solids, holes, solid_ids, hole_ids = [], [], [], []
         for p in parts:
             if p.get("hidden"):
                 continue
             if p["shape"] == "group":
-                m = level(p.get("parts", []))
+                m = level(p.get("parts", []), p["id"])
             else:
                 s = shape(p)
                 m = place(p, s) if s is not None else None
@@ -2861,6 +2880,10 @@ def build_design(design: dict, folder=".") -> DesignBuild:
                 (holes if p.get("hole") else solids).append(m)
                 (hole_ids if p.get("hole") else solid_ids).append(p["id"])
         if not solids:
+            if group is not None and holes:     # 0.130.5, chat 367: eight grooves, each a hole, cut nothing - twice
+                problems.append(f"group {group}: its parts are all holes, and a hole cuts only the solids in its own "
+                                "list - none here - so the group makes nothing and cuts nothing. To cut with all of "
+                                "them, give the group hole: true and make its parts solid.")
             return None
         out = solids[0] if len(solids) == 1 else done(M.batch_boolean(solids, m3d.OpType.Add))
         if holes:

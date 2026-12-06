@@ -60,7 +60,20 @@ def html_to_text(html: str, url: str) -> str:
 PICTURES = 8
 PICTURE_FILE = re.compile(r"\.(?:jpe?g|png|webp|avif|gif)(?:$|[?#])", re.I)
 NOT_A_PICTURE = re.compile(r"logo|icon|sprite|favicon|placeholder|spinner|loader|pixel|blank|badge|flag|rating|"
-                           r"trustpilot|payment|avatar|emoji", re.I)
+                           r"trust|payment|avatar|emoji|header|banner|e-?maerket", re.I)
+# 0.130.5 (chat 367, dansk.dk): its list began with the e-maerket header banner, named each photo twice (the
+# <picture>'s .webp and the <img>'s .png) and filled up with 80 x 80 thumbnails of the other colours.
+THUMB = re.compile(r"/(\d{2,4})/\1/|[_/-](\d{2,4})x(\d{2,4})[._/-]", re.I)
+SAME_PICTURE = re.compile(r"(?:_(?:png|jpe?g|webp|avif))?\.(?:png|jpe?g|webp|avif|gif)$", re.I)
+
+
+def _small(url: str) -> bool:
+    """A thumbnail by its address: /80/80/ or _150x150. - both sides under 200 px."""
+    m = THUMB.search(url.split("?", 1)[0])
+    if not m:
+        return False
+    sides = [int(v) for v in m.groups() if v]
+    return max(sides) < 200
 
 
 class _Pictures(HTMLParser):
@@ -95,21 +108,30 @@ def page_pictures(html: str, url: str, limit: int = PICTURES) -> list[str]:
     except Exception:  # noqa: BLE001 - a page too broken to read for pictures still has its text
         pass
     out: list[str] = []
-    seen: set[str] = set()
+    seen: dict[str, int] = {}
     for raw in p.shared + p.shown:
         if not raw:
             continue
         full = urljoin(url, raw.strip())
         name = full.split("?", 1)[0].rsplit("/", 1)[-1]
-        same = re.sub(r"^https?://(?:www\.)?", "", full)        # dansk.dk/img/a.png is www.dansk.dk/img/a.png
-        if not full.startswith(("http://", "https://")) or same in seen or NOT_A_PICTURE.search(name):
+        # one picture whatever its host's www. or its format: a.png, www.../a.png and a_png.webp are the same
+        same = SAME_PICTURE.sub("", re.sub(r"^https?://(?:www\.)?", "", full.split("?", 1)[0]))
+        if same in seen:                              # the same photo again: a PNG or JPEG over a WebP or AVIF
+            at = seen[same]
+            if re.search(r"\.(?:webp|avif)$", out[at].split("?", 1)[0], re.I) and \
+                    re.search(r"\.(?:png|jpe?g)$", full.split("?", 1)[0], re.I):
+                out[at] = full
+            continue
+        if not full.startswith(("http://", "https://")) or NOT_A_PICTURE.search(name):
             continue
         if not PICTURE_FILE.search(full) and raw not in p.shared:
             continue                                  # an <img> of a script or an SVG; a share picture is one
-        seen.add(same)
-        out.append(full)
+        if _small(full):
+            continue                                  # a thumbnail: the same photos come bigger, or other things
         if len(out) >= limit:
-            break
+            continue                                  # full, but a PNG of one already in may still come
+        seen[same] = len(out)
+        out.append(full)
     return out
 
 

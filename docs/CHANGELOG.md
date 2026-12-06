@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.130.5 - 2026-12-06
+
+- 3D: a group whose parts are all holes is now said to make and cut
+  nothing, with how to make it cut: the group is the hole, its parts solid.
+  Grooves made that way were left out without a word.
+- 3D: checking a design no longer says a hole "cuts all of" a part when it
+  cuts only some of it there - grooves under a sole were said to cut away
+  its whole underside.
+- Reading a web page, the pictures listed are its photos: not its header
+  banner or trust marks, not small thumbnails, and each photo once.
+- The 3D guide shows grooves as one group that is the hole, and says the
+  slicer puts supports under the platform example's rising toe.
+
 ## 0.130.4 - 2026-12-06
 
 - 3D: a part that must fit a thing of yours takes its shape as well as its
