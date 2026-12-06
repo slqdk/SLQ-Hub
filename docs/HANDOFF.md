@@ -4,7 +4,22 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.5)
+## Next session - start here (written 2026-12-06, at 0.130.6)
+
+**0.130.6 (2026-12-06): a test of Haru-4B on the card - pushed, not yet run.** Chat 368 (0.130.4, Talk): "Hello, how
+are you?" answered in 2 s, 16,282 of 16,298 tokens cached - Talk with Gemma 4 31B works as 0.130.1 meant. Then
+Søren: "Vi skal måske se om vi kan få den lille 4B model til at virke? På amd". Found (DESIGN "Talk", "Haru-4B,
+measured first"): Haru's own PyTorch is for NVIDIA, unmeasured on ROCm; speech.cpp 0.12.0 runs the whole model from
+one GGUF through Vulkan, Q8_0 in 34 ms a step on an RTX 2080 (the limit is 133 ms). Built `tools/haru-test.sh`: on
+the VM, as root, it stops llm/ComfyUI/the trainer, runs speech.cpp's Linux Vulkan release in a throwaway Ubuntu 24.04
+container with /dev/dri and the render group, Haru-4B (q8_0 unless f16 etc. is given; kept in models/speechcpp)
+speaking first to 20 s of silence (or hearing a .wav), says the RTFx and ms a step, adds the reply to Settings ->
+Assistant -> Sound (speech.json, speech-haru-4b-TYPE.mp3, owned like the folder), and starts the services again.
+Checked here: shellcheck (the script and the container script it writes), the silence file, the verdict and the
+samples merge on fake output, the release's archive and SHA256SUMS (HTTP 200). Not run here: the installer (refused:
+untrusted code), Vulkan, the model, docker. **Not verified**: everything on the VM - that RADV sees the 7900 XTX in a
+container, the speed, the sound. Next: his output decides - RTFx well above 1 -> a dialogue service and a Haru mode
+in Talk (DESIGN says how); below -> PyTorch on ROCm, or not at all.
 
 **0.130.5 (2026-12-06): 3D grooves, true cut warnings, a page's photos - pushed, not yet installed.** Chat 367
 (0.130.4 installed, qwen4-35b-a3b, the same words, no picture): all four of 0.130.4's checks passed - `hub3d format`
@@ -4024,7 +4039,7 @@ flow, see "Next session". |
 
     # checks before a push
     cd frontend && npx tsc --noEmit && npx vite build
-    shellcheck install.sh update.sh proxmox/create-vm.sh deploy/firewall/*.sh
+    shellcheck install.sh update.sh proxmox/create-vm.sh deploy/firewall/*.sh tools/*.sh
 
 ## Known limits (by design, for now)
 

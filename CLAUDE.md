@@ -31,7 +31,7 @@ Read `docs/DESIGN.md` (decisions) and `docs/HANDOFF.md` (current state) first.
 
     cd backend && python -m pytest -q -p no:cacheprovider
     cd frontend && npx tsc --noEmit && npx vite build
-    shellcheck install.sh update.sh proxmox/create-vm.sh deploy/firewall/*.sh
+    shellcheck install.sh update.sh proxmox/create-vm.sh deploy/firewall/*.sh tools/*.sh
 
 ## Versioning
 

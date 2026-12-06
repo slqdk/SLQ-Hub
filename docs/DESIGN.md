@@ -3497,6 +3497,30 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   with 0.8 s of quiet anyway; streaming would cut "Words back" to almost
   nothing but needs a socket through the proxy and a streaming decoder. Do
   it if the measured Words back is what is felt.
+- **Haru-4B, measured first (0.130.6).** Søren, 2026-12-06, after chat 368
+  (Talk answering in 2 s, 16,282 of 16,298 tokens cached): "Vi skal måske se
+  om vi kan få den lille 4B model til at virke? På amd". Haru-4B
+  (higurashi-ai, Apache 2.0, Qwen3.5-4B, 13 Nov 2026) listens and speaks at
+  once: a 133 ms frame in, one out, so a step must take less than 133 ms.
+  Its own code is PyTorch for NVIDIA (~12 GB bf16; the Triton codec is
+  opt-in, the Gated DeltaNet falls back to plain PyTorch) - on ROCm it
+  might run, untested by anyone. speech.cpp (nyosegawa, MIT, 0.12.0) runs
+  all of it - language model, MeanFlow head, VibeVoice codec - from one
+  GGUF through Vulkan, checked against the official model layer by layer:
+  Q8_0 (6.62 GB) 34 ms a step on an RTX 2080, F16 as close to the official
+  float32 as its own MLX code; Q4_K's text breaks. Vulkan is Mesa's RADV on
+  this card, beside the ROCm the other containers use. So the measurement
+  is `tools/haru-test.sh` on the VM: a throwaway container (Ubuntu 24.04,
+  RADV, speech.cpp's release, its SHA-256 checked), Haru speaking first to
+  20 s of silence or hearing a recording, the RTFx said, the reply added to
+  the speech samples in Settings. It stops llm, ComfyUI and the trainer for
+  its minutes and starts them again: a measurement beside the Hub, not a
+  code path of it. If it keeps up, the Hub would get a dialogue service -
+  `speech serve` with `/v1/dialogue` on the inner network, its model fetched
+  by the Hub (model containers have no internet), holding the whole card
+  through the scheduler for a conversation, as training does - and Talk a
+  Haru mode beside the cascade. Haru is a base model: it talks, it does not
+  answer questions or use tools; English (nine languages, no Danish).
 
 ### Video (0.19.0)
 

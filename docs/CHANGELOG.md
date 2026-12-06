@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.130.6 - 2026-12-06
+
+- `tools/haru-test.sh`: tries Haru-4B, the small model that listens and
+  speaks at once, on the Hub's graphics card - through speech.cpp and
+  Vulkan, in a throwaway container - and says whether it keeps up with a
+  live conversation. Its reply is added to the speech samples in Settings
+  -> Assistant -> Sound. While it runs, chats and pictures wait.
+
 ## 0.130.5 - 2026-12-06
 
 - 3D: a group whose parts are all holes is now said to make and cut
