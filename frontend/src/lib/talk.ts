@@ -32,7 +32,8 @@ const RATE = 16000;
 const FRAME = 320;                         // 20 ms at 16 kHz
 const PREROLL = 20;                        // frames kept before speech starts (0.4 s)
 const START = 4;                           // loud frames in a row that start a turn (80 ms)
-const BARGE = 13;                          // ... while it answers (0.26 s, louder too): you spoke over it
+const BARGE = 13;                          // ... while it speaks (0.26 s, louder too): you spoke over it
+const TAIL_MS = 400;                       // after its voice: its last syllable may still be in the room
 const MIN_VOICED = 15;                     // a turn with less than 0.3 s of voice is a cough or a click
 const MAX_FRAMES = 30 * 50;                // a turn is at most 30 s
 const SAY_CHARS = 220;                     // a sentence longer than this is said in parts
@@ -193,6 +194,12 @@ export class Talk {
   private inTurn = false;
   private floor = -60;                     // the room's noise, dB
   private holding = false;                 // push to talk: the button is held
+  // 0.130.2: talking stops its voice (hands-free) only when asked - a headset. Chrome takes only a call's audio out
+  // of the microphone, not the page's own sound: from a speaker its voice came back and stopped it in 0.3 s (chat
+  // 362), so without this it does not listen while it speaks (Stop ends its voice).
+  overTalk = false;
+  echo = "";                               // what the browser says it cancels (echoCancellation: "all" from Chrome 141)
+  private quietUntil = 0;                  // performance.now() until which its voice's tail may still be heard
   private frames = 0;
   private hearing = false;                 // a turn's words are on their way back from the Hub
   // the chat (0.130.1): read by the model before anything is said (TalkBar asks the Hub; a turn waits for it)
@@ -225,9 +232,13 @@ export class Talk {
     }
     this.ctx = new AudioContext();
     await this.ctx.resume();
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true,
-      autoGainControl: true, channelCount: 1 } });
+    // "all": the browser takes everything it plays out of the microphone, the page's voice too (Chrome 141; true
+    // elsewhere - a boolean constraint takes a non-empty string as true)
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: "all", noiseSuppression: true,
+      autoGainControl: true, channelCount: 1 } as unknown as MediaTrackConstraints });
     if (this.stopped) return this.stop();
+    const got = this.stream.getAudioTracks()[0]?.getSettings() as Record<string, unknown> | undefined;
+    this.echo = String(got?.echoCancellation ?? "");
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.resampler = new Resampler(this.ctx.sampleRate);
     const take = (x: Float32Array) => this.samples(x);
@@ -355,9 +366,16 @@ export class Talk {
       }
       return;
     }
-    // hands-free: the room's noise floor follows quiet frames down fast and up slowly
+    // hands-free: while its voice plays (and just after), the microphone may hear it - not a turn, unless talking over
+    // it was asked for (a headset)
+    const speaking = this.playing !== null;
+    if (!this.inTurn && (speaking && !this.overTalk || performance.now() < this.quietUntil)) {
+      this.loud = 0;
+      this.ring = [];
+      return;
+    }
+    // the room's noise floor follows quiet frames down fast and up slowly
     if (!this.inTurn) this.floor = db < this.floor ? db : Math.min(this.floor + 0.05, -20);
-    const speaking = this.playing !== null;           // its own voice may come back: talking over it must be louder
     const threshold = speaking ? Math.max(this.floor + 18, -40) : Math.max(this.floor + 12, -52);
     const isLoud = db > threshold;
     if (!this.inTurn) {
@@ -475,7 +493,13 @@ export class Talk {
       this.playing.onended = null;
       try { this.playing.stop(); } catch { /* already over */ }
       this.playing = null;
+      this.quietUntil = performance.now() + TAIL_MS;
     }
+  }
+
+  /** Stop: its voice ends here (the answer goes on being written in the chat). */
+  stopVoice(): void {
+    if (this.playing || this.queue.length) this.dropAnswer();
   }
 
   private enqueue(text: string) {
@@ -532,6 +556,7 @@ export class Talk {
     src.onended = () => {
       if (this.playing === src) {
         this.playing = null;
+        this.quietUntil = performance.now() + TAIL_MS;
         void this.next();
       }
     };

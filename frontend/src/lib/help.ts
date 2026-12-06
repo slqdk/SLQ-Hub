@@ -190,11 +190,11 @@ export const SECTIONS: HelpSection[] = [
         how: [
           "When Talk opens it gets the chat ready - the model loaded and the chat read - so the first answer comes "
             + "as quickly as the rest. You can start at once: what you say is sent when it is ready.",
-          "Hands-free: just talk - it sends what you said when you pause. Talk over its voice to stop it; what you "
-            + "say while it thinks is sent in place of the answer it was working on.",
+          "Hands-free: just talk - it sends what you said when you pause; what you say while it thinks is sent in "
+            + "place of the answer it was working on. It does not listen while it speaks (its own voice would come "
+            + "back into the microphone): Stop ends its voice. With a headset, turn on Talking stops it.",
           "Push to talk: hold the button - or Space, when the cursor is not in the message box - and let go to send.",
           "Choose the voice in the bar: it says a sentence in the new voice.",
-          "Use a headset: from speakers, its own voice can come back into the microphone.",
           "English only, both ways. Hearing and speaking run on the Hub's processor, so the graphics card keeps the "
             + "chat model; Words back, answer begins and first sound show what each step took.",
         ],

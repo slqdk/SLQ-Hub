@@ -3,13 +3,14 @@
  *  chat's model onto the card and the chat read - so the first thing said is answered as fast as the rest. */
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { api } from "../lib/api";
-import { Mic, MicOff, Volume2, X } from "lucide-react";
+import { Mic, MicOff, Square, Volume2, X } from "lucide-react";
 import { linkProps } from "../lib/router";
 import { Talk, talkStatus, type TalkMode, type TalkState, type TalkStatus, type TalkTimes, type TalkTurn } from "../lib/talk";
 import { Lamp, type LampState } from "./ui";
 
 const MODE_KEY = "slq.talk.mode";
 const VOICE_KEY = "slq.talk.voice";
+const OVER_KEY = "slq.talk.over";        // 0.130.2: talking stops its voice (a headset)
 
 const SAYS: Record<TalkState, [LampState, string]> = {
   starting: ["wait", "Starting the microphone"],
@@ -18,7 +19,7 @@ const SAYS: Record<TalkState, [LampState, string]> = {
   hearing: ["act", "Hearing you"],
   sending: ["act", "Getting your words"],
   thinking: ["wait", "Thinking"],
-  speaking: ["run", "Speaking - talk to stop it"],
+  speaking: ["run", "Speaking"],
 };
 
 /** Getting the chat ready (POST /hub/api/talk/ready): how far it has come. */
@@ -54,6 +55,7 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
   const [state, setState] = useState<TalkState>("starting");
   const [mode, setMode] = useState<TalkMode>(() => (stored(MODE_KEY, "hands-free") === "push" ? "push" : "hands-free"));
   const [voice, setVoice] = useState(() => stored(VOICE_KEY, ""));
+  const [overTalk, setOverTalk] = useState(() => stored(OVER_KEY, "") === "1");
   const [times, setTimes] = useState<TalkTimes>({});
   const [level, setLevel] = useState(-90);
   const [failed, setFailed] = useState("");
@@ -78,6 +80,7 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
         error: (m) => calls.current.onError(m),
         level: setLevel,
       }, mode, v);
+      talk.overTalk = overTalk;
       engine.current = talk;
       try {
         await talk.start();
@@ -149,6 +152,11 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
     store(MODE_KEY, m);
     engine.current?.setMode(m);
   };
+  const pickOverTalk = (on: boolean) => {
+    setOverTalk(on);
+    store(OVER_KEY, on ? "1" : "");
+    if (engine.current) engine.current.overTalk = on;
+  };
   const pickVoice = (v: string) => {
     setVoice(v);
     store(VOICE_KEY, v);
@@ -185,7 +193,8 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
     );
   }
   const [lamp, says] = state === "readying" ? ["wait" as LampState, GETTING[ready?.state ?? "starting"] ?? SAYS.readying[1]]
-    : mode !== "push" ? SAYS[state]
+    : mode !== "push" ? (state === "speaking" && overTalk ? ["run" as LampState, "Speaking - talk to stop it"]
+      : SAYS[state])
     : state === "listening" ? ["run" as LampState, "Hold the button and talk"]
     : state === "speaking" ? ["run" as LampState, "Speaking - hold the button to talk over it"]
     : SAYS[state];
@@ -210,6 +219,10 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
         <Lamp state={lamp} pulse={state === "listening" || state === "speaking"} />
         <span className="talk-says">{says}</span>
         <span className="talk-meter" aria-hidden="true"><span style={{ width: `${Math.round(meter * 100)}%` }} /></span>
+        {state === "speaking" && (
+          <button type="button" className="btn small talk-stop" onClick={() => engine.current?.stopVoice()}
+            title="Its voice stops here; the answer is still written in the chat"><Square size={12} /> Stop</button>
+        )}
         <div className="talk-modes" role="group" aria-label="How you talk">
           <button type="button" className={`btn small${mode === "hands-free" ? " on" : ""}`} aria-pressed={mode === "hands-free"}
             onClick={() => pickMode("hands-free")} title="It hears when you pause, and stops when you talk over it">
@@ -226,6 +239,12 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
           <Mic size={16} /> {state === "hearing" ? "Talking - let go to send" : "Hold to talk"}</button>
       )}
       <div className="talk-row small">
+        {mode === "hands-free" && (
+          <button type="button" className={`btn small${overTalk ? " on" : ""}`} aria-pressed={overTalk}
+            onClick={() => pickOverTalk(!overTalk)}
+            title="With a headset: talking stops its voice. From a speaker its own voice would stop it, so it does not listen while it speaks - use Stop">
+            {overTalk ? "Talking stops it: on" : "Talking stops it: off"}</button>
+        )}
         {status?.voice && (
           <label className="talk-voice"><Volume2 size={14} /> Voice
             <select value={voice} onChange={(e) => pickVoice(e.target.value)}>
@@ -238,7 +257,9 @@ export function TalkBar({ engine, chatId, onHeard, onClose, onError, first }: {
         </span>
       </div>
       {readyNote && <div className="small faint">{readyNote}</div>}
-      <div className="small faint">English. A headset keeps its own voice out of the microphone.</div>
+      <div className="small faint">English. {mode === "push" ? "Pressing the button stops its voice."
+        : overTalk ? "Talking stops its voice - with a headset; from a speaker its own voice would stop it."
+        : "It does not listen while it speaks (Stop ends its voice). With a headset, turn on Talking stops it."}</div>
     </div>
   );
 }

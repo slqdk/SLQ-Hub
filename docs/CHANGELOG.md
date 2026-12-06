@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.130.2 - 2026-12-06
+
+- Talk speaks its answers from a speaker too: hands-free no longer listens
+  while its voice plays, so its own voice coming back into the microphone no
+  longer stops it after a fraction of a second. **Stop** in the bar ends its
+  voice. With a headset, "Talking stops it" lets you stop it by talking.
+
 ## 0.130.1 - 2026-12-06
 
 - Talk gets the chat ready when it opens: the chat's model is loaded and

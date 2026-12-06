@@ -4,7 +4,19 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.1)
+## Next session - start here (written 2026-12-06, at 0.130.2)
+
+**0.130.2 (2026-12-06): Talk speaks from a speaker - pushed, not yet installed.** Chat 362 (0.130.1 installed): the
+speed is fixed - "Good morning" answered in 1 s with 16,040 of 16,053 tokens cached, slot 1 took the title, a news turn
+with two tools in 11 s (49,103 of 50,845 cached) - but "jeg syntes ikke den snakker til mig". Diagnosis (asked him to
+confirm with Push to talk; not confirmed yet): from a speaker its voice comes back into the microphone - Chrome cancels
+only RTCPeerConnection audio, not the page's own Web Audio - and hands-free counted it as talking over it and stopped
+the voice in ~0.3 s; the answer stayed written. Built (DESIGN "Talk", "Its own voice"): hands-free ignores the
+microphone while its voice plays and 0.4 s after; Stop in the bar; "Talking stops it" (off by default) for a headset;
+`echoCancellation: "all"` asked for. Seen in the dev server with a looping microphone: off - the whole answer said
+over the room's speech, then listening again; on - talking stops it. **Not verified**: that he now hears it on his
+phone (if it is still silent or very quiet there, Android may route a page's sound to the earpiece while an
+echo-cancelled microphone is open - measure with the voice sample in the bar); what `echo` his Chrome reports.
 
 **0.130.1 (2026-12-06): Talk's first answer, and every new chat's - pushed, not yet installed.** Søren, after
 installing 0.130.0: "Jeg syntes den tænker for længe". His exports, chat 360 (Talk) and chat 361: (1) ComfyUI had the

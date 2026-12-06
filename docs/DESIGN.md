@@ -3464,8 +3464,19 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   turn, and a turn with no words leaves the answer to be said. Words heard
   become the next message, which the chat page sends in place of the turn at
   work (Stop, then the message). While someone talks, nothing is played; the
-  answer's sentences wait. Talking over its voice stops the voice at once (the
-  louder threshold, 0.26 s), and the answer goes on being written in the chat.
+  answer's sentences wait.
+- **Its own voice (0.130.2).** Chat 362 on Søren's phone: the answers came in a
+  second but were not said. Chrome takes only a call's audio (RTCPeerConnection)
+  out of an echo-cancelled microphone, not what the page plays - so from a
+  speaker its voice came back, counted as talking over it, and stopped itself in
+  0.3 s (the answer still written). Now hands-free does not listen while its
+  voice plays, nor for 0.4 s after (the tail in the room); **Stop** in the bar
+  ends the voice. "Talking stops it" (kept in the browser, off by default) turns
+  talking over it back on, for a headset: louder than the room (18 dB) for
+  0.26 s stops the voice, and the answer goes on being written in the chat. The
+  microphone asks for `echoCancellation: "all"` (Chrome 141: everything the
+  browser plays, the page's own sound too; a plain true elsewhere) and keeps
+  what the browser says it applied (`echo`), not yet shown or used.
 - **The ear's loops.** Moonshine, like Whisper, can loop on unclear sound
   until its token limit (chat 360: "I don't know what to say." six times from
   one turn): `unloop()` keeps a phrase of up to 12 words said three or more
