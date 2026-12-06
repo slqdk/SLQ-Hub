@@ -180,7 +180,8 @@ try:
     meta = json.load(open(path, encoding="utf-8"))
 except (OSError, ValueError):
     meta = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-meta["samples"] = [s for s in meta.get("samples") or [] if not str(s.get("model", "")).startswith("haru-4b")]
+# this type's earlier run gives way; another type's stays beside it, to be compared (Søren: "Prøv F16 først")
+meta["samples"] = [s for s in meta.get("samples") or [] if s.get("model") != f"haru-4b:{kind}"]
 how = "speaking first, to silence" if first else "listening to your recording"
 meta["samples"].append({"file": name, "model": f"haru-4b:{kind}", "text": text[:400] or "(said nothing)",
                         "name": f"Haru-4B ({kind.upper()}), speech.cpp on Vulkan - {how}",

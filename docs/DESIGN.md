@@ -3521,6 +3521,10 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   through the scheduler for a conversation, as training does - and Talk a
   Haru mode beside the cascade. Haru is a base model: it talks, it does not
   answer questions or use tools; English (nine languages, no Danish).
+  Measured on the VM (0.130.6): RADV on NAVI31, Q8_0 loaded in 2.29 s, 20 s
+  of conversation in 7.0 s - RTFx 2.86, ~47 ms a step. Søren's answers: hear
+  F16 first; the chat keeps both sides (Moonshine writes his, Haru's text
+  its own); the model's own voice.
 
 ### Video (0.19.0)
 

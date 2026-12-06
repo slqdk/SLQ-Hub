@@ -4,7 +4,19 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.6)
+## Next session - start here (written 2026-12-06, at 0.130.7)
+
+**0.130.7 (2026-12-06): Haru-4B keeps up on the card - F16 to be heard next; the test keeps both.** Søren ran
+`tools/haru-test.sh` (0.130.6) on the VM: RADV saw "AMD Radeon RX 7900 XTX (RADV NAVI31)" (Mesa 25.2.8, beside
+llvmpipe); speech.cpp's devices: Vulkan0, 25.8 GB, 25.7 GB free with llm/ComfyUI/trainer stopped; haru-4b:q8_0
+fetched in 81 s at 82 MB/s, SHA-256 checked, loaded on Vulkan0 in 2.29 s; 20.13 s of audio in 151 frames computed
+in 7.046 s, RTFx 2.86 - about 47 ms a step against 133 (the RTX 2080's 34 in speech.cpp's own measurement); what it
+said, speaking first into silence, rambled (a base model with nothing to answer). The average says nothing of single
+late steps: a live conversation will. The services came back. His answers to what Talk should do with it: "Prøv F16
+først" (hear F16 against Q8_0 before building), "Begge sider" (the chat keeps both sides - Moonshine writes his,
+Haru's text its own), "Modellens egen" (no voice clip). 0.130.7: the test's sample replaces only its own type's
+(haru-4b:q8_0 or haru-4b:f16), so the two stand side by side in Settings -> Assistant -> Sound. Next: his ears on
+F16 vs Q8_0, then the Haru mode in Talk as DESIGN ("Haru-4B, measured first") plans it, with both sides kept.
 
 **0.130.6 (2026-12-06): a test of Haru-4B on the card - pushed, not yet run.** Chat 368 (0.130.4, Talk): "Hello, how
 are you?" answered in 2 s, 16,282 of 16,298 tokens cached - Talk with Gemma 4 31B works as 0.130.1 meant. Then

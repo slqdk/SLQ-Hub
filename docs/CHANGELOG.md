@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.130.7 - 2026-12-06
+
+- `tools/haru-test.sh`: a run with F16 no longer hides the Q8_0 sample -
+  each kind keeps its own in Settings -> Assistant -> Sound, so the two can
+  be heard side by side.
+
 ## 0.130.6 - 2026-12-06
 
 - `tools/haru-test.sh`: tries Haru-4B, the small model that listens and
