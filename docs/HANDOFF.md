@@ -19,8 +19,12 @@ the whole page in headless Chrome against the dev server with a fake microphone 
 answer's four sentences said in order, two fetched ahead), talking over the answer (a looping microphone), push to
 talk with the button and with Space, a new chat from the home page, the voice list and its sample, at 1280 and 390 px.
 Found that way: an AudioWorklet that nothing pulls never runs, and the first resampler read one sample before each
-block (NaN) - both fixed. **Not verified on the VM**: the speeds on the 5950X (`selftest --speech` reports them),
-the latency of a whole turn with Gemma 4 31B at Quick, echo and talking over the answer with speakers instead of a
+block (NaN) - both fixed. **Installed 2026-12-06; `selftest --speech` on the VM** (10 threads of the 5950X): Pocket 3.5 s
+of speech in 1.43 s (RTF 0.41), Moonshine Small heard 3.5 s in 0.78 s, correctly. For comparison, measured in the
+sandbox the same morning: Pocket RTF 0.43-0.45 at both 1 and 2 threads (its speed is in the steps, not the arithmetic),
+the ear 3.9 s in 0.51 s on 2 threads and 0.85 s on 1 - faster on 2 slow Xeon threads than on the VM's 10. So Talk's
+models may run faster on fewer threads there: measure 1/2/4/10 on the VM before changing it. **Not verified on the
+VM**: the latency of a whole turn with Gemma 4 31B at Quick, echo and talking over the answer with speakers instead of a
 headset (thresholds: 12 dB over the room's floor to start a turn, 18 dB while it answers), his microphone's level,
 Android Chrome and Firefox/Safari (Firefox's MediaStream rates, Safari's AudioContext without a click are untried).
 To try it: download Moonshine Streaming Small and Pocket TTS (Settings -> Models -> Sound, music and speech), update
