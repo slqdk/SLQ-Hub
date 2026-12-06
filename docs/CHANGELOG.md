@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.131.0 - 2026-12-06
+
+- Talk with Haru: in a chat's Talk bar, choose **Haru** and press **Call
+  Haru** for a voice conversation with Haru-4B - a model that listens and
+  speaks at the same time, so you can talk over it and it says "mm-hm"
+  while you talk. It runs on the graphics card (speech.cpp through Vulkan, in
+  a new container), has the whole card while you talk, and speaks English.
+  Hang up, and the chat keeps the conversation - both sides - as one
+  message, which the chat's model reads afterwards. Haru's card (who Haru
+  is, how you know each other, where you talk) can be changed in the bar.
+  Download Haru-4B F16 (or Q8_0) under Settings -> Models -> Sound, music
+  and speech; the files the Haru test fetched are used as they are. Use
+  headphones.
+- An update gives the Haru files the test fetched (as root) to the Hub, so
+  Settings -> Models can delete them.
+
 ## 0.130.7 - 2026-12-06
 
 - `tools/haru-test.sh`: a run with F16 no longer hides the Q8_0 sample -

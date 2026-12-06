@@ -14,7 +14,10 @@ export interface TalkTimes {
   firstSound?: number;     // the first sentence playing
 }
 export interface TalkStatus { ready: boolean; missing: string[]; ear: { id: string; name: string } | null;
-  voice: { id: string; name: string; voices: string[] } | null }
+  voice: { id: string; name: string; voices: string[] } | null;
+  /** Talk with Haru (0.131.0): its models and whether one is downloaded, and Haru's card as the Hub has it. */
+  haru?: { ready: boolean; missing: string; models: { id: string; name: string; installed: boolean }[];
+    card: { name: string; gender: "female" | "male"; persona: string; relationship: string; situation: string } } }
 /** A turn heard: when it ended (performance.now) and what its words took - carried to a new chat's page. */
 export interface TalkTurn { ended: number; times: TalkTimes }
 
@@ -41,7 +44,7 @@ const SAY_FIRST = 100;                     // ... the answer's first one sooner:
 
 /** The worklet that hands the microphone's samples to the page (an AudioWorklet from a Blob; a ScriptProcessor
  *  where that is refused). */
-const WORKLET = `class SlqTalk extends AudioWorkletProcessor {
+export const WORKLET = `class SlqTalk extends AudioWorkletProcessor {
   process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
 }
 registerProcessor("slq-talk", SlqTalk);`;
@@ -64,18 +67,18 @@ export function lowpassTaps(rate: number, cutoff = 7000, n = 63): Float32Array {
   return t;
 }
 
-/** The microphone's samples at its own rate, as 16 kHz samples: filtered, then read in between (linearly). Fed block
- *  by block; what one block leaves over is used with the next. */
+/** The microphone's samples at its own rate, as 16 kHz samples (or `target`'s: Haru takes 24 kHz, 0.131.0): filtered,
+ *  then read in between (linearly). Fed block by block; what one block leaves over is used with the next. */
 export class Resampler {
   private step: number;
   private taps: Float32Array;
   private hist: Float32Array;              // the last samples before this block, for the filter
   private last = 0;                        // the previous block's last filtered sample
-  private pos = 0;                         // where the next 16 kHz sample is, in this block (-1 to 0: before it)
+  private pos = 0;                         // where the next output sample is, in this block (-1 to 0: before it)
 
-  constructor(rate: number) {
-    this.step = rate / RATE;
-    this.taps = rate > RATE ? lowpassTaps(rate) : new Float32Array([1]);
+  constructor(rate: number, target = RATE) {
+    this.step = rate / target;
+    this.taps = rate > target ? lowpassTaps(rate, 7000 * target / RATE) : new Float32Array([1]);
     this.hist = new Float32Array(this.taps.length - 1);
   }
 

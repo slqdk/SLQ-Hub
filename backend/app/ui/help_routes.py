@@ -10,6 +10,7 @@ from ..agent import gitserver, internet
 from ..agent.loop import local_target
 from ..agent.tools import webapp as webapp_tool
 from ..agent.tools import windows as windows_tool
+from ..audio.haru import haru_models
 from ..state import get_hub
 
 router = APIRouter()
@@ -66,7 +67,8 @@ async def capabilities(hub, user) -> dict:
                    "edit": bool(images and images.installed("edit")),
                    "cutout": bool(images and images.available("qwen-image-2.1"))},
         "sound": {**{a: bool(audio and audio.available(a)) for a in SOUND},
-                  "talk": bool(audio and audio.available("hear") and audio.available("talk"))},   # 0.130.0
+                  "talk": bool(audio and audio.available("hear") and audio.available("talk")),    # 0.130.0
+                  "haru": not member and any(hub.catalog.installed(e) for e in haru_models(hub.catalog))},  # 0.131.0
         "video": {a: bool(video and video.available(a)) for a in VIDEO},
         "model3d": bool(hub.extras.get("model3d") and hub.extras["model3d"].available()),
         "workflows": 0 if member or hub.extras.get("workflows") is None else len(hub.extras["workflows"].list()),

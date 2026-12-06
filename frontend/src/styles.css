@@ -1664,3 +1664,29 @@ div.tests-result-head { cursor: default; }
 .talk-voice select { padding: 2px 6px; }
 .talk-times { margin-left: auto; }
 .msg-note svg { vertical-align: -2px; }
+
+/* ------------------------------------------------------------ Talk with Haru (0.131.0) */
+.talk-modes.talk-with { margin-left: 0; }
+.haru-clock { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-2); }
+.haru-actions { display: flex; gap: 6px; margin-left: auto; }
+.haru-hangup { border-color: var(--fault); color: var(--fault); }
+.haru-card { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 8px 0 2px; }
+.haru-card label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--ink-2); }
+.haru-card label.wide, .haru-card .row { grid-column: 1 / -1; }
+.haru-card input, .haru-card select, .haru-card textarea { font: inherit; font-size: 13.5px; padding: 4px 7px;
+  border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); color: var(--ink); }
+.haru-card .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.haru-lines { display: flex; flex-direction: column; gap: 3px; max-height: 9.5em; overflow-y: auto; font-size: 13.5px;
+  padding: 6px 8px; border-radius: 8px; background: var(--sheet); border: 1px solid var(--rule-2); }
+.haru-line.user { color: var(--ink-2); }
+.haru-line b { font-family: var(--font-plate); font-weight: 600; margin-right: 4px; }
+.talk-failed { color: var(--fault); }
+.msg-dialogue { align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); }
+.dialogue-lines { display: flex; flex-direction: column; gap: 4px; }
+.dialogue-line { display: flex; gap: 8px; align-items: baseline; }
+.dialogue-line .who { flex: none; min-width: 3.2em; font-family: var(--font-plate); font-weight: 600; font-size: 12.5px;
+  color: var(--ink-3); }
+.dialogue-line .said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dialogue-line.user .said { color: var(--ink-2); }
+.msg-dialogue .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

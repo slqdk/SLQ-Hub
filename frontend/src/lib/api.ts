@@ -133,7 +133,12 @@ export type Block =
       artifacts?: string[]; seconds?: number; changed?: string[]; error?: string; wrapped?: "steps" | "time";
       limit?: string }
   /** The user's answers to a chosen skill's questions (0.43.0), sent with the message. */
-  | AnswersBlock;
+  | AnswersBlock
+  /** A voice conversation with Haru (0.131.0): both sides, kept as one message of the user's. */
+  | DialogueBlock;
+
+export interface DialogueBlock { type: "dialogue"; with: string; model: string; model_id: string; seconds: number;
+  ended: string; heard: boolean; lines: { who: "user" | "haru"; text: string; at: number }[] }
 
 export interface AnswerItem { q: string; a: string[] }
 export interface AnswersBlock { type: "answers"; skill: string; title: string; items: AnswerItem[] }
@@ -363,7 +368,7 @@ export interface ModelEntry { id: string; name: string; name_card?: string; desc
   own_files?: number;
   custom?: boolean; family?: string; abilities?: string[]; sdxl?: SdxlSettings; architecture?: string;
   /** Sound models: where they run (the card through ComfyUI, or the CPU speech service) and what they speak. */
-  engine?: "comfy" | "speech"; languages?: string[];
+  engine?: "comfy" | "speech" | "dialogue"; languages?: string[];
   /** Sampling per mode (instruct = without thinking): the card's, the family's, or set in Settings (sampling_own). */
   sampling?: Partial<Record<"instruct" | "thinking", Sampling>>; sampling_card?: Partial<Record<"instruct" | "thinking", Sampling>>;
   sampling_own?: boolean; thinking_mode?: "on" | "off";

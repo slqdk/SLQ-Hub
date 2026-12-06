@@ -56,6 +56,8 @@ class Env:
     speech_models: str = "/models"     # the models folder as the speech service sees it
     trainer_url: str = "http://trainer:7300"    # the LoRA trainer (0.50.0; compose profile "training")
     trainer_root: str = "/training"    # data/training as the trainer sees it
+    dialogue_url: str = "http://dialogue:7400"            # Talk with Haru (0.131.0): the dialogue container's supervisor
+    dialogue_ws: str = "ws://dialogue:7401/v1/dialogue"   # ... and speech.cpp's conversations there
 
     @property
     def db_path(self) -> Path:
@@ -127,6 +129,8 @@ def load_env() -> Env:
         speech_models=e.get("HUB_SPEECH_MODELS", "/models").rstrip("/") or "/models",
         trainer_url=e.get("HUB_TRAINER_URL", "http://trainer:7300").rstrip("/"),
         trainer_root=e.get("HUB_TRAINER_ROOT", "/training").rstrip("/") or "/training",
+        dialogue_url=e.get("HUB_DIALOGUE_URL", "http://dialogue:7400").rstrip("/"),
+        dialogue_ws=e.get("HUB_DIALOGUE_WS", "ws://dialogue:7401/v1/dialogue"),
     )
 
 

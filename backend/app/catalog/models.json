@@ -415,6 +415,32 @@
       ]
     },
     {
+      "id": "haru-4b-f16",
+      "name": "Haru-4B F16 (Talk with Haru, English)",
+      "description": "A voice conversation in Talk with a model that listens and speaks at the same time: you can talk over it, and it says \"mm-hm\" while you talk (higurashi-ai's Haru-4B, run by speech.cpp on the card through Vulkan). Every 133 ms it hears a frame and answers with one; a step took 31 ms on this card (measured), so it keeps up four times over. A base model that chats, not an assistant: no tools, no facts to rely on, and it may drift into another language. English and eight other languages, not Danish. While you talk with it, it has the whole card: the chat's model is loaded again afterwards. F16, the closest to the official model. Apache 2.0.",
+      "default": false,
+      "engine": "dialogue",
+      "family": "haru",
+      "abilities": ["dialogue"],
+      "languages": ["en", "de", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+      "files": [
+        {"repo": "sakasegawa/Haru-4B-GGUF", "path": "Haru-4B-F16.gguf", "dest": "speechcpp/sakasegawa--Haru-4B-GGUF/fc026182f7bbfaa0400b2d44358a5e9e327b957f/Haru-4B-F16.gguf", "size": 10561406688, "role": "model", "url": "https://huggingface.co/sakasegawa/Haru-4B-GGUF/resolve/fc026182f7bbfaa0400b2d44358a5e9e327b957f/Haru-4B-F16.gguf?download=true"}
+      ]
+    },
+    {
+      "id": "haru-4b-q8",
+      "name": "Haru-4B Q8_0 (Talk with Haru, English)",
+      "description": "Haru-4B in 8 bits, for Talk with Haru: the same conversation in 6.6 GB instead of 10.6. On this card a step took 47 ms of its 133 (measured) - F16 is both closer to the official model and quicker here, so Q8_0 is only worth it for its different sound or the disk space. Apache 2.0.",
+      "default": false,
+      "engine": "dialogue",
+      "family": "haru",
+      "abilities": ["dialogue"],
+      "languages": ["en", "de", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+      "files": [
+        {"repo": "sakasegawa/Haru-4B-GGUF", "path": "Haru-4B-Q8_0.gguf", "dest": "speechcpp/sakasegawa--Haru-4B-GGUF/fc026182f7bbfaa0400b2d44358a5e9e327b957f/Haru-4B-Q8_0.gguf", "size": 6623102720, "role": "model", "url": "https://huggingface.co/sakasegawa/Haru-4B-GGUF/resolve/fc026182f7bbfaa0400b2d44358a5e9e327b957f/Haru-4B-Q8_0.gguf?download=true"}
+      ]
+    },
+    {
       "id": "ace-step-1.5-xl-turbo",
       "name": "ACE-Step 1.5 XL Turbo",
       "description": "Songs with vocals from your lyrics, or instrumentals, 10 s to 5 minutes, in 50+ languages (best in English; Danish works but is less polished). A 4B planner lays out the song and a 4B diffusion model renders it in 8 steps; about 20 GB of VRAM. MIT licence.",

@@ -179,6 +179,26 @@ SPOKEN = ("(Said aloud in a voice conversation and heard by speech recognition -
           "for more.)")
 
 
+def dialogue_text(b: dict) -> str:
+    """Talk with Haru (0.131.0): a voice conversation the user had in the chat with Haru - another model's words, not
+    the chat model's own - as the chat's model reads it: a transcript."""
+    name = b.get("with") or "Haru"
+    heard = ("the user's words were heard by speech recognition and may be misheard" if b.get("heard")
+             else "the user's side was not heard (no speech recognition was downloaded)")
+    lines = [f"{'User' if ln.get('who') == 'user' else name}: {ln.get('text', '')}" for ln in b.get("lines") or []]
+    return (f"(The user talked with {name} by voice in this chat - {b.get('model') or 'a speech-to-speech model'}, a "
+            f"separate model that listens and speaks at once, not you. The transcript; {heard}:)\n" + "\n".join(lines))
+
+
+def _merged(a: dict, b: dict) -> dict:
+    """Two user messages as one."""
+    def parts(c):
+        return [{"type": "text", "text": c}] if isinstance(c, str) else list(c)
+    if isinstance(a["content"], str) and isinstance(b["content"], str):
+        return {"role": "user", "content": a["content"] + "\n\n" + b["content"]}
+    return {"role": "user", "content": parts(a["content"]) + parts(b["content"])}
+
+
 def to_model_messages(rows: list[dict], current_run: str | None = None, keep_images_from: int = 0,
                       vision: bool = True, keep_results_from: int = 0, task: bool = False) -> list[dict]:
     """Stored rows -> OpenAI-format messages. Images older than message id
@@ -192,6 +212,7 @@ def to_model_messages(rows: list[dict], current_run: str | None = None, keep_ima
     pending_images: list[dict] = []
     open_calls: list[str] = []
     answered = {rows[i]["id"] for i in range(len(rows) - 1) if rows[i + 1]["role"] == "assistant"}
+    talked = -1                       # out's index of a conversation with Haru: the user's next message joins it
 
     def flush():
         for cid in open_calls:
@@ -262,6 +283,8 @@ def to_model_messages(rows: list[dict], current_run: str | None = None, keep_ima
                     from .review import review_text       # (in its own turn, rebuilt after condensing: still the task)
                     now = bool(current_run) and r.get("run_id") == current_run and b.get("verdict") == "problems"
                     parts.append({"type": "text", "text": review_text(b, now=now)})
+                elif t == "dialogue":                     # Talk with Haru (0.131.0): both sides, as a transcript
+                    parts.append({"type": "text", "text": dialogue_text(b)})
             parts = docs + parts
             if not parts:
                 continue
@@ -272,9 +295,17 @@ def to_model_messages(rows: list[dict], current_run: str | None = None, keep_ima
                 else:
                     parts.insert(0, {"type": "text", "text": stamp})
             if all(p["type"] == "text" for p in parts):
-                out.append({"role": "user", "content": "\n\n".join(p["text"] for p in parts)})
+                msg = {"role": "user", "content": "\n\n".join(p["text"] for p in parts)}
             else:
-                out.append({"role": "user", "content": parts})
+                msg = {"role": "user", "content": parts}
+            # A conversation with Haru is a message of the user's with no answer of the chat's model: the user's next
+            # message joins it, so that no two user messages follow each other (a chat template may refuse that).
+            if talked == len(out) - 1 and talked >= 0:
+                out[talked] = _merged(out[talked], msg)
+            else:
+                out.append(msg)
+            if any(b.get("type") == "dialogue" for b in blocks):
+                talked = len(out) - 1
         elif role == "assistant":
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
             msg: dict = {"role": "assistant", "content": text}

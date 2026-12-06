@@ -89,14 +89,18 @@ def speakable(text: str) -> str:
 
 @router.get("/hub/api/talk")
 async def status(request: Request):
-    """Whether Talk can run here: its ear and voice, the voices, and what to download when they are missing."""
+    """Whether Talk can run here: its ear and voice, the voices, and what to download when they are missing - and
+    Talk with Haru's models (0.131.0, app/audio/haru.py), which need no voice (Haru speaks itself) and use the ear
+    only for the user's side of the transcript."""
+    from .haru import haru_status
     pipe = _pipe(request)
     ear, voice = ear_of(pipe), voice_of(pipe)
     missing = [why for why, have in ((NO_EAR, ear), (NO_VOICE, voice)) if not have]
     return {"ready": not missing, "missing": missing,
             "ear": {"id": ear["id"], "name": ear.get("name") or ear["id"]} if ear else None,
             "voice": {"id": voice["id"], "name": voice.get("name") or voice["id"], "voices": voices_of(voice)}
-            if voice else None}
+            if voice else None,
+            "haru": haru_status(get_hub(request))}
 
 
 # ------------------------------------------------------------ getting ready (0.130.1)

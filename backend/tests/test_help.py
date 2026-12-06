@@ -20,7 +20,7 @@ async def test_the_owner_learns_what_works_here(signed_in, app, fakes):
     assert (h["member"], h["code"], h["memory"], h["projects"], h["windows"], h["browser"], h["internet_asks"]) == \
         (False, True, True, True, False, False, False)
     assert h["images"] == {"generate": True, "edit": True, "cutout": True}         # Qwen-Image 2.1 (conftest)
-    assert h["sound"] == dict.fromkeys(("speech", "music", "sound", "voice", "separate", "talk"), False)
+    assert h["sound"] == dict.fromkeys(("speech", "music", "sound", "voice", "separate", "talk", "haru"), False)
     assert h["video"] == {"t2v": False, "i2v": False, "flf2v": False}
     assert h["handover"] is True                                                   # Qwen3.8 27B by default
     assert h["libraries"] is True and h["mcp"] == 0
@@ -38,6 +38,8 @@ async def test_the_owner_learns_what_works_here(signed_in, app, fakes):
     assert (await signed_in.get("/hub/api/help")).json()["sound"]["talk"] is False
     install(app, "pocket-tts-en")
     assert (await signed_in.get("/hub/api/help")).json()["sound"]["talk"] is True
+    install(app, "haru-4b-q8")                                 # 0.131.0: Talk with Haru, either of its types
+    assert (await signed_in.get("/hub/api/help")).json()["sound"]["haru"] is True
     assert (h["windows"], h["browser"], h["internet_asks"], h["handover"]) == (True, True, True, False)
 
 
@@ -81,7 +83,7 @@ async def test_every_need_in_the_help_is_answered(signed_in):
     text = _help_text()
     union = re.search(r"export type Need = ([^;]+);", text).group(1)
     needs = re.findall(r'"([a-z.0-9]+)"', union)
-    assert len(needs) == 21                                      # 0.130.0: sound.talk
+    assert len(needs) == 22                                      # 0.130.0: sound.talk; 0.131.0: sound.haru
     h = (await signed_in.get("/hub/api/help")).json()
     for n in needs:
         group, _, key = n.partition(".")

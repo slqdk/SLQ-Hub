@@ -79,13 +79,18 @@ ENV_FILE = HUB_ROOT / ".env"
 COMPOSE = ROOT / "deploy" / "docker-compose.yml"
 OVERRIDE = HUB_ROOT / "docker-compose.override.yml"
 PROJECT = "slq-hub"
-BUILT = ("hub", "llm", "comfyui", "sandbox", "speech", "trainer")  # services with their own image (trainer: optional)
+BUILT = ("hub", "llm", "comfyui", "sandbox", "speech", "trainer",  # services with their own image (trainer: optional)
+         "dialogue")
 # Folders the services mount, made (owned by uid 1000, the containers' user) before they start: Docker would
 # create a missing one as root, and the Hub could not download into it.
 FOLDERS = ("data", "models/llm", "models/comfy", "models/speech", "comfy/input", "comfy/output", "comfy/user",
            "windows/storage", "windows/oem", "windows/shared", "data/training", "models/hf", "models/comfy/checkpoints",
            "data/logs/comfyui",   # ComfyUI's log (0.77.0), written by its container, read by the Hub
-           "data/git")            # the Hub's copies of GitHub repositories (0.81.0), the sandbox's /hub-git
+           "data/git",            # the Hub's copies of GitHub repositories (0.81.0), the sandbox's /hub-git
+           "models/speechcpp")    # Talk with Haru (0.131.0): speech.cpp's model folder, the dialogue container's
+# Folders whose files must all be the Hub's (uid 1000), so that Settings -> Models can delete them: tools/haru-test.sh
+# (0.130.6) fetched Haru-4B into models/speechcpp as root, and the Hub now keeps it there (0.131.0).
+OWNED = ("models/speechcpp",)
 KEEP = 3
 TIMEOUT = 300
 # 2026-11-05: the build and the backup, as root, wrote into the 5% of the disk ext4 keeps for root. The Hub, which is uid
@@ -844,6 +849,27 @@ def ensure_folders(root: Path = HUB_ROOT) -> list[str]:
     return made
 
 
+def own_folders(root: Path = HUB_ROOT, owned=OWNED) -> list[str]:
+    """Give uid 1000 the files in OWNED that another user owns (see OWNED); returns the folders it changed."""
+    changed = []
+    for rel in owned:
+        top = root / rel
+        if not top.is_dir():
+            continue
+        found = False
+        for q in [top, *top.rglob("*")]:
+            try:
+                st = q.lstat()
+                if st.st_uid != 1000 or st.st_gid != 1000:
+                    os.lchown(q, 1000, 1000)
+                    found = True
+            except OSError:
+                pass
+        if found:
+            changed.append(rel)
+    return changed
+
+
 def ensure_windows_password(path: Path | None = None) -> str | None:
     """With the Windows container's profile on (COMPOSE_PROFILES=windows, 0.39.0) and no WINDOWS_PASSWORD in .env,
     write a random one there - Windows would otherwise get dockur's default password, with RDP open to the LAN.
@@ -922,7 +948,7 @@ def sync_firewall(files=FIREWALL, systemctl: str = "systemctl") -> str:
     return ("updated " + ", ".join(changed) + " and applied" if changed else "applied")
 
 
-MODELS = ("llm", "comfyui", "speech")
+MODELS = ("llm", "comfyui", "speech", "dialogue")
 WAY_OUT = ("import socket\n"
            "s = socket.socket()\n"
            "s.settimeout(4)\n"
@@ -1209,6 +1235,9 @@ def _finish_update(args, state: dict) -> int:
     made = ensure_folders()
     if made:
         out.ok("Folders: made " + ", ".join(made))
+    owned = own_folders()
+    if owned:
+        out.ok("Folders: given to uid 1000 (the Hub can delete what is in them) - " + ", ".join(owned))
     compose("up", "-d", "--remove-orphans", capture=False, check=True)
     if wait_healthy(args.timeout):
         fw = sync_firewall()

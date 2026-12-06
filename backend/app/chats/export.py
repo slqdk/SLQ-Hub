@@ -274,6 +274,15 @@ def transcript(chat: dict, project: dict | None, rows: list[dict], runs: list[di
                     out += [f"*(pressed Continue{' in the cloud' if b.get('cloud') else ''}: {why})*", ""]
                 elif t == "handover":
                     out += [f"*(continued from the chat \"{b.get('title') or ''}\")*", ""]
+                elif t == "dialogue":                     # Talk with Haru (0.131.0): both sides
+                    name = b.get("with") or "Haru"
+                    out += [f"*(a voice conversation with {name} - {b.get('model')}, {b.get('seconds')} s, ended: "
+                            f"{b.get('ended') or '?'}"
+                            + ("" if b.get("heard") else "; your side was not heard - no speech recognition") + ")*", ""]
+                    for ln in b.get("lines") or []:
+                        who = "You" if ln.get("who") == "user" else name
+                        out += [f"- **{who}** ({float(ln.get('at') or 0):.1f} s): {ln.get('text', '')}"]
+                    out.append("")
             continue
         if row.get("run_id") != section or section is None:
             close_section()

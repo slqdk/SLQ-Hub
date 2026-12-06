@@ -779,3 +779,33 @@ def test_an_update_whose_build_was_stopped_for_the_disk_stops_nothing(hu, monkey
         hu.finish_update(args(now=True), dict(STATE))
     assert undone(hu) and ("compose", "stop") not in hu.calls and not [c for c in hu.calls if c[0] == "backup"]
     assert ["docker", "image", "prune", "-f"] in pruned and not hu.lock_file().exists()
+
+
+def test_the_dialogue_service_comes_with_an_update(hu, tmp_path, monkeypatch):
+    """Talk with Haru (0.131.0): the dialogue container has its own image, mounts models/speechcpp (made as the
+    Hub's before it starts), and its way out is tried like the other model containers'. The haru test (0.130.6)
+    fetched Haru-4B there as root: an update gives the files to uid 1000, so Settings -> Models can delete them."""
+    assert "dialogue" in hu.BUILT and "models/speechcpp" in hu.FOLDERS and "dialogue" in hu.MODELS
+    text = hu.COMPOSE.read_text(encoding="utf-8")
+    assert hu.build_paths(hu.build_block(text, "dialogue")) == ["services/dialogue"]
+    root = tmp_path / "root"
+    files = [root / "models" / "speechcpp" / "repo" / "rev" / "Haru-4B-F16.gguf"]
+    files[0].parent.mkdir(parents=True)
+    files[0].write_bytes(b"GGUF")
+    (root / "models" / "llm").mkdir()
+    owned = {}
+    monkeypatch.setattr(hu.os, "lchown", lambda p, uid, gid: owned.__setitem__(str(p), (uid, gid)))
+    real = Path.lstat
+
+    def lstat(self):
+        st = real(self)
+        if str(self) in owned:                       # what lchown gave away
+            return type("S", (), {"st_uid": 1000, "st_gid": 1000})()
+        return type("S", (), {"st_uid": 0, "st_gid": 0, "st_mode": st.st_mode})()
+    monkeypatch.setattr(Path, "lstat", lstat)
+    assert hu.own_folders(root) == ["models/speechcpp"]
+    top = root / "models" / "speechcpp"
+    assert set(owned) == {str(p) for p in (top, top / "repo", top / "repo" / "rev", files[0])}
+    assert set(owned.values()) == {(1000, 1000)}
+    assert hu.own_folders(root) == []                # the second time: nothing to do
+    assert hu.own_folders(tmp_path / "nowhere") == []

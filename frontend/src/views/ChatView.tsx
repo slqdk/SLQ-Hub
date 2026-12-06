@@ -1,8 +1,8 @@
 // A chat: history, the live turn, and the composer.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { Archive, ArchiveRestore, Box, Cloud, Copy, Download, FileText, FolderInput, FolderOpen, Menu, MessageSquarePlus, Mic, MoreHorizontal, NotebookPen, Pencil, RotateCcw, ShieldCheck, Sparkles, Square, Trash2, Volume2 } from "lucide-react";
+import { Archive, ArchiveRestore, Box, Cloud, Copy, Download, FileText, FolderInput, FolderOpen, Menu, MessageSquarePlus, Mic, MoreHorizontal, NotebookPen, Pencil, Phone, RotateCcw, ShieldCheck, Sparkles, Square, Trash2, Volume2 } from "lucide-react";
 import { archiveWithUndo, unarchive } from "../lib/archive";
-import { api, mediaUrl, runInTab, type ArtifactRef, type Block, type ChatData, type ChatSettings, type Library, type Message, type ModelEntry, type ProducedFile, type RunEvent, type RunRecord, type Settings, type Lora, type LoraList, type Skill, type Upload, type AnswersBlock, answeredIn } from "../lib/api";
+import { api, mediaUrl, runInTab, type ArtifactRef, type Block, type ChatData, type ChatSettings, type Library, type Message, type ModelEntry, type ProducedFile, type RunEvent, type RunRecord, type Settings, type Lora, type LoraList, type Skill, type Upload, type AnswersBlock, type DialogueBlock, answeredIn } from "../lib/api";
 import { clearDraftSkills, peekDraftSkills, setDraft as setMessageDraft } from "../lib/draft";
 import { levelOf } from "../lib/effort";
 import { energy, money, seconds, tokens } from "../lib/format";
@@ -720,7 +720,8 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
         <div className="column">
           {talking && chatId && <TalkBar engine={talk} chatId={chatId} onHeard={sendSpoken}
             first={handOver?.text && handOver.turn ? { text: handOver.text, turn: handOver.turn } : undefined}
-            onClose={() => void endTalk()} onError={(m) => toast(m, "fault")} />}
+            onClose={() => void endTalk()} onError={(m) => toast(m, "fault")}
+            onSaved={() => { void load(); refreshLists(); }} />}
           <Composer running={running} onSend={send} onStop={stop} settings={effective} onSettings={changeSettings}
             simple={!!persona} showLibraries={!persona}
             answered={answeredIn(data?.messages ?? [])}
@@ -736,7 +737,7 @@ export function ChatView({ chatId, projectId, openPanel, refs, onRefs, keepPanel
               : <>Enter sends, Shift+Enter makes a new line. Paste or drop files to attach them
               {folder ? <>, or put {project ? "project" : "the chat's"} files in the message from <b>Files</b>.</> : "."}</>}</span>
             {!talking && <button type="button" className="btn small talk-open" onClick={() => void openTalk()}
-              title="Talk with the chat's model, in English: it hears you and answers aloud">
+              title="Talk in English - with the chat's model, which hears you and answers aloud, or with Haru, which listens and speaks at the same time">
               <Mic size={14} /> Talk</button>}
           </div>
         </div>
@@ -813,6 +814,8 @@ export function UserMessage({ message, editing, canEdit, onEdit, onCancel, onSav
   const [value, setValue] = useState(text);
   if (isContinue(message)) return <div className="msg-continued" role="note">
     {message.content.some((b) => b.type === "continue" && b.cloud) ? "Continued in the cloud" : "Continued"}</div>;
+  const talked = message.content.find((b): b is DialogueBlock => b.type === "dialogue");
+  if (talked) return <DialogueCard block={talked} />;
   const from = message.content.find((b) => b.type === "handover") as { chat_id: number; title: string } | undefined;
   if (from) return (
     <div className="msg-continued msg-handover" role="note">
@@ -861,6 +864,34 @@ export function UserMessage({ message, editing, canEdit, onEdit, onCancel, onSav
           {canEdit && <button className="icon-btn small" onClick={onEdit} aria-label="Edit and send again"><Pencil size={14} /></button>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Talk with Haru (0.131.0): a voice conversation kept in the chat - both sides, the user's as heard. */
+function DialogueCard({ block }: { block: DialogueBlock }) {
+  const [all, setAll] = useState(block.lines.length <= 10);
+  const lines = all ? block.lines : block.lines.slice(0, 8);
+  const m = Math.floor(block.seconds / 60);
+  const length = m ? `${m} min ${Math.round(block.seconds % 60)} s` : `${Math.round(block.seconds)} s`;
+  const text = block.lines.map((ln) => `${ln.who === "user" ? "You" : block.with}: ${ln.text}`).join("\n");
+  return (
+    <div className="msg-dialogue">
+      <div className="msg-note"><Phone size={12} /> Talked with {block.with} for {length} ({block.model})</div>
+      <div className="dialogue-lines">
+        {lines.map((ln, i) => (
+          <div key={i} className={`dialogue-line ${ln.who}`}>
+            <span className="who">{ln.who === "user" ? "You" : block.with}</span>
+            <span className="said">{ln.text}</span>
+          </div>
+        ))}
+      </div>
+      <div className="row small">
+        {!all && <button type="button" className="btn small" onClick={() => setAll(true)}>
+          Show all {block.lines.length} lines</button>}
+        <button type="button" className="btn small" onClick={() => copyText(text)}><Copy size={14} /> Copy</button>
+        {!block.heard && <span className="faint">Your side was not written down (no speech recognition downloaded).</span>}
+      </div>
     </div>
   );
 }

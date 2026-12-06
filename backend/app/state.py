@@ -14,6 +14,7 @@ from .config import Env, Settings
 from .gpu.aux import AuxManager
 from .gpu.backend import GpuBackend
 from .gpu.comfy import Comfy
+from .gpu.dialogue import Dialogue
 from .gpu.energy import EnergyMeter
 from .gpu.runner import MAIN, Runner
 from .gpu.scheduler import PRIORITY_NAME, Job, Scheduler
@@ -32,6 +33,7 @@ class Transports:
     web: httpx.AsyncBaseTransport | None = None
     speech: httpx.AsyncBaseTransport | None = None
     trainer: httpx.AsyncBaseTransport | None = None
+    dialogue: httpx.AsyncBaseTransport | None = None
 
 
 @dataclass
@@ -87,7 +89,8 @@ def build_hub(env: Env, transports: Transports | None = None) -> Hub:
     catalog = Catalog(env.models_dir, env.data_dir / "models.override.json")
     runner = Runner(env.llm_url, env.internal_token, env.llm_host, transport=t.runner)
     comfy = Comfy(env.comfy_url, transport=t.comfy, files=env.comfy_files, log=env.comfy_log)
-    backend = GpuBackend(runner, comfy, catalog)
+    dialogue = Dialogue(env.dialogue_url, env.dialogue_ws, env.internal_token, transport=t.dialogue)
+    backend = GpuBackend(runner, comfy, catalog, dialogue=dialogue)
     q = settings.get("queue")
     scheduler = Scheduler(backend, affinity_window=float(q.get("affinity_window_s", 20)),
                           aging_s=float(q.get("aging_s", 120)), on_finish=_log_job)

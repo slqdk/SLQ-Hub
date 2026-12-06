@@ -48,6 +48,8 @@ services:
       HUB_SANDBOX_IP: 172.31.250.20
       HUB_COMFY_FILES: /comfy
       HUB_SPEECH_URL: http://speech:7100
+      HUB_DIALOGUE_URL: http://dialogue:7400
+      HUB_DIALOGUE_WS: ws://dialogue:7401/v1/dialogue
     ports:
       - "${HUB_PORT:-8080}:8080"          # web UI + API (Nginx Proxy Manager points here)
       - "${HUB_OLLAMA_PORT:-11434}:8080"  # the same app on Ollama's usual port
@@ -176,6 +178,28 @@ services:
       inner:
         ipv4_address: 172.31.251.13
 
+  # Talk with Haru (0.131.0): speech.cpp's server with Haru-4B on the card through Vulkan - a model that listens and
+  # speaks at the same time. Idle until the Hub's GPU queue hands it the card for a conversation: dialogued.py starts
+  # the server then, and stops it when the card goes to something else. Offline like the other model containers;
+  # the Hub downloads the model into models/speechcpp. The Hub talks to the server on port 7401 (no auth of its own:
+  # only this network reaches it).
+  dialogue:
+    <<: *gpu
+    build:
+      context: ../services/dialogue
+    image: slq-hub-dialogue:latest
+    container_name: slq-hub-dialogue
+    restart: unless-stopped
+    init: true
+    environment:
+      SUPERVISOR_TOKEN: ${HUB_INTERNAL_TOKEN:?HUB_INTERNAL_TOKEN is not set in .env}
+      TZ: ${TZ:-Europe/Copenhagen}
+    volumes:
+      - ${HUB_ROOT:-/srv/slq-hub}/models/speechcpp:/models/speechcpp:ro
+    networks:
+      inner:
+        ipv4_address: 172.31.251.15
+
   searxng:
     image: docker.io/searxng/searxng:${SEARXNG_TAG:-latest}
     container_name: slq-hub-searxng
@@ -260,7 +284,7 @@ services:
 networks:
   # The Hub and SearXNG: both reach the internet (web pages, downloads, search engines).
   core: {}
-  # The model containers (llm, comfyui, speech) and the Hub, which alone talks to them. They need nothing from
+  # The model containers (llm, comfyui, speech, trainer, dialogue) and the Hub, which alone talks to them. They need nothing from
   # outside: the VM's firewall (deploy/firewall) drops new connections from their fixed addresses to anything
   # outside this network, so a model, a ComfyUI node or a library cannot reach the internet or the LAN.
   inner:

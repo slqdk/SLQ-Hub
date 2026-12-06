@@ -4,7 +4,35 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.7)
+## Next session - start here (written 2026-12-06, at 0.131.0)
+
+**0.131.0 (2026-12-06): Talk with Haru - built, not yet installed.** Søren ran `tools/haru-test.sh f16`: loaded in
+3.24 s, RTFx 4.25, ~31 ms a step (Q8_0: 47 ms). With his answers (F16, both sides kept, the model's own voice) Talk got
+its Haru mode (DESIGN "Talk", "Talk with Haru (0.131.0)"): a new container `dialogue` (Ubuntu 24.04, RADV, speech.cpp
+0.12.0's Vulkan zip pinned by SHA-256, `dialogued.py` starting/stopping `speech serve` on port 7401), the residency
+`dialogue:<id>` taking the whole card through the queue, the catalog's `haru-4b-f16` / `haru-4b-q8` in speech.cpp's own
+folder layout (the test's files count as downloaded; the update gives them to uid 1000), the Hub's first WebSocket
+`/hub/api/talk/haru` relaying the page's 24 kHz microphone to /v1/dialogue and Haru's frames and text back, the user's
+side heard by Moonshine while it goes on, and both sides kept as one `dialogue` message (a card in the chat, a
+transcript for the chat's model joined with his next message, a list in the export). The bar: Chat model | Haru,
+Call Haru / Hang up, the model, Haru's card, the lines as they come, a clock of 30 minutes. Help page: "Talk with
+Haru". Tested here: test_haru (a whole conversation through a real WebSocket server standing in for speech.cpp -
+the start message, the audio counted, frames and text relayed, the ear's piece, the message and title kept;
+reloaded when its container lost it; hang up while it loads; load failure, refusal, its 30-minute limit, no ear;
+the owner only, not from another site; the transcript and what the chat's model gets; the export; files kept while
+it is on the card), dialogued with a stand-in `speech` (paths, arguments, ready, kept, unload, speech.cpp's own
+error line, the token), test_hub_update (built, mounted, its way out tried, the files given to uid 1000),
+test_internet (the firewall's .15), test_help; the whole suite but test_sandbox_daemon's two (they fail the same on
+0.130.7 in this sandbox: its kernel, not the Hub); the frontend built and, in Chrome with a fake microphone against
+the dev server's fake Haru, a call: switch, card, Call Haru, the lines, Hang up, the card in the chat.
+**Not verified** (nothing of it has run on the VM): the image build (the zip's download, unzip keeping speech's mode,
+`speech --version` with no GPU), RADV for uid 1000 with the render group in that container (the test ran as root),
+`speech serve` taking a .gguf path and listening on 0.0.0.0, the load through the queue (Gemma off the card first),
+a live conversation's feel - latency (133 ms frame + ~31 ms + the 150 ms lead + the network), late frames, Haru's
+English with a card, echo without headphones, the gate's thresholds with his microphone, Moonshine on the pieces,
+Gemma's reload after. **Søren must turn on Websockets Support for the Hub's host in Nginx Proxy Manager** (the page
+says so if it is off). Next: install, download nothing (the test's F16 and Q8_0 are there), open Talk in a chat,
+Haru, Call Haru - with headphones - and send the chat's export.
 
 **0.130.7 (2026-12-06): Haru-4B keeps up on the card - F16 to be heard next; the test keeps both.** Søren ran
 `tools/haru-test.sh` (0.130.6) on the VM: RADV saw "AMD Radeon RX 7900 XTX (RADV NAVI31)" (Mesa 25.2.8, beside
@@ -4003,6 +4031,7 @@ flow, see "Next session". |
 | `backend/app/evals/`, `frontend/src/components/TestsTab.tsx` | Tests (0.21.0): the cases (`suite.py`), their input files and answers (`fixtures.py`), the Hub's checks (`checks.py`), the sandbox's checks (`check_lib.py`, run in the sandbox only), the runner and its storage (`runner.py`, table `test_runs`), the export (`export.py`), the API (`routes.py`); the Settings tab. `backend/tests/dev_evals.py` answers each case for the dev server. |
 | `backend/app/video/`, `backend/app/agent/tools/video.py` | Video (0.19.0): the Wan 2.2 graphs (`workflows.py`), the pipeline (models, sizes, ComfyUI through the queue), the `video_generate` tool. Speech to video (0.112.0): `wan_s2v` and `VideoPipeline.speak`, used by Movies' talking shots only. |
 | `services/speech/server.py` | The speech service (Chatterbox on the CPU): text pieces, voices, the two model families, NDJSON over aiohttp. |
+| `services/dialogue/`, `backend/app/gpu/dialogue.py`, `backend/app/audio/haru.py` | Talk with Haru (0.131.0): the dialogue container (speech.cpp's `speech serve` with Haru-4B on the card through Vulkan, started and stopped by `dialogued.py`), its client and the `dialogue:<id>` residency, and the Hub's WebSocket that relays a conversation and keeps both sides in the chat. |
 | `services/comfyui/nodes/slq_audio/` | The Hub's own ComfyUI nodes (0.18.0): ACE-Step timbre and cover source, the planner-free text encoder, Mel-Band RoFormer stems, Seed-VC voice conversion (README.md there; the image installs them with Seed-VC and MSST at pinned commits). |
 | `backend/app/rag/` | Libraries: extraction, indexing, search, the `library_search` tool. |
 | `backend/app/movies/`, `frontend/src/views/MoviesView.tsx`, `frontend/src/views/CharactersView.tsx` | Movies (0.72.0): series, cast, sets, episodes and their jobs (`studio.py`), the sound and the cut (`sound.py`, `cut.py`, `render_overlays.py`). Characters (0.111.0): the library, the recipe, the check, training and tonight's starts (`characters.py`, `character_routes.py`); `common.py`'s `ACTOR` and `as_actor` (whose request, a person's user id on their jobs). Talking shots (0.112.0): `cut.py`'s talker, voice and stamp, `studio.py`'s `_talking` and the talk rules. |
@@ -4018,7 +4047,7 @@ flow, see "Next session". |
 | `services/sandbox/winshot.py`, `dotnet_windows.py`, `backend/app/agent/tools/windows.py` | Windows programs on a virtual screen: the runner in the sandbox (Wine, Xvfb, xdotool, OCR; HubKeys, the typing helper, is its `HUBKEYS_PROGRAM`; `--setup` makes the prefix and builds HubKeys into it at the image build), the Windows .NET parts for the image (packs, runtime), the `windows_app` tool. |
 | `backend/app/agent/internet.py`, `backend/app/netfetch.py` | Internet for the assistant (what asks, what "always" keeps); the fetch guard with its pinned connections. |
 | `deploy/firewall/`, `tools/hub_update.py` | The VM's firewall (the sandbox off the LAN, the model containers off everything outside `inner`); the updater, which installs and applies it and tries the model containers' way out. |
-| `services/` | The llm supervisor, the ComfyUI image, the sandbox daemon, the speech service. |
+| `services/` | The llm supervisor, the ComfyUI image, the sandbox daemon, the speech service, the dialogue service. |
 
 ## Working on it
 

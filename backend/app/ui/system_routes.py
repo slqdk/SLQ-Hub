@@ -575,6 +575,12 @@ def in_use(hub, entry: dict, group: str) -> str:
     for section, key, where in chosen:
         if st.get(section, key) == mid:
             return f"It is chosen under {where}. Choose another model there first."
+    if group == "audio" and "dialogue" in (entry.get("abilities") or []):     # Talk with Haru (0.131.0)
+        need = f"dialogue:{mid}"
+        if hub.scheduler.current == need or hub.scheduler.switching == need:
+            return "It is on the card now. Free the GPU first."
+        if any(j["need"] == need for j in snap["running"] + snap["pending"]):
+            return "A conversation with it is waiting or going on. Try again when it has ended."
     if group in ("comfy", "audio", "video", "model3d") and any(j["need"] == "comfy" for j in snap["running"]):
         return "The card is making a picture, a sound, a video or a 3D model now. Wait for it to finish."
     libraries = hub.extras.get("libraries")

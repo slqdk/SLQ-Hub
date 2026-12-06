@@ -56,9 +56,9 @@ from app.state import Transports
 
 from . import dev_evals
 from .conftest import _install_fake_models
-from .mocks import (HostRouter, float_wav, make_civitai, make_civitai_delivery, make_comfy, make_hf, make_instagram,
-                    make_llama, make_mcp_http, make_sandbox, make_searxng, make_speech, make_supervisor, make_trainer,
-                    silent_mp3)
+from .mocks import (FakeHaru, HostRouter, float_wav, make_civitai, make_civitai_delivery, make_comfy, make_dialogue,
+                    make_hf, make_instagram, make_llama, make_mcp_http, make_sandbox, make_searxng, make_speech,
+                    make_supervisor, make_trainer, silent_mp3)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -935,7 +935,7 @@ def main() -> None:
                                   "qwen-image-2.1", "qwen-image-2.1-turbo", "ernie-image-turbo", "z-image-turbo",
                                   "roest-v3", "roest-v3-turbo", "ace-step-1.5-xl-turbo", "stable-audio-3-medium",
                                   "wan2.2-5b", "wan2.2-s2v-14b", "flux2-klein-4b",
-                                  "moonshine-streaming-small", "pocket-tts-en"})
+                                  "moonshine-streaming-small", "pocket-tts-en", "haru-4b-f16", "haru-4b-q8"})
     _seed_loras(data, models)
     for model in ("roest-v3", "roest-v3-turbo"):
         for name, hz in (("mic", 118), ("nic", 205)):          # the voices: a low one and a high one, as WAV
@@ -984,13 +984,17 @@ def main() -> None:
                          "delivery.civitai.test": make_civitai_delivery(CIVITAI_DEMO),
                          "speech:7100": make_speech(fakes["speech"]), "cloud.test": make_llama(fakes["cloud"]),
                          "trainer:7300": make_trainer(fakes["trainer"]), "api.instagram.com": instagram,
-                         "graph.instagram.com": instagram, "graph.facebook.com": instagram},
+                         "graph.instagram.com": instagram, "graph.facebook.com": instagram,
+                         "dialogue:7400": make_dialogue({})},        # Talk with Haru (0.131.0)
                         streaming=("llm",))
     t = Transports(llm=router, runner=router, comfy=router, sandbox=None if a.sandbox else router, web=router,
-                   speech=router, trainer=router)
+                   speech=router, trainer=router, dialogue=router)
     app = create_app(env, t, startup=False)
     hub = app.state.hub
     fake_git(hub)
+    # Talk with Haru: speech.cpp's conversation socket, faked - a quiet tone for every frame heard, and a few words
+    hub.backend.dialogue.ws_url = FakeHaru({}, {0: "Hi Soren!", 3: " Good", 4: " to hear", 5: " you.", 40: " So,",
+                                                 41: " what", 42: " are you", 43: " up to", 44: " today?"}).start()
 
     async def read_power() -> None:                    # the card's power, as in production (the fake reads 280 W)
         import asyncio

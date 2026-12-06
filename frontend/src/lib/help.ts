@@ -16,7 +16,8 @@ export interface HelpCaps {
   handover: boolean;
   images: { generate: boolean; edit: boolean; cutout: boolean };
   sound: { speech: boolean; music: boolean; sound: boolean; voice: boolean; separate: boolean;
-    talk: boolean };           // 0.130.0: Talk's ear and voice downloaded
+    talk: boolean;             // 0.130.0: Talk's ear and voice downloaded
+    haru: boolean };           // 0.131.0: Haru-4B downloaded (Talk with Haru)
   video: { t2v: boolean; i2v: boolean; flf2v: boolean };
   model3d: boolean;           // 0.67.0: TRELLIS.2 downloaded
   workflows: number;          // the owner's ComfyUI workflows (0 in a person's chats)
@@ -25,7 +26,7 @@ export interface HelpCaps {
 
 export type Need = "code" | "windows" | "browser" | "libraries" | "mcp" | "handover"
   | "images.generate" | "images.edit" | "images.cutout"
-  | "sound.speech" | "sound.music" | "sound.sound" | "sound.voice" | "sound.separate" | "sound.talk"
+  | "sound.speech" | "sound.music" | "sound.sound" | "sound.voice" | "sound.separate" | "sound.talk" | "sound.haru"
   | "video.t2v" | "video.i2v" | "video.flf2v" | "model3d" | "workflows" | "git";
 
 export interface Example {
@@ -75,6 +76,7 @@ export const NEEDS: Record<Need, { missing: string; get: string; tab?: string }>
   "sound.voice": { missing: "Needs Seed-VC", get: "Download Seed-VC (and Mel-Band RoFormer vocals, for songs) under Settings, Models, Sound, music and speech.", tab: "models/sound" },
   "sound.separate": { missing: "Needs Mel-Band RoFormer vocals", get: "Download it under Settings, Models, Sound, music and speech.", tab: "models/sound" },
   "sound.talk": { missing: "Needs an ear and a voice for Talk", get: "Download Moonshine Streaming Small and Pocket TTS under Settings, Models, Sound, music and speech.", tab: "models/sound" },
+  "sound.haru": { missing: "Needs Haru-4B", get: "Download Haru-4B F16 under Settings, Models, Sound, music and speech (and Moonshine Streaming Small, to keep your side of the conversation too).", tab: "models/sound" },
   "video.t2v": { missing: "Needs a video model", get: "Download Wan 2.2 5B Turbo (fast), Wan 2.2 5B or Wan 2.2 14B text to video under Settings, Models, Video models.", tab: "models/video" },
   "video.i2v": { missing: "Needs a video model for pictures", get: "Download Wan 2.2 5B Turbo (fast), Wan 2.2 5B or Wan 2.2 14B picture to video under Settings, Models, Video models.", tab: "models/video" },
   "video.flf2v": { missing: "Needs Wan 2.2 14B picture to video", get: "Download it under Settings, Models, Video models.", tab: "models/video" },
@@ -197,6 +199,25 @@ export const SECTIONS: HelpSection[] = [
           "Choose the voice in the bar: it says a sentence in the new voice.",
           "English only, both ways. Hearing and speaking run on the Hub's processor, so the graphics card keeps the "
             + "chat model; Words back, answer begins and first sound show what each step took.",
+        ],
+      },
+      {
+        id: "haru",
+        owner: true,
+        needs: ["sound.haru"],
+        title: "Talk with Haru",
+        what: "A voice conversation with Haru-4B, a model that listens and speaks at the same time, as a person does: "
+          + "you can talk over it, and it says \"mm-hm\" while you talk. It chats rather than knows - no tools, no "
+          + "facts to rely on - and the chat keeps the conversation, both sides, for the chat's model to read.",
+        how: [
+          "Open Talk under the message box, choose Haru in the bar and press Call Haru. Haru speaks first; just talk. "
+            + "Hang up ends it, and the conversation is kept in the chat as one message.",
+          "Use headphones: Haru hears what your speakers play and would answer itself.",
+          "Haru's card says who Haru is, how you know each other and where you talk - in English, which is what Haru "
+            + "speaks here (it speaks no Danish).",
+          "Haru has the whole graphics card while you talk: the chat's model leaves it, and your next message loads "
+            + "it again. A conversation lasts at most 30 minutes.",
+          "Your side is heard on the Hub's processor (Moonshine, Talk's ear) while you talk, for the chat to keep.",
         ],
       },
       {

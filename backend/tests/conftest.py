@@ -9,8 +9,8 @@ from app.config import Env, _networks
 from app.main import create_app
 from app.state import Transports
 
-from .mocks import (HostRouter, make_civitai, make_civitai_delivery, make_comfy, make_hf, make_instagram, make_llama,
-                    make_mcp_http, make_sandbox, make_searxng, make_speech, make_supervisor, make_trainer)
+from .mocks import (HostRouter, make_civitai, make_civitai_delivery, make_comfy, make_dialogue, make_hf, make_instagram,
+                    make_llama, make_mcp_http, make_sandbox, make_searxng, make_speech, make_supervisor, make_trainer)
 
 CATALOG = Path(__file__).resolve().parents[1] / "app" / "catalog" / "models.json"
 
@@ -48,6 +48,7 @@ class Fakes:
         self.speech = {}
         self.trainer = {}
         self.instagram = {}
+        self.dialogue = {}
 
 
 @pytest.fixture
@@ -86,12 +87,13 @@ def app(hub_env, fakes):
         "delivery.civitai.test": make_civitai_delivery(fakes.civitai),
         "speech:7100": make_speech(fakes.speech),
         "trainer:7300": make_trainer(fakes.trainer),
+        "dialogue:7400": make_dialogue(fakes.dialogue),   # Talk with Haru (0.131.0)
         "api.instagram.com": instagram,
         "graph.instagram.com": instagram,
         "graph.facebook.com": instagram,              # 0.76.1: Unified login
     })
     t = Transports(llm=router, runner=router, comfy=router, sandbox=router, web=router, speech=router,
-                   trainer=router)
+                   trainer=router, dialogue=router)
     application = create_app(hub_env, t, startup=False)
     application.state.router = router
     fakes.trainer["root"] = str(hub_env.data_dir / "training")

@@ -41,7 +41,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/hub": { target: backend, changeOrigin: false },
+      "/hub": { target: backend, changeOrigin: false, ws: true },     // ws: Talk with Haru (0.131.0)
       "/api": { target: backend, changeOrigin: false },
       "/v1": { target: backend, changeOrigin: false },
     },

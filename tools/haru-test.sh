@@ -25,7 +25,7 @@ IMAGE=ubuntu:24.04
 HUB_ROOT=${HUB_ROOT:-/srv/slq-hub}
 MODELS=$HUB_ROOT/models/speechcpp
 SAMPLES=$HUB_ROOT/data/selftest
-GPU_CONTAINERS=(slq-hub-llm slq-hub-comfyui slq-hub-trainer)
+GPU_CONTAINERS=(slq-hub-llm slq-hub-comfyui slq-hub-trainer slq-hub-dialogue)
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'haru-test: %s\n' "$*" >&2; exit 1; }
@@ -143,6 +143,9 @@ EOF
 say "Running Haru-4B ($type) on the card through Vulkan ..."
 docker run --rm --name slq-hub-haru-test --device /dev/dri --group-add video --group-add "$render_gid" \
     -e SPEECH_MODEL_DIR=/models -v "$MODELS:/models" -v "$work:/work" "$IMAGE" bash /work/inner.sh
+# Fetched as root in the container: the model files are the Hub's, which uses them for Talk with Haru (0.131.0) and
+# deletes them from Settings -> Models.
+chown -R "$(stat -c %u:%g "$HUB_ROOT/models")" "$MODELS"
 
 say "== What Haru said"
 sed 's/^/  /' "$work/text.txt"

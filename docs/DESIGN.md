@@ -3524,7 +3524,71 @@ now, a speech-to-speech model (Haru 4B) later, if it runs on his AMD card.
   Measured on the VM (0.130.6): RADV on NAVI31, Q8_0 loaded in 2.29 s, 20 s
   of conversation in 7.0 s - RTFx 2.86, ~47 ms a step. Søren's answers: hear
   F16 first; the chat keeps both sides (Moonshine writes his, Haru's text
-  its own); the model's own voice.
+  its own); the model's own voice. F16 then: loaded in 3.24 s, RTFx 4.25,
+  ~31 ms a step - closer to the official model and quicker here.
+- **Talk with Haru (0.131.0)** - built as planned above:
+  - *The dialogue container* (`services/dialogue`, compose `dialogue`,
+    172.31.251.15 on inner, the gpu anchor): Ubuntu 24.04, `libvulkan1` and
+    `mesa-vulkan-drivers` (the haru test's packages), speech.cpp 0.12.0's
+    Linux Vulkan zip pinned by the SHA-256 of its SHA256SUMS (`speech`
+    needs only libvulkan and libc). `dialogued.py` (standard library, the
+    Hub's token) starts `speech serve <file>.gguf --host 0.0.0.0 --port
+    7401 --device gpu --max-seconds N` on POST /load and answers once the
+    server listens (its /health), with speech.cpp's own line when the load
+    fails; POST /unload stops it (Ctrl-C, then harder). On 0.0.0.0 speech
+    serve has no page and fetches nothing, and /v1/dialogue answers any
+    Host; it has no auth, as llama-server's ports have none - only inner
+    reaches it, and the firewall keeps .15 off everything else.
+  - *The card*: the residency `dialogue:<catalog id>`. GpuBackend.load
+    clears the card (as for the trainer: it holds the whole card) and has
+    the supervisor load the model; unload stops it; alive asks its status
+    (a restarted container: loaded again, not a failed call). A
+    conversation is one interactive job ("talk") for its length; Haru
+    stays loaded after it until another job needs the card - the chat's
+    model is loaded again by the next message (~40 s with Gemma 4 31B).
+  - *The model files* are in speech.cpp's own layout,
+    `models/speechcpp/sakasegawa--Haru-4B-GGUF/<revision>/Haru-4B-F16.gguf`
+    (the revision speech.cpp 0.12.0 fetches): the files the haru test left
+    on the VM count as downloaded. The test fetched them as root; the
+    update gives `models/speechcpp` to uid 1000 (OWNED in hub_update.py).
+    Catalog: `haru-4b-f16` and `haru-4b-q8`, group audio, engine and
+    ability `dialogue`. A model on the card, or wanted by a waiting
+    conversation, keeps its files.
+  - *The relay*: `/hub/api/talk/haru`, the Hub's first WebSocket
+    (app/audio/haru.py). The Gate answers HTTP alone, so the route checks
+    the caller itself (`gate.websocket_user`): the owner's session cookie
+    and a page of the Hub's own origin (a browser sends the cookie with a
+    WebSocket another site opens). The page sends a start (chat, model,
+    card), then its microphone as 24 kHz 16-bit PCM in 40 ms pieces once
+    "started"; the Hub sends the queue's state while it waits ("waiting",
+    "loading"), opens speech.cpp's /v1/dialogue (start: sample_rate 24000,
+    language en, max_seconds 1800 - 0.85 GB of keys and values -
+    speak_first, the card), and relays both ways: Haru's 133 ms frames as
+    binary messages, its text as "text". The page plays the frames as they
+    come, 150 ms ahead of now (a late frame is a gap, counted). Behind Nginx
+    Proxy Manager the Hub's host needs Websockets Support; without it the
+    page says so.
+  - *Haru's card*: name Haru, female, the haru test's persona,
+    relationship and situation, the user's name as the other's; the bar
+    can change it (kept in the browser). A card needs its language, and
+    without one the model chooses its own - so English, always.
+  - *Both sides kept* (Søren: "Begge sider"): the Hub cuts the user's
+    microphone into pieces as the page's Talk does (an energy gate over a
+    noise floor, 0.8 s of quiet ends one, under 0.3 s of voice is a click)
+    and has Talk's ear (Moonshine, CPU) hear each while the conversation
+    goes on ("heard" to the page). Haru's text comes before the frame it
+    begins in; 8 frames without a word end one of its lines. At the end
+    both sides, in the order said, become one message of the user's with
+    a `dialogue` block - not the chat's model's words: Haru said them. The
+    chat's model reads it as a transcript, joined with the user's next
+    message, so that no two user messages follow each other (a chat
+    template may refuse that). The page shows it as a card; the export
+    lists it. A page that goes away ends the conversation, which is kept
+    all the same. Without an ear only Haru's side is kept, and the page
+    says so.
+  - *Why no chat model in it*: Haru is a base model that chats - no tools,
+    no instructions - and it holds the card; Talk with the chat's model
+    (above) stays the way to work by voice.
 
 ### Video (0.19.0)
 

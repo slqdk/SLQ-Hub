@@ -1253,3 +1253,130 @@ def make_instagram(state: dict) -> FastAPI:
         return error(100, "Unsupported get request.")
 
     return app
+
+
+# ---------------------------------------------------------------- Talk with Haru (0.131.0)
+
+def make_dialogue(state: dict) -> FastAPI:
+    """The dialogue container's supervisor (services/dialogue/dialogued.py): it starts speech.cpp's server with the
+    model the Hub names, and stops it. state["fail"]: a load fails with that message."""
+    app = FastAPI()
+    state.setdefault("loads", [])
+    state.setdefault("unloads", 0)
+    state.setdefault("tokens", [])
+    state.setdefault("state", "idle")
+    state.setdefault("model", None)
+
+    @app.get("/status")
+    async def status(request: Request):
+        state["tokens"].append(request.headers.get("x-internal-token"))
+        return {"state": state["state"], "model": state["model"], "error": "", "seconds": 3.2, "port": 7401,
+                "version": "speech.cpp 0.12.0, C API 4.4", "log": []}
+
+    @app.post("/load")
+    async def load(request: Request):
+        state["tokens"].append(request.headers.get("x-internal-token"))
+        body = await request.json()
+        state["loads"].append(body)
+        import asyncio as _asyncio
+        while state.get("hold"):                 # a slow first read of the model from the disk
+            await _asyncio.sleep(0.02)
+        if state.get("fail"):
+            state.update(state="failed", model=None)
+            return JSONResponse({"error": state["fail"], "log": []}, status_code=500)
+        state.update(state="ready", model=body["model"])
+        return {"ok": True, "state": "ready", "model": body["model"], "seconds": 3.2}
+
+    @app.post("/unload")
+    async def unload(request: Request):
+        state["tokens"].append(request.headers.get("x-internal-token"))
+        state["unloads"] += 1
+        state.update(state="idle", model=None)
+        return {"ok": True, "state": "idle"}
+
+    return app
+
+
+class FakeHaru:
+    """speech.cpp's /v1/dialogue (docs/server.md there) on 127.0.0.1, in a thread of its own: "started" and the card's
+    first frame on the start message, then one frame of 3200 samples (a quiet tone) for every 3200 samples heard,
+    with the words of `script` (frame number -> text, sent before that frame); hang_up: "end" and close. state:
+    "starts" (the start messages), "bytes" (audio heard), "max_frames" (an error naming max_seconds after so many
+    frames, as the model's limit), "refuse" (an error instead of "started")."""
+
+    def __init__(self, state: dict, script: dict[int, str] | None = None):
+        import threading
+        self.state = state
+        self.script = script if script is not None else {0: "Hi", 5: " there,", 20: " how are you?"}
+        state.setdefault("starts", [])
+        state.setdefault("bytes", 0)
+        state.setdefault("frames", 0)
+        self.url = ""
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._loop = None
+        self._stop = None
+
+    @staticmethod
+    def frame(n: int = 3200) -> bytes:
+        import math as _math
+        import struct as _struct
+        return b"".join(_struct.pack("<h", int(1200 * _math.sin(2 * _math.pi * 220 * i / 24000))) for i in range(n))
+
+    async def _talk(self, ws) -> None:
+        state = self.state
+        start = json.loads(await ws.recv())
+        state["starts"].append(start)
+        if state.get("refuse"):
+            await ws.send(json.dumps({"type": "error", "error": {"message": state["refuse"], "code": "invalid_value"}}))
+            return
+        await ws.send(json.dumps({"type": "started", "sample_rate": 24000, "frame_samples": 3200}))
+        frame, frames, heard = self.frame(), 0, 0
+
+        async def say() -> None:
+            nonlocal frames
+            if frames in self.script:
+                await ws.send(json.dumps({"type": "text", "text": self.script[frames]}))
+            await ws.send(frame)
+            frames += 1
+            state["frames"] = frames
+        await say()                                       # the card's prompt gives the first frame
+        async for m in ws:
+            if isinstance(m, bytes):
+                state["bytes"] += len(m)
+                heard += len(m) // 2
+                while heard >= 3200:
+                    heard -= 3200
+                    await say()
+                    if state.get("max_frames") and frames >= state["max_frames"]:
+                        await ws.send(json.dumps({"type": "error", "error": {
+                            "message": "the conversation reached max_seconds", "param": "max_seconds",
+                            "code": "unsupported_value"}}))
+                        return
+            elif json.loads(m).get("type") == "hang_up":
+                await ws.send(json.dumps({"type": "end", "frames": frames, "samples": frames * 3200}))
+                return
+
+    def _run(self) -> None:
+        import asyncio as _asyncio
+        from websockets.asyncio.server import serve
+
+        async def main() -> None:
+            self._stop = _asyncio.Event()
+            async with serve(self._talk, "127.0.0.1", 0, compression=None) as server:
+                port = server.sockets[0].getsockname()[1]
+                self.url = f"ws://127.0.0.1:{port}/v1/dialogue"
+                self._ready.set()
+                await self._stop.wait()
+        self._loop = _asyncio.new_event_loop()
+        self._loop.run_until_complete(main())
+
+    def start(self) -> str:
+        self._thread.start()
+        self._ready.wait(10)
+        return self.url
+
+    def stop(self) -> None:
+        if self._loop is not None and self._stop is not None:
+            self._loop.call_soon_threadsafe(self._stop.set)
+        self._thread.join(5)

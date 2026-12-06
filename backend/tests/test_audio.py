@@ -75,10 +75,11 @@ async def test_the_sound_models_are_in_the_catalog_and_download(signed_in, app):
     audio = {m["id"]: m for m in r.json()["audio"]}
     assert list(audio) == ["roest-v3-turbo", "roest-v3", "chatterbox-multilingual-v3", "voxcpm2", "roest-v3-check",
                            "moonshine-streaming-small", "moonshine-streaming-medium", "pocket-tts-en",   # Talk, 0.130.0
+                           "haru-4b-f16", "haru-4b-q8",                                      # Talk with Haru, 0.131.0
                            "ace-step-1.5-xl-turbo", "ace-step-1.5-turbo", "stable-audio-3-medium",
                            "mel-band-roformer-vocals", "seed-vc"]
     assert not any(m["installed"] for m in audio.values())
-    assert {m["engine"] for m in audio.values()} == {"speech", "comfy"}
+    assert {m["engine"] for m in audio.values()} == {"speech", "comfy", "dialogue"}
     r = await signed_in.post("/hub/api/models/roest-v3/download")
     assert r.status_code == 200
     assert set(r.json()["queued"]) == {"speech/roest-v3/t3_mtl23ls_v2.safetensors", "speech/chatterbox/s3gen.pt",
@@ -86,10 +87,11 @@ async def test_the_sound_models_are_in_the_catalog_and_download(signed_in, app):
                                        "speech/roest-v3/grapheme_mtl_merged_expanded_v1.json",
                                        "speech/roest-v3/voices/mic.wav", "speech/roest-v3/voices/nic.wav"}
     app.state.hub.extras["downloads"].cancel("roest-v3")
-    # every file of a speech model sits under speech/, every ComfyUI file in a ComfyUI models folder
+    # every file of a speech model sits under speech/, a dialogue model's in speech.cpp's own folder, every ComfyUI
+    # file in a ComfyUI models folder
     for m in audio.values():
         for f in m["files"]:
-            assert f["dest"].startswith("speech/" if m["engine"] == "speech" else "comfy/"), f
+            assert f["dest"].startswith({"speech": "speech/", "dialogue": "speechcpp/"}.get(m["engine"], "comfy/")), f
             assert f["size"] > 0 and f["repo"] and f["path"] and f["role"]
 
 

@@ -7,6 +7,7 @@ import time
 
 from ..catalog import Catalog
 from .comfy import Comfy, ComfyError
+from .dialogue import CALL_SECONDS, Dialogue, is_dialogue, model_file
 from .runner import AUX_PORTS, MAIN, Runner, RunnerError
 
 log = logging.getLogger("hub.gpu")
@@ -17,11 +18,13 @@ CLEAR_WAIT_S = 120           # for ComfyUI to stop a job and free the card
 
 
 class GpuBackend:
-    def __init__(self, runner: Runner, comfy: Comfy, catalog: Catalog, container_models_dir: str = "/models"):
+    def __init__(self, runner: Runner, comfy: Comfy, catalog: Catalog, container_models_dir: str = "/models",
+                 dialogue: Dialogue | None = None):
         self.runner = runner
         self.comfy = comfy
         self.catalog = catalog
         self.models_dir = container_models_dir
+        self.dialogue = dialogue
 
     # --------------------------------------------------------------- Backend protocol
     async def load(self, need: str) -> None:
@@ -59,6 +62,16 @@ class GpuBackend:
             await self.runner.wait_ready("embed-gpu", port, timeout=300)
         elif kind == "train":                    # 0.50.0: the LoRA trainer takes the whole card - nothing of ours
             await self._clear_card()             # may stay on it (the scheduler has unloaded what it knows of)
+        elif kind == "dialogue":                 # 0.131.0: Haru in the dialogue container, on the card through Vulkan
+            entry = self.catalog.get("audio", ident)
+            if not is_dialogue(entry):
+                raise ValueError(f"unknown dialogue model {ident!r}")
+            if not self.catalog.installed(entry):
+                raise ValueError(f"the files for {entry['name']} are not downloaded yet (Settings -> Models)")
+            if self.dialogue is None:
+                raise ValueError("this Hub has no dialogue service")
+            await self._clear_card()
+            await self.dialogue.load(model_file(entry), CALL_SECONDS)
         else:
             raise ValueError(f"unknown residency {need!r}")
 
@@ -72,15 +85,26 @@ class GpuBackend:
                 await self._clear_card(force=True)
         elif kind == "embedgpu":
             await self.runner.stop("embed-gpu")
+        elif kind == "dialogue" and self.dialogue is not None:
+            await self.dialogue.unload()
 
     async def alive(self, need: str) -> bool:
         """Is what the scheduler thinks is loaded still there?"""
-        kind = need.partition(":")[0]
+        kind, _, ident = need.partition(":")
         if kind == "comfy":
             try:
                 await self.comfy.system_stats()
                 return True
             except ComfyError:
+                return False
+        if kind == "dialogue":
+            entry = self.catalog.get("audio", ident)
+            if self.dialogue is None or not is_dialogue(entry):
+                return False
+            try:
+                st = await self.dialogue.status()
+                return st.get("state") == "ready" and st.get("model") == model_file(entry)
+            except Exception:  # noqa: BLE001 - not there: loaded again when needed
                 return False
         name = {"llm": MAIN[0], "embedgpu": "embed-gpu"}.get(kind)
         if name is None:
@@ -100,6 +124,11 @@ class GpuBackend:
         for name in (MAIN[0], "embed-gpu"):
             try:
                 await self.runner.stop(name)
+            except Exception:
+                pass
+        if self.dialogue is not None:
+            try:
+                await self.dialogue.unload()
             except Exception:
                 pass
         await self.comfy.free()

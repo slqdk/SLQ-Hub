@@ -202,6 +202,26 @@ class Gate:
         return await self.app(scope, receive, send)
 
 
+def websocket_user(scope, hub) -> tuple[dict | None, str]:
+    """The caller of a WebSocket (Talk with Haru, 0.131.0). The Gate answers HTTP alone and lets WebSockets through as
+    they are, so a WebSocket route asks here: the owner signed in (the session cookie; a person's sign-in is not
+    enough - the UI API is the owner's but for MEMBER_ROUTES), and a page of the Hub's own - a browser sends the cookie
+    with a WebSocket another site's page opens too. (user, "") or (None, why)."""
+    headers = Headers(scope=scope)
+    origin = headers.get("origin")
+    if origin and not _same_origin(origin, headers, hub.env.public_url):
+        return None, "cross-origin request refused"
+    peer = (scope.get("client") or ("", 0))[0]
+    ip, _ = netguard.client_ip(peer, headers.get("x-forwarded-for"), hub.env.trusted_proxies)
+    lan = netguard.is_lan(ip, hub.env.lan_networks, hub.env.sandbox_ip)
+    user = _signed_in(auth.session_user(_cookie(headers, auth.SESSION_COOKIE)), lan)
+    if user is None:
+        return None, "not signed in"
+    if auth.is_member(user):
+        return None, "Only the owner of the Hub can do that."
+    return user, ""
+
+
 def _with_version(send, version: str):
     """The Hub's version on every answer to the UI. A page loaded before an update runs the old code until it is
     reloaded (a phone's tab may stay open for days): when the version changes under it, it offers a reload."""
