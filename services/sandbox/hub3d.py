@@ -190,7 +190,8 @@ def _rests(vw: np.ndarray, fw: np.ndarray, r: Report) -> None:
                           f"({100 * r.contact / r.footprint:.0f}%): round or pointed underneath - a cylinder or "
                           "sphere lying down, a tip - so it may come loose and print rough below. A flat bottom "
                           "holds: stand it on a flat face, cut it flat (trim_by_plane), make flat things of outlines "
-                          "and boxes; for an organic shape, a brim")
+                          "and boxes; for an organic shape, a brim. If it stands like this when it is used too - a "
+                          "sole, a foot, a stand - it rocks there: make flat what should touch the floor")
 
 
 def _analyse(v: np.ndarray, f: np.ndarray, name: str, kind: str = "", bed=None, rests: bool = True) -> Report:
@@ -501,10 +502,11 @@ def check(model, bed=None) -> Report:
     return _analyse(v, f, name, kind, bed)
 
 
-def save(model, path, bed=None, strict: bool = True, quiet: bool = False) -> Report:
+def save(model, path, bed=None, strict: bool = True, quiet: bool = False, editor: bool = True) -> Report:
     """Write `model` (a manifold3d Manifold, a trimesh mesh, (vertices, faces) or a list of these) as an STL or a
     3MF in millimetres, read the file back and check it; prints what it found. strict (the default) writes nothing
-    and raises NotPrintable when it is not a closed solid."""
+    and raises NotPrintable when it is not a closed solid. editor: say how a design takes the file as a mesh part
+    (0.130.3, chat 363: code made STLs and nothing the 3D editor could go on with) - not for `hub3d design`'s own."""
     p = Path(path)
     ext = p.suffix.lower()
     if ext not in (".stl", ".3mf"):
@@ -518,6 +520,10 @@ def save(model, path, bed=None, strict: bool = True, quiet: bool = False) -> Rep
     p.write_bytes(_stl_bytes(v, f) if ext == ".stl" else _3mf_bytes(v, f))
     report = check(p, bed)
     report.notes.append(f"{p.stat().st_size:,} bytes, read back from the file")
+    if editor and report.ok:
+        file = p.name if p.is_absolute() else p.as_posix()
+        report.notes.append(f'for the 3D editor, put it in a design as a mesh part: {{"id": "{p.stem}", "shape": '
+                            f'"mesh", "file": "{file}"}} - its path from the design\'s folder; hub3d format')
     if not quiet:
         print(report)
     return report
@@ -936,6 +942,37 @@ DESIGN_TREE = """\
 }
 """
 
+# 0.130.3 (chat 363): "make this boot 4.5 cm higher" - the model built a wedge in code (45 mm at the heel, 12 at the
+# toe, a slope nobody asked for) with its slope underneath, so it stood on its heel block with the toe 33 mm in the
+# air, and handed over STLs the editor cannot change. A height that changes along a thing is a design: an outline
+# from above, cut along curves by outlines on their side. The top cut is split at the toe so no hole covers the sole
+# in two of X, Y and Z (cut_warnings would say it).
+DESIGN_PLATFORM = """\
+{
+  "format": "slq-hub-3d",
+  "version": 1,
+  "printer": "bambu-p2s",
+  "bed": [256, 256, 256],
+  "parts": [
+    {"id": "sole", "name": "Platform", "shape": "outline", "size": [0, 0, 60], "at": [0, 0, 30], "color": "#7d8590",
+     "points": [[-95, 0], [-91.5, -17], [-78.5, -28.5], [-61, -28.5], [-43.5, -28.5], [-26.5, -30.5], [-9, -33.5],
+                [8, -35.5], [25.5, -36], [43, -35], [60, -31.5], [76.5, -25], [89.5, -13.5], [94.5, 3], [89, 19.5],
+                [76.5, 31.5], [59.5, 36], [42.5, 36], [25, 34.5], [8, 31], [-9, 26], [-26.5, 25], [-44, 27],
+                [-61, 28.5], [-78.5, 28.5], [-91.5, 17]]},
+    {"id": "top", "name": "Top, heel to ball", "shape": "box", "size": [140, 120, 30], "at": [-30, 0, 60],
+     "hole": true},
+    {"id": "toetop", "name": "Top at the toe", "shape": "outline", "size": [0, 0, 120], "at": [0, 0, 0],
+     "rotate": [90, 0, 0], "hole": true,
+     "points": [[36, 45], [38, 45], [50, 46.4], [60, 48.6], [70, 51.3], [80, 54.5], [90, 58.1], [95, 60], [100, 60],
+                [100, 75], [36, 75]]},
+    {"id": "toeroll", "name": "Toe roll", "shape": "outline", "size": [0, 0, 120], "at": [0, 0, 0],
+     "rotate": [90, 0, 0], "hole": true,
+     "points": [[35, -10], [35, -1], [38, 0], [50, 1.4], [60, 3.6], [70, 6.3], [80, 9.5], [90, 13.1], [95, 15],
+                [100, 15], [100, -10]]}
+  ]
+}
+"""
+
 DESIGN_GUIDE = f"""\
 A design from the Hub's 3D editor: NAME.3d.json in the working folder. The editor beside the chat shows it and saves
 the user's changes into it; you change it by editing the file - edit_file for a few values, write_file for a new
@@ -1045,6 +1082,14 @@ when its underside slopes 45 degrees or more: chamfer its bottom edge by about h
 {{"bottom": 17}} on a tier); a flat underside in the air needs supports. A star, a heart or a sign on top stands up -
 an outline or a text turned rotate [90, 0, 0] - and overlaps what holds it by a few mm.
 
+Things whose height changes along them - a platform under a shoe, a ramp, a wedge shaped like a foot - are an
+outline from above, as thick as their highest point, cut by outlines turned on their side: with rotate [90, 0, 0] an
+outline stands up along X, its points' y is the height (z) and its size z how far it reaches across, centred on y 0 -
+wider than the thing. As holes they cut along a curve: one takes away what lies under the underside, one what lies
+above the top. Build it standing as it is used: what stands on the floor is flat on z 0 all along - the picture from
+the front shows whether it is. A part that goes under or round a thing of the user's takes that thing's sizes and
+shape - the user's measurements, or a photo of it straight from above beside a ruler.
+
 An example - a key tag with a hole, a name on top and a clip with its own slot:
 
 {DESIGN_EXAMPLE}
@@ -1054,7 +1099,12 @@ Another - a snowflake, 120 mm: one arm (an outline, twigs and a gem with a hole)
 And a Christmas tree, 18 cm: tiers stepping out with sloped undersides, a star standing on a stem, baubles repeated
 round it:
 
-{DESIGN_TREE}"""
+{DESIGN_TREE}
+And a platform that makes a child's boot 45 mm higher, its sole 190 x 72 mm: the sole's outline from above; a box
+that takes its top down to 45 mm from the heel to the ball; two outlines on their side that make its top and its
+underside rise together at the toe, as the boot's own sole does - the boot stands on it as before, 45 mm higher:
+
+{DESIGN_PLATFORM}"""
 
 
 def _num(v) -> bool:
@@ -2943,7 +2993,7 @@ def design_report(path, bed=None, stl=None, three_mf=None, png=None) -> int:
         views(model, png)
     for out in (stl, three_mf):
         if out:
-            save(model, out, bed=bed, strict=False)
+            save(model, out, bed=bed, strict=False, editor=False)
     return 0 if report.ok and not b.loose else 1
 
 
@@ -3021,6 +3071,15 @@ def selftest() -> int:
             Path("tree.3d.json").write_text(DESIGN_TREE)                   # ... and its tree (standing, sloped tiers)
             tree = check(design("tree.3d.json", quiet=True), bed=256)
             expect(tree.ok and tree.parts == 1 and not tree.warnings, f"hub3d format's tree is not ready:\n{tree}")
+            Path("platform.3d.json").write_text(DESIGN_PLATFORM)           # ... and its platform (cut along curves)
+            platform = design("platform.3d.json", quiet=True)
+            plat = check(platform, bed=256)
+            floor, over = platform.slice(0.1).bounds(), platform.slice(45.1).bounds()
+            expect(plat.ok and plat.parts == 1 and not plat.warnings and 59 < plat.size[2] < 61
+                   and floor[0] < -90 and 30 < floor[2] < 40 and over[0] > 36
+                   and abs(platform.slice(44.9).area() - plat.footprint) < 0.02 * plat.footprint,
+                   f"hub3d format's platform does not stand on the floor from the heel to the ball, 45 mm thick "
+                   f"with its toe rising: floor {floor}, over 45 mm {over}\n{plat}")
         finally:
             os.chdir(here)
     import trimesh

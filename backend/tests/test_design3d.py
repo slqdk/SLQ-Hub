@@ -250,7 +250,8 @@ def test_the_editor_and_hub3d_build_the_same_solid(h3, tmp_path):
                 json.loads(h3.DESIGN_EXAMPLE),                  # hub3d format's examples
                 json.loads(h3.DESIGN_SNOWFLAKE),
                 *MORE,
-                json.loads(h3.DESIGN_TREE)]
+                json.loads(h3.DESIGN_TREE),
+                json.loads(h3.DESIGN_PLATFORM)]                 # 0.130.3: outlines on their side, cutting curves
     js = run_js(BUILD_JS, {"files": files, "designs": variants})
     for d, j in zip(variants, js):
         design, _ = h3.read_design(json.dumps(d))
@@ -449,8 +450,9 @@ def test_hub3d_format_is_what_both_read(h3, capsys):
     """`hub3d format`'s example reads without a problem in the editor and in hub3d, and names what the prompt does."""
     assert h3.main(["format"]) == 0
     guide = capsys.readouterr().out
-    assert guide == h3.DESIGN_GUIDE and all(x in guide for x in (h3.DESIGN_EXAMPLE, h3.DESIGN_SNOWFLAKE, h3.DESIGN_TREE))
-    for example in (h3.DESIGN_EXAMPLE, h3.DESIGN_SNOWFLAKE, h3.DESIGN_TREE):
+    examples = (h3.DESIGN_EXAMPLE, h3.DESIGN_SNOWFLAKE, h3.DESIGN_TREE, h3.DESIGN_PLATFORM)
+    assert guide == h3.DESIGN_GUIDE and all(x in guide for x in examples)
+    for example in examples:
         _, problems = h3.read_design(example)
         assert problems == []
         js = run_js("""process.stdout.write(JSON.stringify(G.readDesign(input.text).problems));""", {"text": example})
@@ -461,6 +463,8 @@ def test_hub3d_format_is_what_both_read(h3, capsys):
     assert "Not cylinders lying down" in guide                         # chat 328
     assert "tiers that step out" in guide and '{"bottom": 17}' in guide   # 0.93.1: the tree
     assert 'hole\'s {"vertical": 5, "bottom": 2} - never its edges at the opening' in guide   # 0.95.0: a hole's lines
+    assert "Things whose height changes along them" in guide and "with rotate [90, 0, 0] an" in guide   # 0.130.3
+    assert "Build it standing as it is used: what stands on the floor is flat on z 0 all along" in guide
     keys = (ROOT / "frontend" / "src" / "model3d" / "geometry.ts").read_text()
     assert all(f'"{k}"' in keys for k in h3.PART_KEYS)                  # the two know the same keys
     assert h3.MAX_COPIES == 100 and "export const MAX_COPIES = 100;" in keys
@@ -550,6 +554,34 @@ def test_what_a_solid_stands_on(h3, tmp_path, capsys, monkeypatch):
     # a file of its own (an STL) is told the same - but not where it lies: slicers put it on the plate themselves
     pen = h3.check(h3.design(tmp_path / "flat.3d.json", quiet=True))
     assert not any("stands on" in w for w in pen.warnings)
+
+
+def test_a_sole_that_stands_on_its_heel_is_said_and_the_platform_is_not(h3, tmp_path, capsys, monkeypatch):
+    """0.130.3, chat 363: a wedge for under a boot with its slope underneath stood on its heel block, the toe 33 mm in
+    the air; the model read "stands on 27% of its shadow" as a matter of printing and turned a copy over. The line
+    now says what it means for a thing that stands so in use. hub3d format's platform stands flat from the heel to
+    the ball, 45 mm thick, and is said to be ready."""
+    pytest.importorskip("manifold3d")
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+    platform = json.loads(h3.DESIGN_PLATFORM)
+    sole = platform["parts"][0]
+    wedge = {"parts": [dict(sole, size=[0, 0, 45], at=[0, 0, 22.5]),
+                       {"id": "slope", "shape": "outline", "hole": True, "size": [0, 0, 120], "at": [0, 0, 0],
+                        "rotate": [90, 0, 0], "points": [[-100, -10], [100, -10], [100, 33], [50, 33], [-40, 0],
+                                                         [-100, 0]]}]}
+    outs = []
+    for name, d in (("wedge", wedge), ("platform", platform)):
+        f = tmp_path / f"{name}.3d.json"
+        f.write_text(json.dumps(d))
+        assert h3.main(["design", str(f)]) == 0
+        outs.append(capsys.readouterr().out)
+    wedge_out, platform_out = outs
+    assert "! it stands on" in wedge_out and "If it stands like this when it is used too - a sole" in wedge_out
+    assert "it rocks there: make flat what should touch the floor" in wedge_out
+    assert "!" not in platform_out and platform_out.rstrip().endswith("READY for the slicer.")
+    solid = h3.design(tmp_path / "platform.3d.json", quiet=True)
+    assert solid.slice(44.9).area() == pytest.approx(h3.check(solid).footprint, rel=0.01)      # 45 mm all over
+    assert solid.slice(45.1).bounds()[0] > 36                     # above 45 mm only where the toe rises
 
 
 # 0.89.0: text in six fonts, bold and italic, its lines aligned and spaced. Chat 330: "the text must be bigger, and

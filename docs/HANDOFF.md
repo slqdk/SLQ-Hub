@@ -4,7 +4,29 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.130.2)
+## Next session - start here (written 2026-12-06, at 0.130.3)
+
+**0.130.3 (2026-12-06): 3D - the design is what the assistant hands over - pushed, not yet installed.** Chat 363
+(0.130.2, qwen4-35b-a3b): "Make a 3D model of this shoe in size 27. focus on the bottom part, as i need to make the
+shoe higher" with a product photo of a teddy boot; asked, he chose "a wedge/platform sole that attaches UNDER the
+boot" and typed "4,5 cm". The model took a height that changes along a thing for something a design cannot make,
+built it in Python and handed over two STLs and a script; it made the heel 45 mm and the toe 12 of its own accord
+("a wedge is more comfortable"), the slope underneath and the top flat - measured on its STL: it stands on its rear
+55 mm, the toe 33 mm in the air - and it read hub3d's "stands on 27% of its shadow" as print orientation and turned
+a copy over. Søren: "Den skulle have lavet en 3D model jeg kunne arbejde videre i... I øvrigt, så er den forkert".
+Built (DESIGN §8 "The design is what the assistant hands over"): the prompt's 3D section names the design first and
+as what the user goes on with, code only for what parts cannot make and then as a mesh part, and `PRINT3D_FIT` (the
+user's sizes as given, standing as it is used, a fitted thing's sizes asked for or named as guesses); `hub3d format`:
+a paragraph on heights that change along a thing and a fourth example, `DESIGN_PLATFORM`; `hub3d.save` names the
+mesh part (not for `hub3d design`'s own files); the "stands on" line says what it means in use. Tested: test_hub3d
+(the prompt, save's note), test_design3d (the platform alike in geometry.ts and hub3d, the chat's wedge said to
+rock, the platform READY without a ! line), `hub3d selftest`. Søren got the platform for his boot as a design made
+here (boot-platform-27.3d.json: a 140-point outline, the toe spring and heel rounding measured from the product
+photo, 190 x 72 mm guessed for size 27 - he is to measure the sole). **Not verified**: that qwen4-35b-a3b (or Gemma
+4 31B) now writes a design for such a request - the same words and picture in a new chat, then look for a .3d.json
+with outlines turned on their side and a flat underside; that the platform example does not make the model build
+soles where none was asked; the editor showing three outline holes on their side (geometry.ts builds the example in
+the parity test; not seen in a browser).
 
 **0.130.2 (2026-12-06): Talk speaks from a speaker - pushed, not yet installed.** Chat 362 (0.130.1 installed): the
 speed is fixed - "Good morning" answered in 1 s with 16,040 of 16,053 tokens cached, slot 1 took the title, a news turn

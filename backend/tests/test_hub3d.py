@@ -172,6 +172,25 @@ def test_save_writes_an_stl_reads_it_back_and_says_so(h3, tmp_path, capsys):
     assert loaded.is_watertight and abs(loaded.volume - 6000) < 1e-3
 
 
+def test_save_says_how_the_3d_editor_takes_what_code_made(h3, tmp_path, monkeypatch, capsys):
+    """0.130.3, chat 363: code made STLs and nothing the 3D editor could go on with. save() names the mesh part that
+    puts the file in a design - by the path it was given, from the folder the code runs in - but not for the files
+    `hub3d design` writes of a design, nor when it refuses one."""
+    monkeypatch.chdir(tmp_path)
+    h3.save(box(), "out/wedge-sole.stl")
+    printed = capsys.readouterr().out
+    assert ('(for the 3D editor, put it in a design as a mesh part: {"id": "wedge-sole", "shape": "mesh", '
+            '"file": "out/wedge-sole.stl"}') in printed
+    assert printed.index("for the 3D editor") < printed.index("READY for the slicer.")
+    report = h3.save(box(), tmp_path / "far" / "lid.3mf", quiet=True)          # a path from / : its name
+    assert '"file": "lid.3mf"' in str(report)
+    assert "3D editor" not in str(h3.save(box(), "plain.stl", quiet=True, editor=False))
+    (tmp_path / "tag.3d.json").write_text(h3.DESIGN_EXAMPLE)
+    assert h3.main(["design", "tag.3d.json", "--stl", "out/tag.stl", "--3mf", "out/tag.3mf"]) == 0
+    printed = capsys.readouterr().out
+    assert printed.count("READY for the slicer.") == 3 and "3D editor" not in printed
+
+
 def test_save_writes_a_3mf_in_millimetres(h3, tmp_path):
     h3.save(box(), tmp_path / "box.3mf", quiet=True)
     with zipfile.ZipFile(tmp_path / "box.3mf") as z:
@@ -311,6 +330,15 @@ def test_what_the_assistant_is_told():
     assert "Before your first design run `hub3d format` (not the recipe: that is for code)" in code
     assert "hub3d design NAME.3d.json --views" in code and "mend its ! lines" in code
     assert "flat outlines of your own" in code and "repeated round a centre" in code     # 0.88.0, chat 328
+    # 0.130.3, chat 363: the design is what the user gets - said before the code, which only makes what its parts
+    # cannot and goes into a design as a mesh; what was asked, at the user's sizes, standing as it is used
+    assert "What you make to print is a design that the user goes on working on in the 3D editor" in code
+    assert code.index("NAME.3d.json") < code.index("hub3d recipe")
+    assert "a shape whose height changes along it (a platform under a shoe, a ramp) is a design too" in code
+    assert "Only a shape a design's parts cannot make" in code and "a mesh part" in code and "not a bare STL" in code
+    assert '"4.5 cm higher" is 45 mm under the heel and the toe alike' in code
+    assert "an idea of your own - a slope, a taper - is a question first" in code
+    assert "what stands on the floor flat on z 0" in code and "say which ones you guessed" in code
     photo = print3d_text(False, True)
     assert "model3d_generate" in photo and "hub3d" not in photo
     assert "hub3d for 3D models to print" in BASH_TEXT

@@ -3691,6 +3691,26 @@ into the Hub, Tinkercad's level, his printer a Bambu Lab P2S but chosen per desi
   check with `hub3d design NAME.3d.json --views` (`--3mf`, `--stl` write the slicer's file). A design the assistant
   writes or edits during a live turn opens in the panel (a sandbox path `/workspace/projects/3/...` is read as the
   Hub reads it).
+- **The design is what the assistant hands over (0.130.3).** Chat 363, Søren: "make a 3D model of this shoe in size
+  27, focus on the bottom part, as I need to make the shoe higher" - he chose "a platform sole under the boot",
+  "4,5 cm". The model took a height that changes along a thing for something a design cannot make, built a wedge in
+  Python and handed over two STLs and a script: nothing to go on with in the editor ("Den skulle have lavet en 3D
+  model jeg kunne arbejde videre i"). It also made 45 mm at the heel and 12 at the toe because "a wedge is more
+  comfortable", with the slope underneath and the top flat - it stood on its rear 55 mm, the toe 33 mm in the air -
+  read hub3d's "stands on 27% of its shadow" as a matter of print orientation and turned a copy over; the outline
+  (186 x 68 mm, a symmetric bone with cut-off ends) was a guess. So: the prompt's 3D section names the design first
+  and as what the user goes on with (`PRINT3D_EDITOR`), says outlines on their side cut a part along a curve, and
+  sends only what parts cannot make to code - then into a design as a mesh part, not a bare STL (`PRINT3D_CODE`;
+  `hub3d.save` names the mesh part, `editor=False` for `hub3d design`'s own files). `PRINT3D_FIT`: the user's sizes
+  as given ("4.5 cm higher" is 45 mm under the heel and the toe alike; a slope of its own is a question first),
+  modelled standing as it is used (what stands on the floor flat on z 0), the sizes of a thing it must fit asked for
+  (a photo from straight above beside a ruler) or named as guesses. `hub3d format` gains a paragraph and a fourth
+  example, `DESIGN_PLATFORM`: a boot's sole from above, a box hole taking the top to 45 mm from heel to ball, and
+  outlines turned rotate [90, 0, 0] that make the top and the underside rise together at the toe. The top's cut is
+  split at the toe on purpose: one hole over the whole length would cover the sole in X and Y and `cut_warnings`
+  would say so, and the guide tells the model to mend ! lines. The "stands on" line now ends with what it means for
+  a thing that stands so in use (a sole, a foot, a stand). The selftest builds the platform and checks it stands on
+  the floor from the heel to the ball, 45 mm thick, toe rising; the editor builds it the same (the parity test).
 - **Saving, and two writers.** The editor saves 1.2 s after a change (`PUT /file`) and reads the file every 2.5 s:
   what someone else wrote is taken when there is nothing unsaved here (and can be undone), else a bar asks "Load it"
   or "Keep mine". Closing saves what is not saved. An STL, 3MF or OBJ opens as a new design `NAME.3d.json` beside it,

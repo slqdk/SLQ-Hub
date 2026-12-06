@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.130.3 - 2026-12-06
+
+- 3D: what the assistant makes to print is now a design you can open and go
+  on with in the 3D editor. A shape whose height changes along it - a
+  platform under a shoe, a ramp - is built from the editor's parts (an
+  outline from above, cut along curves by outlines on their side); only a
+  shape the parts cannot make is built in code, and it then comes into a
+  design as a mesh part instead of as a bare STL.
+- 3D: the assistant builds what you asked at your sizes - "4.5 cm higher" is
+  45 mm all along, not a slope of its own - models a thing standing the way
+  it is used, so a sole stands flat on the floor, and asks for the sizes of
+  the thing a part must fit, or says which ones it guessed.
+- `hub3d format` has a fourth worked example: a platform that makes a boot
+  45 mm higher.
+
 ## 0.130.2 - 2026-12-06
 
 - Talk speaks its answers from a speaker too: hands-free no longer listens
