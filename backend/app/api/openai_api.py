@@ -18,7 +18,7 @@ from ..llm import payload as P
 from ..llm.client import LlmError
 from ..llm.messages import normalise_openai
 from ..usage import note_tokens
-from .common import acquire_llm, caller, hub_of, resolve_model, sse
+from .common import Caller, acquire_llm, caller, hub_of, resolve_model, sse
 
 router = APIRouter()
 
@@ -78,11 +78,17 @@ def _thinking(body: dict, entry: dict) -> tuple[bool | None, str | None, dict]:
 
 @router.post("/v1/chat/completions")
 async def chat_completions(request: Request):
-    hub = hub_of(request)
     try:
         body = await request.json()
     except ValueError:
         return _err(400, "the body must be JSON")
+    who = caller(request)
+    return await complete(hub_of(request), body, who, f"{who.owner}: /v1/chat/completions")
+
+
+async def complete(hub, body: dict, who: Caller, label: str):
+    """One answer in OpenAI's format, whole or streamed: for the model API, and for a question an app asks with a
+    sign-in (agent/device.py, 0.132.0)."""
     name = body.get("model") or ""
     entry = resolve_model(hub, name)
     if entry is None:
@@ -101,8 +107,6 @@ async def chat_completions(request: Request):
                  response_format=body.get("response_format"), stream=stream, extra=extra)
     if body.get("stream_options"):
         pl["stream_options"] = body["stream_options"]
-    who = caller(request)
-    label = f"{who.owner}: /v1/chat/completions"
 
     if not stream:
         try:

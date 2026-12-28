@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.132.0 - 2026-12-28
+
+- SLQ Tools, the Android app, has the Hub's chat: sign in with your own
+  user, and the chats are kept on the phone, as a person's chats are kept in
+  their browser. The Hub answers and keeps nothing.
+- Your own chats in the app have your own skills - private and "internal"
+  ones too - and may run code, as in the browser. Before, a chat from a phone
+  got only what a person you added may use.
+- An app on the phone can ask a model one question with the sign-in, without
+  an API key: SLQ Tools uses it for Økonomi and for reading nameplates. The
+  model API itself still takes keys only.
+
 ## 0.131.1 - 2026-12-06
 
 - Talk with Haru: the microphone goes to Haru as it is - no echo

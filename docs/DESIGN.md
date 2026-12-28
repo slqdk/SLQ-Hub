@@ -1995,6 +1995,31 @@ does stay: the queue log's row for each answer (the person's name, "Chat",
 the model, the times), and her skills - with the drafts the assistant made for
 her, for two weeks - which live on the Hub (0.23.0, below).
 
+**The owner's phone, and one question (0.132.0).** SLQ Tools, Søren's Android
+app, has the Hub's chat, with the chats on the phone ("Kun chats. Der ligger
+lokalt på telefonen"). It signs in as a browser does and uses the device
+turns, the owner too. Until now a device turn took whoever sent it for a
+person: `who_of` gave the owner's turn a member's view of the skills, so his
+private and "internal" ones were left out without a word, a skill made there
+became a draft he could not add, and there was no code, since "May run code"
+is a person's setting. `DeviceInfo.owner` says it is his: his own skills,
+code (confined to the turn's folder like anyone's, so only where the sandbox
+has Landlock), the name from Settings, counted as the owner's in the usage.
+The rest is a device turn as before: no memory, libraries, MCP or cloud, and
+nothing kept.
+
+The app's Økonomi and nameplate reader ask a model one thing at a time. They
+used an API key; signed in, they should need none. Opening the model API to
+sign-ins would have opened all of it - embeddings, pictures, sound, Ollama's
+routes - and dropped the rule that an app needs a key, so there is one route
+of its own, `POST /hub/api/device/ask`, among `MEMBER_ROUTES`: the model API's
+chat (`openai_api.complete`) with the person as the caller. It passes on a
+fixed list of fields, no tools, takes pictures only as `data:` URLs (the Hub
+fetches no address for it), lets a person have two waiting at once, and
+carries `user_id`, so the queue and the usage know whose it is. The gate's
+rules for the UI hold for it: signed in, at home unless they may be away, and
+not from another site's page.
+
 ### Skills (0.23.0)
 
 Søren asked to make skills from his own material - PDFs, Excel sheets and the
@@ -5295,7 +5320,8 @@ new chat, the 3D button at the top.
   behind HTTPS. Failed sign-ins are throttled per address.
 - **People.** The gate lets a person's session reach only `MEMBER_ROUTES`
   (models, a few settings, skills, the queue and its events, their own
-  password, their device turns, and since 0.111.0 Movies and Characters);
+  password, their device turns, since 0.111.0 Movies and Characters, and
+  since 0.132.0 one question at a time from their own app);
   everything else is 403, the sync API and
   the model API refuse it. A person limited to the home network is signed
   out anywhere else, and refused at sign-in from outside before the password
