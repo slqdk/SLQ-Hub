@@ -671,8 +671,9 @@ def _zip_folder(d: Path, top: str) -> bytes:
 # ---------------------------------------------------------------- a turn's skills
 
 def who_of(device) -> dict | None:
-    """Whose skills a turn may use: a person's (their device turn), else the owner's."""
-    return {"id": device.user_id, "role": "member"} if device is not None else None
+    """Whose skills a turn may use: a person's (their device turn), else the owner's - from their own phone too
+    (0.132.0)."""
+    return {"id": device.user_id, "role": "member"} if device is not None and not device.owner else None
 
 
 def turn_skills(store: Skills, chat: dict | None, project: dict | None, device=None) -> list[dict]:

@@ -576,3 +576,37 @@ async def test_a_question_keeps_to_the_home_network_and_to_two(signed_in, app, f
     async with client_from(app, "10.9.9.9", "203.0.113.7") as away:
         away.cookies.set("hub_session", cookie)
         assert (await away.post("/hub/api/device/ask", json=ask)).status_code == 401
+
+
+async def test_the_owners_phone_has_their_skills_and_code(signed_in, app, fakes):
+    """The owner's chats in an app on their phone: a device turn like a person's - no memory, nothing kept - but with
+    their own skills, private and internal ones too, with code, and counted as the owner's."""
+    hub = app.state.hub
+    skills = hub.extras["skills"]
+    for name in ("secret-recipe", "shared-one"):
+        d = skills.root / name
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}\n---\nThe text of {name}.\n")
+    skills.set_shared(None, "secret-recipe", False)
+    skills.set_category(None, "secret-recipe", "internal")
+    await signed_in.put("/hub/api/settings", json={"section": "agent", "values": {"user_name": "Søren"}},
+                        headers={"Origin": "http://hub"})
+    body = {"title": "Mine", "messages": [user_msg("Hej")], "settings": {"skills": ["secret-recipe", "shared-one"]}}
+    fakes.llama["replies"] = [{"content": "Hej."}] * 2
+    res = await turn(app, signed_in, body)
+    assert res["status"] == "done", res
+    req = fakes.llama["requests"][0]
+    system, names = req["messages"][0]["content"], {t["function"]["name"] for t in req.get("tools") or []}
+    assert "The user is Søren." in system and "The text of secret-recipe." in system and "The text of shared-one." in system
+    assert "bash" in names and not names & {"memory", "library_search"} and "# Memory" not in system
+    # a person who names the same skills gets the shared one only
+    await add_person(signed_in)
+    async with client_from(app) as phone:
+        await sign_in(phone)
+        await turn(app, phone, body)
+    system = fakes.llama["requests"][-1]["messages"][0]["content"]
+    assert "The text of shared-one." in system and "secret-recipe" not in system
+    with db.connect() as con:
+        used = {r["who"] for r in con.execute("SELECT DISTINCT who FROM usage_daily").fetchall()}
+        assert con.execute("SELECT COUNT(*) FROM chats").fetchone()[0] == 0
+    assert "owner" in used

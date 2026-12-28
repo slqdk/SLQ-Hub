@@ -1995,10 +1995,20 @@ does stay: the queue log's row for each answer (the person's name, "Chat",
 the model, the times), and her skills - with the drafts the assistant made for
 her, for two weeks - which live on the Hub (0.23.0, below).
 
-**One question from an app (0.132.0).** SLQ Tools, Søren's Android app, has
-the Hub's chat, with the chats on the phone ("Kun chats. Der ligger lokalt på
-telefonen"): it signs in as a browser does and uses the device turns. The
-app's Økonomi and nameplate reader ask a model one thing at a time. They
+**The owner's phone, and one question (0.132.0).** SLQ Tools, Søren's Android
+app, has the Hub's chat, with the chats on the phone ("Kun chats. Der ligger
+lokalt på telefonen"). It signs in as a browser does and uses the device
+turns, the owner too. Until now a device turn took whoever sent it for a
+person: `who_of` gave the owner's turn a member's view of the skills, so his
+private and "internal" ones were left out without a word, a skill made there
+became a draft he could not add, and there was no code, since "May run code"
+is a person's setting. `DeviceInfo.owner` says it is his: his own skills,
+code (confined to the turn's folder like anyone's, so only where the sandbox
+has Landlock), the name from Settings, counted as the owner's in the usage.
+The rest is a device turn as before: no memory, libraries, MCP or cloud, and
+nothing kept.
+
+The app's Økonomi and nameplate reader ask a model one thing at a time. They
 used an API key; signed in, they should need none. Opening the model API to
 sign-ins would have opened all of it - embeddings, pictures, sound, Ollama's
 routes - and dropped the rule that an app needs a key, so there is one route
