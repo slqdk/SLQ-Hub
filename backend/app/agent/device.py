@@ -10,6 +10,9 @@ the files the assistant made or changed, and the pictures. Once the device
 has them - or an hour after the turn - the folder, the run and every file the
 turn stored are deleted, and ComfyUI keeps no copy of its pictures: the Hub
 keeps nothing of the chat.
+
+/hub/api/device/ask is one question from an app of the person's, without a
+chat: a model's answer, no tools, nothing kept.
 """
 from __future__ import annotations
 
@@ -54,6 +57,10 @@ MAX_OUT_TOTAL = 250 * 1024 * 1024
 MAX_OUT_FILES = 50
 MAX_ACTIVE = 2                         # turns one person may have running at once (a phone and a PC)
 MAX_WAITING = 4                        # finished turns of one person still waiting for their device; older go
+MAX_ASK = 25 * 1024 * 1024             # one question's body, its pictures as base64 (0.132.0)
+MAX_ASKING = 2                         # questions one person may have waiting for an answer at once
+ASK_KEYS = {"model", "messages", "stream", "stream_options", "response_format", "chat_template_kwargs",
+            "reasoning_effort", "temperature", "top_p", "max_tokens", "max_completion_tokens", "stop", "seed"}
 BLOCK_TYPES = {"text", "image", "file", "thinking", "tool_call", "tool_result", "continue", "answers"}
 SETTING_KEYS = {"model", "thinking", "effort", "image_model", "level"}
 LEDGERS = "device-turns"               # data/device-turns/<turn>: the stored files a turn will delete, for a sweep
@@ -588,6 +595,45 @@ async def start_turn(request: Request):
         chats.upload_listener.reset(listening)
     run.task = asyncio.get_running_loop().create_task(run_turn(hub, turn, body, rows, wd), name=run.id)
     return {"turn_id": run.id}
+
+
+@router.post("/hub/api/device/ask")
+async def ask(request: Request):
+    """One question from an app on the person's own device, without a chat (0.132.0): what goes in and comes out is
+    /v1/chat/completions' - whole or streamed - with the sign-in in place of an API key (Søren: signed in, SLQ Tools'
+    Økonomi should need no key). No tools, pictures only in the body itself (the Hub fetches no address for it), two
+    at a time for each person; nothing of it is kept."""
+    from ..api.common import Caller
+    from ..api.openai_api import complete
+    hub, user = get_hub(request), _person(request)
+    raw = await request.body()
+    if len(raw) > MAX_ASK:
+        raise HTTPException(413, "the question is too big")
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "the body must be JSON")
+    if not isinstance(body, dict) or not isinstance(body.get("messages"), list) or not body["messages"]:
+        raise HTTPException(400, "messages are required")
+    for m in body["messages"]:
+        for part in m.get("content") if isinstance(m, dict) and isinstance(m.get("content"), list) else []:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                url = part.get("image_url")
+                url = url.get("url") if isinstance(url, dict) else url
+                if not isinstance(url, str) or not url.startswith("data:"):
+                    raise HTTPException(400, "a picture goes in the question itself (data:)")
+    owner = not auth.is_member(user)                   # the owner's questions count as their own chats do ("web")
+    if not owner:
+        snap = hub.scheduler.snapshot()
+        mine = [j for j in [*snap["running"], *snap["pending"]]
+                if j["kind"] == "api" and (j.get("meta") or {}).get("user_id") == user["id"]]
+        if len(mine) >= MAX_ASKING:
+            raise HTTPException(409, "Two questions are already being answered for you. Wait for one.")
+    asked = {k: v for k, v in body.items() if k in ASK_KEYS}
+    asked["model"] = asked.get("model") or hub.settings.get("models", "default")
+    who = Caller(owner="web" if owner else auth.display_name(user), priority="interactive", via="session",
+                 user_id=None if owner else user["id"])
+    return await complete(hub, asked, who, "A question from an app")
 
 
 @router.get("/hub/api/device/turns/{turn_id}/events")

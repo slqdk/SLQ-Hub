@@ -4,7 +4,14 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-06, at 0.131.1)
+## Next session - start here (written 2026-12-28, at 0.132.0)
+
+**0.132.0 (2026-12-28): the chat in SLQ Tools - one question with a sign-in - not yet installed.** SLQ Tools (Søren's
+Android app, its own code, not in this repo) got the Hub's chat, its chats kept on the phone. Built here (DESIGN "One
+question from an app"): `POST /hub/api/device/ask` - the model API's chat for an app that is signed in, no tools, no
+address fetched, two at a time, in MEMBER_ROUTES. The model API still refuses a member's sign-in. Tested: test_people's
+two new tests; the app against `tests.devserver`. **Not verified**: anything on the VM, the app through hub.slq.dk. The
+app says so itself when the Hub is older than 0.132.0. Next: install, sign in from the app, and Økonomi without a key.
 
 **0.131.1 (2026-12-06): Haru without sound - measured from now on, the raw microphone - not yet installed.** Chat 369
 (0.131.0 installed): Talk with Haru worked - Gemma off the card, Haru-4B F16 loaded, 18.5 s, "My name is Soren" heard

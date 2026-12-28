@@ -28,6 +28,14 @@ at any time; requests with it then get 401.
 People you add under Settings → People sign in to the Hub's own chat; their
 sign-in does not open the model API. An app always needs a key.
 
+The one exception is an app on a person's own phone that signs in as they do
+in a browser (SLQ Tools, 0.132.0). It may ask one question at a time at
+`POST /hub/api/device/ask`: the body and the answer are
+`/v1/chat/completions`' (whole or streamed), without tools, pictures only as
+`data:` URLs, and the default model when none is named. It keeps to the
+person's sign-in - at home, or also away - and shows as theirs in the queue
+and in the usage.
+
 The page also shows the exact addresses for this Hub. Below, `HUB` is the
 VM's LAN address (for example `30.11.0.140`).
 

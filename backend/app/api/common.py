@@ -19,6 +19,7 @@ class Caller:
     owner: str            # the API key's name, or "web" for a signed-in browser
     priority: str
     via: str              # "key" | "session"
+    user_id: int | None = None      # a person's own question (0.132.0): their job in the queue, and their usage
 
 
 def caller(request: Request) -> Caller:
@@ -37,8 +38,9 @@ def resolve_model(hub: Hub, name: str | None) -> dict | None:
 
 async def acquire_llm(hub: Hub, who: Caller, model_id: str, label: str) -> Ticket:
     max_wait = float(hub.settings.get("queue", "max_wait_s") or 1800)
+    meta = {"model": model_id, **({"user_id": who.user_id} if who.user_id is not None else {})}
     ticket = await hub.scheduler.acquire(who.owner, "api", hub.model_need(model_id), who.priority,
-                                         label=label, meta={"model": model_id}, max_wait=max_wait)
+                                         label=label, meta=meta, max_wait=max_wait)
     task = asyncio.current_task()
     if task is not None:
         ticket.job.meta["cancel"] = task.cancel        # the queue drawer's Stop button

@@ -515,3 +515,64 @@ async def test_the_design_open_in_her_3d_editor_is_named_to_the_model(signed_in,
     assert open_design({"design": "tree.3d.json"}, t) == "tree.3d.json"
     assert [open_design(b, t) for b in ({"design": "notes.txt"}, {"design": "gone.3d.json"}, {"design": 3}, {})] == [""] * 4
     assert "3D editor" not in device_folder_text("/workspace/device/r1", True, [], "")
+
+
+# ---------------------------------------------------------------- an app on the phone (0.132.0)
+
+async def test_an_app_asks_one_question_with_her_sign_in(signed_in, app, fakes):
+    """SLQ Tools: a question without a chat, from outside too, with the sign-in in place of a key - no tools, no
+    address fetched for a picture, counted as hers. The model API itself stays closed to a sign-in."""
+    hub = app.state.hub
+    p = await add_person(signed_in, away=True)
+    fakes.llama["replies"] = [{"content": "Dagligvarer"}, {"content": '{"kategori": "Transport"}'}]
+    ask = {"messages": [{"role": "user", "content": "Hvad er Netto?"}]}
+    async with client_from(app, "10.9.9.9", "203.0.113.7") as phone:
+        assert (await phone.post("/hub/api/device/ask", json=ask)).status_code == 401
+        await sign_in(phone)
+        r = await phone.post("/hub/api/device/ask", json={**ask, "tools": [{"type": "function", "function": {
+            "name": "bash", "parameters": {}}}], "chat_template_kwargs": {"enable_thinking": False}})
+        assert r.status_code == 200 and r.json()["choices"][0]["message"]["content"] == "Dagligvarer", r.text
+        sent = fakes.llama["requests"][-1]
+        assert sent["model"] == "qwen3.8-27b" and "tools" not in sent              # the Hub's default model, no tools
+        assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+        r = await phone.post("/hub/api/device/ask", json={**ask, "model": "qwen3.6-35b-a3b", "stream": True,
+                                                          "response_format": {"type": "json_object"}})
+        assert r.status_code == 200 and r.text.rstrip().endswith("data: [DONE]"), r.text
+        said = [json.loads(ln[6:]) for ln in r.text.splitlines() if ln.startswith("data: {")]
+        assert "".join(c["delta"].get("content") or "" for d in said for c in d["choices"]) == '{"kategori": "Transport"}'
+        assert fakes.llama["requests"][-1]["model"] == "qwen3.6-35b-a3b"
+        for bad, words in (({}, "messages"), ({"messages": []}, "messages"), ([1], "messages"),
+                           ({"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {
+                               "url": "http://30.11.0.2/cam.jpg"}}]}]}, "in the question itself")):
+            r = await phone.post("/hub/api/device/ask", json=bad)
+            assert r.status_code == 400 and words in r.json()["detail"], (bad, r.text)
+        r = await phone.post("/hub/api/device/ask", json=ask, headers={"Origin": "https://evil.example"})
+        assert r.status_code == 403                                                 # not from another site's page
+        assert (await phone.post("/v1/chat/completions", json=ask)).status_code == 403
+        assert (await phone.get("/v1/models")).status_code == 403
+    await hub.scheduler.drain()
+    with db.connect() as con:
+        jobs = [dict(r) for r in con.execute("SELECT owner, label FROM jobs_log WHERE kind='api'").fetchall()]
+        used = {r["who"] for r in con.execute("SELECT DISTINCT who FROM usage_daily").fetchall()}
+        kept = [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("chats", "runs", "run_prompts")]
+    assert jobs == [{"owner": "Maria", "label": "A question from an app"}] * 2 and kept == [0, 0, 0]
+    assert f"user:{p['id']}" in used and "owner" not in used and "key:Maria" not in used
+
+
+async def test_a_question_keeps_to_the_home_network_and_to_two(signed_in, app, fakes, monkeypatch):
+    p = await add_person(signed_in)                                                 # at home only
+    ask = {"messages": [{"role": "user", "content": "Hej"}]}
+    async with client_from(app) as home:
+        await sign_in(home)
+        cookie = home.cookies.get("hub_session")
+        hub = app.state.hub
+        waiting = [{"id": n, "kind": "api", "owner": "Maria", "label": "", "meta": {"user_id": p["id"]}} for n in (1, 2)]
+        with monkeypatch.context() as m:
+            m.setattr(hub.scheduler, "snapshot", lambda: {"running": waiting[:1], "pending": waiting[1:]})
+            r = await home.post("/hub/api/device/ask", json=ask)
+            assert r.status_code == 409 and "Wait for one" in r.json()["detail"]
+            fakes.llama["replies"] = [{"content": "Hej"}]
+            assert (await signed_in.post("/hub/api/device/ask", json=ask)).status_code == 200     # not the owner's
+    async with client_from(app, "10.9.9.9", "203.0.113.7") as away:
+        away.cookies.set("hub_session", cookie)
+        assert (await away.post("/hub/api/device/ask", json=ask)).status_code == 401
