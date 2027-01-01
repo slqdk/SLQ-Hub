@@ -23,7 +23,7 @@ decided and how the pieces fit; `docs/INSTALL.md` is the step-by-step guide.
 | SLQ Companion, Hermes Agent | Retired. Nothing in the Hub exists to keep them alive. |
 | Creating the VM | One script on the Proxmox host (`proxmox/create-vm.sh`): q35 + OVMF + cloud-init + the GPU's `hostpciN` line copied from VM 104. |
 | OS | Ubuntu 24.04 LTS with the HWE kernel (7.0). AMD supports Radeon on 24.04.5 only with HWE. |
-| Running services | Docker Compose. `update.sh` with backup and automatic rollback, as in SLQ and FamilyLog. |
+| Running services | Docker Compose. `update.sh` with backup and automatic rollback, as in SLQ and FamilyLog. A backup every night too (0.133.0). |
 | VM size | 40 GB RAM, 500 GB disk. |
 | Access | Web UI on a subdomain through Nginx Proxy Manager, with login. The model API answers only from LAN/WireGuard, except for keys set to work away from home (a person's phone), which also work through the proxy. |
 | Users | One owner (the admin). The owner can add people from the household (0.11.0): the same chat with their own login, at home or also away, their chats kept on their own device. Other apps get API keys. |
@@ -5501,11 +5501,12 @@ new chat, the 3D button at the top.
 2. Build the new images while the old ones serve.
 3. Wait until nobody uses the Hub (0.26.0, below).
 4. Stop the app and back up `data/` (not the logs, the sandbox's NuGet caches
-   or .NET build output: they come back by themselves).
+   or .NET build output: they come back by themselves; "Backups" below).
 5. Start the new version and wait for health.
 6. On failure, roll back code, images and data automatically.
 7. Install the firewall script and unit as the new version has them, and
-   apply the rules (0.15.0; they are added only when missing).
+   apply the rules (0.15.0; they are added only when missing), and the
+   nightly backup's timer (0.133.0).
 
 **Which images an update builds** (0.83.1, `to_build`). Only the services
 whose build context - or `build:` section in the compose file, comments aside
@@ -5585,13 +5586,75 @@ means it never started, and the old one puts the code back as after a failed
 build. So a step new in a version runs in the update that brings it - from the
 update after 0.16.0 on (0.16.0 itself arrives through 0.15.1's updater).
 
-`update.sh status|backups|rollback|firewall` exist too (`status` says whether
-the installed firewall is the clone's, `firewall` installs and applies it).
+`update.sh status|backups|backup|rollback|firewall` exist too (`status` says
+whether the installed firewall is the clone's, `firewall` installs and applies
+it).
 `status`, `firewall` and an update also try each model container's way out -
 a connection to 1.1.1.1:443 from inside it, which the rules must stop - and
 say what they found.
 An update makes the folders the services mount when a new version adds one
 (owned by uid 1000).
+
+**Backups** (0.133.0). One is made by every update, one every night by a
+systemd timer (`deploy/backup/`, 04:20 and up to ten minutes; put in place by
+an update and by `install.sh`, turned off by `HUB_BACKUP_DAILY=0`), one before
+every rollback and one by `update.sh backup`. Each kind has its own ending in
+the name, and only the same kind pushes old ones out: three from updates, three
+nights, and the other two stay until somebody deletes them. A night must not
+push out the way back to the version before.
+
+The nightly one is made while the Hub runs, because nobody would accept a Hub
+that stops every night in the middle of a training or a film. The database is
+copied with SQLite's own backup and checked (`quick_check`), and comes before
+the files: what it names was stored before it named it. A file that grows
+while it is read is cut at the length it had, one that shrinks is filled up,
+one that goes is left out. It stops before the disk has less than `MIN_FREE`
+left. The archive gets its name when it is whole, and both it and its `.json`
+are for root alone: `settings.json` in it holds the sign-ins.
+
+The Hub's container does not see the backups. The updater leaves word in
+`data/backups.json` after each one, also of one that could not be made, and
+Settings → System reads that.
+
+A rollback finds out what it can while the Hub still runs: that the archive can
+be read to its checksum and has a database, that there is room for it beside
+the data and for a copy of what is there now, and that the old images are here
+or can be built. Then it stops the Hub, makes its safety copy, unpacks beside
+the data and swaps the two by renaming. Anything that fails before the swap
+leaves the data as it was, and the version that ran is started again. Until
+0.133.0 the data was deleted first and the archive unpacked in its place. Only
+an update whose new version does not start may unpack over the data, when there
+is no room beside it: that is the last way to a Hub that runs.
+
+They are on the data's own disk unless `HUB_BACKUP_DIR` says otherwise, and the
+Hub says which. Which other disk is Søren's choice, so nothing is set for him.
+
+**Housekeeping** (0.133.0, `app/housekeeping.py`). Once a night, at three:
+
+- A stored file that nothing names any more goes to `data/trash`, in one box a
+  night with a list of the names, so it can be put back. Nothing counts
+  references: the chats, the libraries, the history, Movies and the rest each
+  name files their own way, and one forgotten counter would delete somebody's
+  picture. Instead every 64 hex digits in the database and in every text file
+  under `data/` count as a name - too many rather than too few - and if
+  something there cannot be read, nothing goes that night. A file stored or
+  used again in the last seven days stays in any case.
+- What has been in the trash for 30 days is deleted; for what was there before
+  the rule, 30 days from its first night. Things the Hub did not put there
+  stay. A deleted project's history is forgotten once its folder has left the
+  trash, and the files only it named follow the next night.
+
+What the owner should hear of is at the top of the page (`GET
+/hub/api/notices`, looked at every ten minutes), not in Settings alone: less
+than 15 GB of the disk free, and in red below 6 GB, where no update can be
+installed; a backup that failed, or none for three days; settings that could
+not be read. Later puts one off until the next day, in that browser.
+
+**settings.json** (0.133.0). Written whole, flushed to the disk before it gets
+its name, for the Hub's user alone, with a copy beside it
+(`settings.last-good.json`). One that cannot be read at the start is set aside
+as `settings.damaged-<time>.json` and the copy is used. An edit by hand that
+can be read becomes the copy.
 
 **Self-test.** `python -m app.cli selftest` checks every service, the
 sandbox's isolation (since 0.15.0 also that a command run offline cannot

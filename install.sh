@@ -383,6 +383,7 @@ stage_start() {
     [[ -n "$lan" && "$(env_get HUB_LAN_HOST)" != "$lan" ]] && env_set HUB_LAN_HOST "$lan"
     compose up -d
     systemctl restart slq-hub-firewall.service || warn "the sandbox firewall did not apply - see: journalctl -u slq-hub-firewall"
+    python3 "$REPO/tools/hub_update.py" timer || warn "the nightly backup was not set up - later: sudo bash update.sh timer"
     local port
     port="$(env_get HUB_PORT)"; port="${port:-8080}"
     for _ in $(seq 1 100); do

@@ -1,0 +1,11 @@
+[Unit]
+Description=SLQ Hub - when the nightly backup is made
+
+[Timer]
+OnCalendar=*-*-* 04:20:00
+RandomizedDelaySec=10min
+# the VM was off at the time: made once it is on again
+Persistent=true
+
+[Install]
+WantedBy=timers.target

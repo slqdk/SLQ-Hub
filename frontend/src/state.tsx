@@ -1,7 +1,7 @@
 // What the whole app shares: who is signed in, the live GPU queue, models,
 // the sidebar lists, toasts and the colour theme.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type AuthStatus, type ChatListItem, type ModelsData, type Project, type QueueSnapshot } from "./lib/api";
+import { api, type AuthStatus, type ChatListItem, type ModelsData, type Notice, type Project, type QueueSnapshot } from "./lib/api";
 
 export type Toast = { id: number; text: string; kind: "info" | "fault" | "run";
   action?: { label: string; run: () => void } };       // a button in the toast (0.69.0: Undo an archive)
@@ -26,6 +26,8 @@ interface AppState {
   sidebarOpen: boolean;
   setSidebarOpen: (v: boolean) => void;
   updated: string | null;                    // the Hub was updated to this version after the page loaded
+  notices: Notice[];                         // what the owner should hear of (0.133.0), until it is dealt with
+  refreshNotices: () => Promise<void>;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -56,6 +58,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(readTheme);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [updated, setUpdated] = useState<string | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const toastId = useRef(0);
 
   const refreshAuth = useCallback(async () => {
@@ -87,6 +90,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setChats(c);
     } catch {
       /* signed out or offline: the next refresh catches up */
+    }
+  }, []);
+
+  const refreshNotices = useCallback(async () => {
+    try {
+      setNotices((await api<{ notices: Notice[] }>("/hub/api/notices")).notices);
+    } catch {
+      /* signed out or offline: the next look */
     }
   }, []);
 
@@ -142,7 +153,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!signedIn) return;
     refreshModels();
-    if (!member) refreshLists();
+    if (!member) {
+      refreshLists();
+      refreshNotices();
+    }
     // The GPU queue, live. EventSource reconnects by itself.
     const es = new EventSource("/hub/api/events");
     es.addEventListener("queue", (e) => {
@@ -160,11 +174,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       opened = true;
     };
     const t = member ? 0 : window.setInterval(refreshLists, 60000);
+    const n = member ? 0 : window.setInterval(refreshNotices, 10 * 60000);
     return () => {
       es.close();
       if (t) window.clearInterval(t);
+      if (n) window.clearInterval(n);
     };
-  }, [signedIn, member, refreshModels, refreshLists]);
+  }, [signedIn, member, refreshModels, refreshLists, refreshNotices]);
 
   // The loaded model changes what the model list shows as loaded.
   const current = queue?.current;
@@ -179,6 +195,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [models]);
 
   const value: AppState = { auth, refreshAuth, queue, queueLive, models, refreshModels, modelNames, projects, chats,
-    refreshLists, toast, toasts, dismiss, theme, setTheme, sidebarOpen, setSidebarOpen, updated };
+    refreshLists, toast, toasts, dismiss, theme, setTheme, sidebarOpen, setSidebarOpen, updated, notices, refreshNotices };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

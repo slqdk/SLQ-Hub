@@ -718,6 +718,10 @@ a.menu-item { color: inherit; text-decoration: none; }
 .toast.update { align-items: center; }
 .toast.update .lamp { margin-top: 0; }
 .toast.update .btn { flex: none; }
+.toasts.notices { top: 60px; bottom: auto; }       /* not over the message box: they may be there for a while */
+.toast.notice { flex-wrap: wrap; }
+.toast.notice .grow { flex: 1 1 220px; overflow-wrap: anywhere; }
+.toast.notice .row { margin-left: auto; }
 
 /* ------------------------------------------------------------ side panel */
 .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--sheet); border-left: 1px solid var(--rule); }

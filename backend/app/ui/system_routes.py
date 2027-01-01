@@ -12,10 +12,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from .. import auth, hf, tokens
+from .. import auth, hf, housekeeping, tokens
 from ..agent import gitserver
 from ..catalog import GROUPS
 from ..config import DEFAULTS
+from ..gpu.dialogue import DialogueError
 from ..gpu.scheduler import SchedulerError
 from ..images import sources
 from ..images import workflows as W
@@ -835,6 +836,14 @@ async def _probe(url: str, transport=None, timeout: float = 4, details: bool = F
         return {"ok": False, "error": exc.__class__.__name__}
 
 
+async def _dialogue(hub) -> dict:
+    """Talk with Haru's container, in words: what its supervisor says of itself."""
+    try:
+        return {"ok": True, "health": await hub.backend.dialogue.status()}
+    except DialogueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 @router.get("/hub/api/system")
 async def system(request: Request):
     hub = get_hub(request)
@@ -855,17 +864,19 @@ async def system(request: Request):
         except OSError:
             return {}
 
+    speech, dialogue, trainer, searxng, sandbox = await asyncio.gather(
+        _probe(env.speech_url + "/health", hub.transports.speech, details=True),
+        _dialogue(hub),
+        _probe(env.trainer_url + "/health", hub.transports.trainer, details=True),
+        _probe(env.searxng_url + "/healthz", hub.transports.web),
+        _probe(env.sandbox_url + "/health", hub.transports.sandbox))
     return {
         "version": env.version,
-        "services": {
-            "llm": runner,
-            "comfyui": comfy,
-            "speech": await _probe(env.speech_url + "/health", hub.transports.speech, details=True),
-            "searxng": await _probe(env.searxng_url + "/healthz", hub.transports.web),
-            "sandbox": await _probe(env.sandbox_url + "/health", hub.transports.sandbox),
-        },
+        "services": {"llm": runner, "comfyui": comfy, "speech": speech, "dialogue": dialogue, "trainer": trainer,
+                     "searxng": searxng, "sandbox": sandbox},
         "gpu": runner.get("gpu") if isinstance(runner, dict) else {},
         "disk": {"data": disk(env.data_dir), "models": disk(env.models_dir)},
+        "backups": housekeeping.backups(env.data_dir),
         "queue": hub.scheduler.snapshot(),
         "lastLoadError": hub.scheduler.last_error,
     }

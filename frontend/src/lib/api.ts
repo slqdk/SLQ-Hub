@@ -454,6 +454,9 @@ export interface LibraryHit { doc_id: number; filename: string; page: number; te
 export interface TreeEntry { path: string; dir: boolean; size: number; modified: number; note?: string }
 /** cut: a folder ("" the whole) -> how many more are in it than are listed (0: it was not looked into); files: how many
  *  there are in all. Asked with have=sig, only { same: true } comes back while nothing has changed. */
+/** What the owner should hear of (0.133.0): a disk that runs low, a backup that was not made, damaged settings. */
+export interface Notice { id: string; level: "fault" | "act"; text: string }
+
 export interface TreeData { root: string; projectId: number | null; entries: TreeEntry[]; cut: Record<string, number>;
   files: number; sig: string; same?: boolean }
 /** text null and not binary: text too big to show. */

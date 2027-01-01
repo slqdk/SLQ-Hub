@@ -2270,7 +2270,105 @@ function CloudTab({ s }: { s: S }) {
 // ------------------------------------------------------------ system
 
 interface SystemData { version: string; services: Record<string, any>; gpu: { vram_total?: number; vram_used?: number };
-  disk: Record<string, { total?: number; used?: number; free?: number }>; lastLoadError: string | null }
+  disk: Record<string, { total?: number; used?: number; free?: number }>; lastLoadError: string | null;
+  backups: Backups | null }
+
+/** What the updater left word of (0.133.0): the Hub does not see the backups themselves. */
+interface Backups { dir: string; same_disk: boolean; count: number; keep_daily: number; problem: string;
+  newest: { name: string; kind: string; version: string | null; size: number; at: number } | null }
+
+const HARU: Record<string, string> = { idle: "answering, no conversation", loading: "loading the model",
+  ready: "the model is loaded" };
+const haruDetail = (h: { state?: string; error?: string; version?: string } | undefined) =>
+  `${h?.state === "failed" ? `the last load failed: ${h.error}` : HARU[h?.state ?? ""] ?? h?.state ?? "answering"}${h?.version ? ` (${h.version})` : ""}`;
+
+function BackupsRow({ b }: { b: Backups | null }) {
+  const old = !!b?.newest && Date.now() / 1000 - b.newest.at > 3 * 86400;
+  const lamp: LampState = !b ? "off" : b.problem ? "fault" : !b.newest || (old && b.keep_daily > 0) ? "act" : "run";
+  return (
+    <div className="list-row"><Lamp state={lamp} /><span className="grow"><b>Backups</b>
+      {!b ? <div className="meta">None known here yet: the next update makes one, and from then on there is one every night.</div> : <>
+        {b.problem && <div className="meta">The last one was not made: {b.problem}</div>}
+        <div className="meta">{b.newest ? <>The newest is from {ago(b.newest.at)} ({b.newest.kind}, version {b.newest.version ?? "?"},{" "}
+          {bytes(b.newest.size)}), {b.count} in all in {b.dir}.</> : <>None in {b.dir}.</>}{" "}
+          {b.keep_daily > 0 ? `One is made every night; the last ${b.keep_daily} are kept.` : "None is made at night (HUB_BACKUP_DAILY=0 in .env)."}</div>
+        {b.same_disk && <div className="meta">They are on the same disk as the data, so they are lost with it if it fails.
+          HUB_BACKUP_DIR in .env puts them on another (docs/INSTALL.md, Backups).</div>}
+      </>}</span></div>
+  );
+}
+
+interface TrashEntry { name: string; kind: "project" | "chat" | "files" | "other"; holds: string[]; files: number;
+  bytes: number; goes: number | null }
+interface TrashData { entries: TrashEntry[]; bytes: number; days: number;
+  last: { at: number; files?: number; bytes?: number; deleted?: number; error?: string } | null }
+
+const TRASH_WORDS = { project: "A deleted project's folder", chat: "A chat's folder from before it moved into a project",
+  files: "Pictures and attachments that nothing uses any more", other: "Put there by hand" };
+
+/** data/trash (0.133.0): what the night's tidying and deleted projects put there, and out of it again. */
+function Trash() {
+  const { toast, refreshNotices } = useApp();
+  const [data, setData] = useState<TrashData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setData(await api<TrashData>("/hub/api/trash"));
+    } catch (e) {
+      toast((e as Error).message, "fault");
+    }
+  }, [toast]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const act = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      toast(await fn(), "run");
+    } catch (e) {
+      toast((e as Error).message, "fault");
+    } finally {
+      setBusy(false);
+      load();
+      refreshNotices();
+    }
+  };
+  const remove = (e?: TrashEntry) => act(async () => {
+    await api("/hub/api/trash", { method: "DELETE", query: e ? { name: e.name } : undefined });
+    return `Deleted: ${bytes(e ? e.bytes : data?.bytes)} free again`;
+  });
+  const putBack = (e: TrashEntry) => act(async () => {
+    const r = await api<{ files: number }>(`/hub/api/trash/${encodeURIComponent(e.name)}/back`, { method: "POST" });
+    return `${r.files} ${r.files === 1 ? "file is" : "files are"} back`;
+  });
+  if (!data) return null;
+  const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return (
+    <section style={{ marginBottom: 20 }}>
+      <h3>Trash</h3>
+      <p className="muted small" style={{ marginTop: 0, maxWidth: "62ch" }}>Deleted projects come here, and every night the
+        pictures and attachments that nothing uses any more: those of a deleted chat, for example. Each thing is deleted for
+        good after {data.days} days.</p>
+      {data.last?.error && <p className="small"><Lamp state="fault" /> The last night's tidying stopped: {data.last.error}</p>}
+      {data.entries.length === 0 ? <div className="faint">Empty.</div> : <>
+        <div className="list" style={{ marginBottom: 10 }}>
+          {data.entries.map((e) => (
+            <div className="list-row wrap" key={e.name}><Lamp state="off" /><span className="grow" style={{ minWidth: 200 }}>
+              <b>{e.kind === "other" ? e.name : TRASH_WORDS[e.kind]}</b>
+              <div className="meta">{bytes(e.bytes)}, {e.files} {e.files === 1 ? "file" : "files"}
+                {e.holds.length > 0 && <>: {e.holds.join(", ")}{e.files > e.holds.length ? " ..." : ""}</>}</div>
+              <div className="meta">{e.goes ? `To be deleted for good on ${day(e.goes)}` : "Stays until you delete it"}</div></span>
+              {e.kind === "files" && <button className="btn quiet small" disabled={busy} onClick={() => putBack(e)}>Put back</button>}
+              <ConfirmButton className="btn quiet small" disabled={busy} confirmText="Delete for good?"
+                onConfirm={() => remove(e)}>Delete now</ConfirmButton></div>
+          ))}
+        </div>
+        {data.entries.length > 1 && <ConfirmButton disabled={busy} confirmText={`Delete all of it for good (${bytes(data.bytes)})?`}
+          onConfirm={() => remove()}>Empty the trash ({bytes(data.bytes)})</ConfirmButton>}
+      </>}
+    </section>
+  );
+}
 
 interface SpeechSample { file: string; model?: string; name?: string; text?: string; seconds?: number; compute?: number;
   factor?: number; capped?: boolean }
@@ -2392,6 +2490,10 @@ function SystemTab() {
           {svc("Model server", !sys.services.llm?.error, sys.services.llm?.error ?? `${procs.length} process${procs.length === 1 ? "" : "es"}: ${procs.join(", ") || "none"}`)}
           {svc("ComfyUI", !sys.services.comfyui?.error, sys.services.comfyui?.error ?? `torch ${sys.services.comfyui?.system?.pytorch_version ?? "?"}`)}
           {svc("Speech (CPU)", sys.services.speech?.ok, sys.services.speech?.ok ? speechDetail(sys.services.speech.health) : sys.services.speech?.error ?? `HTTP ${sys.services.speech?.status}`)}
+          {svc("Talk with Haru", sys.services.dialogue?.ok && sys.services.dialogue.health?.state !== "failed",
+            sys.services.dialogue?.ok ? haruDetail(sys.services.dialogue.health) : sys.services.dialogue?.error ?? "not answering")}
+          {svc("LoRA training", sys.services.trainer?.ok || undefined, sys.services.trainer?.ok ? (sys.services.trainer.health?.busy ? "training" : "answering")
+            : "not running - only needed to train LoRAs (COMPOSE_PROFILES=training in .env)")}
           {svc("Web search (SearXNG)", sys.services.searxng?.ok, sys.services.searxng?.ok ? "answering" : sys.services.searxng?.error ?? `HTTP ${sys.services.searxng?.status}`)}
           {svc("Sandbox", sys.services.sandbox?.ok, sys.services.sandbox?.ok ? "answering" : sys.services.sandbox?.error ?? `HTTP ${sys.services.sandbox?.status}`)}
           <div className="list-row"><Lamp state="off" /><span className="grow"><b>GPU memory</b>
@@ -2401,9 +2503,11 @@ function SystemTab() {
             <div className="list-row" key={k}><Lamp state={d.free && d.total && d.free / d.total < 0.08 ? "fault" : "off"} />
               <span className="grow"><b>Disk ({k})</b><div className="meta">{bytes(d.free)} free of {bytes(d.total)}</div></span></div>
           ))}
+          <BackupsRow b={sys.backups} />
           {sys.lastLoadError && <div className="list-row"><Lamp state="fault" /><span className="grow"><b>Last load error</b><div className="meta">{sys.lastLoadError}</div></span></div>}
         </div>
       )}
+      <Trash />
       <h3>Logs</h3>
       <div className="row wrap" style={{ marginBottom: 20 }}>
         {(procs.length ? procs : ["main"]).map((p) => <button key={p} className="btn small" onClick={() => showLog(p)}>{p}</button>)}

@@ -4,7 +4,21 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2027-01-01, at 0.132.1)
+## Next session - start here (written 2027-01-01, at 0.133.0)
+
+**0.133.0 (2027-01-01): backups every night, a rollback that is safe to try, the trash, notices - pushed, not yet
+installed.** The check's points 8 and 9, and from its "Also" list: a damaged settings.json, the files deleted chats left,
+no word when the disk runs low, and `status` without dialogue and trainer. DESIGN §12 "Backups", "Housekeeping" and
+"settings.json" say how and why. `tools/hub_update.py`: `backup` (SQLite's own copy of the database, the rest read while
+the Hub runs), `timer` and `deploy/backup/`, `check_archive`, `restore_data` beside the data, `cmd_rollback` starting the
+Hub again after any failure. `app/housekeeping.py`: `named`, `sweep`, `notices`. Tested: test_backups (the rollback's
+failures one by one with a stand-in docker), test_housekeeping, the suite; four real `hub_update.py backup` runs against
+`tests.devserver` while it ran, unpacked and compared with its data; the System page, the trash and a notice in Chrome,
+also at 390 px. **Not verified on the VM**: the timer (`systemctl list-timers slq-hub-backup.timer` after the update),
+how long a night's backup takes and how big it is with the real data, a rollback with the real docker, and the steps for
+a new VM in docs/INSTALL.md. **For Søren to decide**: where the backups go. They are on the data's own disk until
+`HUB_BACKUP_DIR` is set (docs/INSTALL.md, Backups). The first night of housekeeping is the second one after the update,
+so the trash in Settings → System shows something from then on.
 
 **0.132.1 (2027-01-01): the check's first seven faults - pushed, not yet installed.** The full check of 2026-12-25 (on
 0.131.1, in the project doc `claude/check-0.131.1.md`) listed nine things to fix first; 1-7 are fixed here, each

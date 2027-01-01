@@ -1,0 +1,10 @@
+[Unit]
+Description=SLQ Hub - the nightly backup of its data, while it runs
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 @ROOT@/tools/hub_update.py backup --nightly
+# behind everything else: the Hub may be at work at night
+Nice=15
+IOSchedulingClass=idle

@@ -25,6 +25,7 @@ MODULES = [
     "app.personas.feature",
     "app.rag.feature",
     "app.evals.feature",
+    "app.housekeeping",
 ]
 
 

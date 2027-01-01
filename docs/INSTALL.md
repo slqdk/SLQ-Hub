@@ -426,7 +426,8 @@ All commands run in the VM from `/opt/slq-hub`:
 | A model server's log | `sudo bash /opt/slq-hub/update.sh compose logs -f llm` |
 | The speech service's log | `sudo bash /opt/slq-hub/update.sh compose logs -f speech` |
 | ComfyUI's log (pictures, sound, video) | Settings → System → Logs → ComfyUI, with Download (0.77.0; the file is `/srv/slq-hub/data/logs/comfyui/comfyui.log`), or `sudo bash /opt/slq-hub/update.sh compose logs -f comfyui` |
-| Backups / roll back | `sudo bash /opt/slq-hub/update.sh backups` / `... rollback` |
+| Backups / roll back | `sudo bash /opt/slq-hub/update.sh backups` / `... rollback` ("Backups" below) |
+| Make a backup now | `sudo bash /opt/slq-hub/update.sh backup` |
 | Run the self-test again | `sudo bash /opt/slq-hub/update.sh compose exec hub python -m app.cli selftest` |
 | More language models | Settings → Models → Add from Hugging Face (GGUF repositories; gated ones need a Hugging Face token: Settings → Models → Sign-ins for downloads, or `HF_TOKEN` in `.env`) |
 | More picture models | Settings → Models → Add image model (an SDXL checkpoint on Civitai or Hugging Face; Civitai files for signed-in users need a Civitai API key: Settings → Models → Sign-ins for downloads, or `CIVITAI_TOKEN` in `.env`) |
@@ -441,6 +442,54 @@ Settings that belong to the machine (ports, proxy IP, LAN networks, image
 versions) are in `/srv/slq-hub/.env`. After editing it, run:
 
     sudo bash /opt/slq-hub/update.sh compose up -d
+
+## Backups
+
+The Hub's data - chats, projects, pictures, settings, libraries - is backed up
+by every update and every night at about 04:20, while the Hub runs (0.133.0).
+The last three of each are kept. Settings → System shows the newest, and the
+Hub says so at the top of the page when one could not be made.
+
+Not in them: the models (they can be downloaded again) and `/srv/slq-hub/.env`.
+Keep a copy of that file somewhere safe; it holds the machine's settings and
+secrets.
+
+**Put them on another disk.** They are in `/srv/slq-hub/backups`, on the same
+disk as the data, so a failed disk takes both. For a share on a NAS:
+
+1. Mount it in the VM, for example at `/mnt/backup`. For an NFS share, run
+   `sudo apt install nfs-common` and `sudo mkdir -p /mnt/backup`, and add this
+   line to `/etc/fstab` with your own address and path:
+
+       192.168.1.20:/volume1/backup  /mnt/backup  nfs  nofail,_netdev  0  0
+
+   Then `sudo mount /mnt/backup`. A second disk given to the VM in Proxmox
+   works too, mounted the same way.
+2. Add a line to `/srv/slq-hub/.env`:
+
+       HUB_BACKUP_DIR=/mnt/backup/slq-hub
+
+3. Try it: `sudo bash /opt/slq-hub/update.sh backup`. Settings → System must no
+   longer say that they are on the same disk. If it does, the share is not
+   mounted, and the backup went into the empty folder on the VM's own disk.
+
+The earlier ones stay where they were; move them along if you want them listed:
+`sudo sh -c 'mv /srv/slq-hub/backups/* /mnt/backup/slq-hub/'`. The backups hold
+the Hub's sign-ins and every chat, so let nobody else open that share.
+
+**How many nights** are kept is `HUB_BACKUP_DAILY` in `.env` (3 unless you set
+it; 0 turns the nightly backup off). `sudo bash /opt/slq-hub/update.sh timer`
+makes a change count at once; an update does it too.
+
+**Go back to one.** `sudo bash /opt/slq-hub/update.sh backups` lists them, and
+`sudo bash /opt/slq-hub/update.sh rollback <name>` goes back to the code,
+images and data of that one. Without a name it takes the newest from an update
+or from before a rollback, never last night's. The state you leave is saved
+first, and you can go back to it in the same way.
+
+**On a new VM:** install the Hub as above, copy the backup's two files
+(`<name>.tar.gz` and `<name>.json`) into the backups folder, and roll back to
+it. Then run `update.sh`.
 
 ## Troubleshooting
 

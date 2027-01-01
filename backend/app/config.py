@@ -9,10 +9,14 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import logging
 import os
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+log = logging.getLogger("hub.config")
 
 
 def _list(value: str | None) -> list[str]:
@@ -241,21 +245,70 @@ DEFAULTS: dict = {
 
 
 class Settings:
-    """settings.json with defaults merged in. Writes are whole-file and
-    atomic; callers change one section at a time through update()."""
+    """settings.json with defaults merged in. Writes are whole-file and atomic; callers change one section at a time
+    through update().
+
+    A settings.json that cannot be read - a slip in an edit by hand, a file cut off by a power cut - is not the same as
+    none (0.133.0): it is set aside under a name that says when, the last one that could be read (GOOD, kept at every
+    change) takes its place, and `problem` tells the owner (housekeeping.notices). Until then the Hub started with its
+    defaults without a word, and the next change saved them over the file: the sign-ins, the models' choices and the
+    MCP servers were gone."""
+
+    GOOD = "settings.last-good.json"
 
     def __init__(self, path: Path):
         self.path = path
+        self.problem = ""
         self._lock = threading.Lock()
         self._data = self._load()
 
-    def _load(self) -> dict:
-        merged = copy.deepcopy(DEFAULTS)
+    @staticmethod
+    def _parse(raw: bytes) -> dict:
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not the Hub's settings")
+        return data
+
+    def _read(self) -> dict:
+        good = self.path.with_name(self.GOOD)
         try:
-            stored = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = self.path.read_bytes()
+            stored = self._parse(raw)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            return self._instead(good, exc)
+        try:
+            if not good.is_file() or good.read_bytes() != raw:     # edited by hand, and right
+                self._write(good, raw)
+        except OSError as exc:
+            log.warning("could not keep a copy of settings.json: %s", exc)
+        return stored
+
+    def _instead(self, good: Path, exc: Exception) -> dict:
+        """What the Hub starts with when settings.json cannot be read."""
+        aside = self.path.with_name(time.strftime("settings.damaged-%Y%m%d-%H%M%S.json"))
+        try:
+            os.replace(self.path, aside)
+            kept = f"The damaged file is kept beside it as {aside.name}."
+        except OSError as err:
+            kept = f"It could not be set aside ({err}): the next change in Settings replaces it."
+        try:
+            raw = good.read_bytes()
+            stored = self._parse(raw)
+            saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(good.stat().st_mtime))
+            uses = f"The Hub uses the settings as they were saved {saved}."
+            self._write(self.path, raw)
         except (OSError, ValueError):
             stored = {}
-        for section, values in stored.items():
+            uses = "There was no earlier copy, so the Hub started with its default settings: choose them again."
+        self.problem = f"{self.path.name} could not be read ({exc}). {uses} {kept}"
+        log.error("settings: %s", self.problem)
+        return stored
+
+    def _load(self) -> dict:
+        merged = copy.deepcopy(DEFAULTS)
+        for section, values in self._read().items():
             if isinstance(values, dict) and isinstance(merged.get(section), dict):
                 # a setting a newer version removed is dropped: the UI sends back what it was given, and
                 # update() refuses keys it does not know (sound.speech_speed, gone in 0.13.4)
@@ -263,6 +316,17 @@ class Settings:
             else:
                 merged[section] = values
         return merged
+
+    @staticmethod
+    def _write(path: Path, raw: bytes) -> None:
+        """Whole or not at all, also over a power cut - and for the Hub alone: it holds the sign-ins."""
+        tmp = path.with_suffix(".tmp")
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)                       # one left from before 0.133.0 keeps its own
+        os.replace(tmp, path)
 
     def get(self, section: str, key: str | None = None, default=None):
         with self._lock:
@@ -277,15 +341,20 @@ class Settings:
 
     def update(self, section: str, values: dict) -> dict:
         with self._lock:
-            cur = self._data.setdefault(section, {})
+            data = copy.deepcopy(self._data)       # changed here too once it is saved, not before: a full disk
+            cur = data.setdefault(section, {})
             if not isinstance(cur, dict):
-                cur = self._data[section] = {}
+                cur = data[section] = {}
             for k, v in values.items():
                 if section in DEFAULTS and k not in DEFAULTS[section]:
                     raise KeyError(f"unknown setting {section}.{k}")
                 cur[k] = v
+            raw = json.dumps(data, indent=1).encode("utf-8")
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._data, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
+            self._write(self.path, raw)
+            self._data = data
+            try:
+                self._write(self.path.with_name(self.GOOD), raw)
+            except OSError as exc:
+                log.warning("could not keep a copy of settings.json: %s", exc)
             return copy.deepcopy(cur)

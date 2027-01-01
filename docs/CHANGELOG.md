@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.133.0 - 2027-01-01
+
+- A backup every night. Until now there was one only when you updated, so
+  everything since the last update was at risk. At 04:20 the Hub's data is
+  saved while it runs, and the last three nights are kept beside the ones
+  from updates. `HUB_BACKUP_DAILY` in `.env` is how many, 0 for none;
+  `sudo bash /opt/slq-hub/update.sh backup` makes one now.
+- Settings -> System shows the backups: how old the newest is, where they
+  are, and whether that is the same disk as the data - then they are lost
+  with it. `docs/INSTALL.md`, Backups, says how to put them elsewhere.
+- Only root can open the backups now. Before, anybody signed in on the VM
+  could read the passwords and keys in them.
+- Rolling back is safe to try. The backup is read through before anything is
+  stopped, and is unpacked beside the data instead of over it. If something
+  goes wrong the Hub starts again as it was. Before, a damaged backup would
+  have cost the data that was there.
+- Trash, in Settings -> System. A deleted chat's pictures and attachments
+  stayed on the disk for good; now whatever nothing uses any more goes to
+  the trash at night, where deleted projects already went. You can put files
+  back or delete them at once. After 30 days they are deleted - what is in
+  the trash today counts from the first night.
+- The Hub says so at the top of the page when its disk runs low, when a
+  backup was not made, and when its settings could not be read. Later puts a
+  message off until the next day.
+- A damaged `settings.json` no longer costs the settings. The Hub used to
+  start with its defaults without a word, and the next change saved them over
+  the file. Now it uses the last good copy, keeps the damaged file, and tells
+  you.
+- Settings -> System and `update.sh status` also show Talk with Haru's and
+  the LoRA trainer's service, and status shows the free disk.
+
 ## 0.132.1 - 2027-01-01
 
 Fixes from the full check of 2026-12-25.

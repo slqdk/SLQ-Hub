@@ -82,8 +82,8 @@ def create_app(env: Env | None = None, transports: Transports | None = None, sta
                   openapi_url=None, telemetry=TELEMETRY_OFF, default_response_class=Json)
     app.state.hub = hub
 
-    from .ui import (auth_routes, help_routes, people_routes, system_routes, update_routes, upload_routes,
-                     usage_routes)
+    from .ui import (auth_routes, help_routes, housekeeping_routes, people_routes, system_routes, update_routes,
+                     upload_routes, usage_routes)
     app.include_router(auth_routes.router)
     app.include_router(update_routes.router)
     app.include_router(help_routes.router)
@@ -91,6 +91,7 @@ def create_app(env: Env | None = None, transports: Transports | None = None, sta
     app.include_router(upload_routes.router)          # before system_routes' /hub/api/models/{model_id} routes
     app.include_router(system_routes.router)
     app.include_router(usage_routes.router)
+    app.include_router(housekeeping_routes.router)
     for router in hub.extras.get("routers", []):
         app.include_router(router)
 

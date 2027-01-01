@@ -12,7 +12,9 @@ services. Run on the VM as root, from the clone (normally through update.sh):
     sudo bash update.sh cancel           stop an update that builds or waits
     sudo bash update.sh status           version, containers, health, firewall, backups
     sudo bash update.sh backups          list the backups
-    sudo bash update.sh rollback [name]  back to a backup (code + images + data)
+    sudo bash update.sh backup           make one now, while the Hub runs (kept until you delete it)
+    sudo bash update.sh rollback [name]  back to a backup (code + images + data); without a name the newest from an
+                                         update
     sudo bash update.sh firewall         install this version's firewall and apply it
 
 `status`, `firewall` and an update try each model container's way out (a
@@ -44,6 +46,9 @@ possible:
      decides. --now skips the wait; --here keeps it all in the window.
   5. Stops everything and backs up /srv/slq-hub/data (not the models, which
      can be downloaded again) to <backups>/<time>_<version>.tar.gz + .json.
+     Between updates a timer makes one every night while the Hub runs
+     (0.133.0: <time>_<version>-daily, HUB_BACKUP_DAILY in .env says how many
+     are kept; 0 turns it off).
   6. Starts the new version and waits until /hub/api/health answers.
   7. Healthy -> the VM's firewall script is brought up to this version and
      applied, and old backups beyond --keep are deleted. Not healthy within
@@ -57,21 +62,28 @@ updates are fast-forwards. Standard library only.
 from __future__ import annotations
 
 import argparse
+import errno
+import gzip
 import http.client
 import json
 import os
 import re
 import shutil
 import signal
+import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 HUB_ROOT = Path(os.environ.get("HUB_ROOT", "/srv/slq-hub"))
@@ -92,6 +104,8 @@ FOLDERS = ("data", "models/llm", "models/comfy", "models/speech", "comfy/input",
 # (0.130.6) fetched Haru-4B into models/speechcpp as root, and the Hub now keeps it there (0.131.0).
 OWNED = ("models/speechcpp",)
 KEEP = 3
+KEEP_DAILY = 3            # of the nightly backups (HUB_BACKUP_DAILY in .env; 0: none are made)
+DAILY, BY_HAND, SAFETY = "-daily", "-by-hand", "-before-rollback"     # the endings of backups no update made
 TIMEOUT = 300
 # 2026-11-05: the build and the backup, as root, wrote into the 5% of the disk ext4 keeps for root. The Hub, which is uid
 # 1000, had 0 bytes left: "sqlite3.OperationalError: disk I/O error" for the new version and for the old one put back.
@@ -105,8 +119,10 @@ CHECK = float(os.environ.get("HUB_UPDATE_CHECK", "5"))
 BUSY_PERCENT = 10         # a Hub older than 0.26.0 cannot say what it does: the card's own load decides
 # Left out of the backups: logs, and what is downloaded or built again by itself - the sandbox's NuGet packages
 # and caches, and .NET build output (.hub/dotnet) in any working folder (0.15.1).
+RESTORING, REPLACED = ".restoring", ".replaced"       # in data/, while a backup takes its place (restore_data)
 BACKUP_EXCLUDE = ("./logs", "./sandbox-home/.nuget", "./sandbox-home/.local/share/NuGet",
-                  "./git")    # 0.81.0: copies of GitHub repositories - fetched again, and kept by a restore
+                  "./git",    # 0.81.0: copies of GitHub repositories - fetched again, and kept by a restore
+                  f"./{RESTORING}", f"./{REPLACED}")
 BACKUP_EXCLUDE_ANYWHERE = ("/.hub/dotnet",)
 # LoRA trainings (0.53.0): a run's checkpoints and samples (output/) and ai-toolkit's caches beside its pictures
 # (images/_latent_cache, _t_e_cache) - gigabytes ai-toolkit makes again; with them a backup was 10.3 GB and took the
@@ -399,6 +415,57 @@ def list_backups(where: Path) -> list[dict]:
         info.update(name=meta.stem, size=tar.stat().st_size)
         items.append(info)
     return items
+
+
+def kind(name: str) -> str:
+    """Which sort of backup it is, by its name: "update", "daily", "by hand" or "before a rollback"."""
+    return next((words for end, words in ((DAILY, "daily"), (BY_HAND, "by hand"), (SAFETY, "before a rollback"))
+                 if name.endswith(end)), "update")
+
+
+def keep_daily() -> int:
+    try:
+        return max(0, int(read_env().get("HUB_BACKUP_DAILY") or KEEP_DAILY))
+    except ValueError:
+        return KEEP_DAILY
+
+
+def same_disk(where: Path | None = None) -> bool:
+    """Whether the backups are on the disk the data is on - lost with it, when that disk is."""
+    where = where or backup_dir()
+    while not where.exists() and where != where.parent:
+        where = where.parent
+    try:
+        return os.stat(where).st_dev == os.stat(HUB_ROOT / "data").st_dev
+    except OSError:
+        return True
+
+
+def zoned(created: str | None) -> str | None:
+    """A backup's time as its .json has it (this machine's clock), with the zone: the Hub's container may be in
+    another."""
+    try:
+        return datetime.fromisoformat(created).astimezone().isoformat(timespec="seconds")
+    except (TypeError, ValueError):
+        return None
+
+
+def note_backups(problem: str = "") -> None:
+    """Leaves word for the Hub, which does not see the backups' folder: Settings -> System shows it. Best effort."""
+    data = HUB_ROOT / "data"
+    where = backup_dir()
+    note = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "dir": str(where),
+            "same_disk": same_disk(where), "keep_daily": keep_daily(), "problem": problem,
+            "backups": [{"name": b["name"], "kind": kind(b["name"]), "version": b.get("version"), "size": b["size"],
+                         "created": zoned(b.get("created"))} for b in list_backups(where)][:30]}
+    try:
+        tmp = data / "backups.json.tmp"
+        tmp.write_text(json.dumps(note, indent=1), encoding="utf-8")
+        owner = data.stat()
+        os.chown(tmp, owner.st_uid, owner.st_gid)
+        os.replace(tmp, data / "backups.json")
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------- steps
@@ -788,51 +855,237 @@ def _exclude(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return None if any(e + "/" in info.name + "/" for e in BACKUP_EXCLUDE_ANYWHERE) else info
 
 
-def make_backup(name: str, info: dict) -> Path:
+class Steady:
+    """A file of the running Hub, read at the length it had when it was opened: one that grows meanwhile is cut there,
+    one that shrinks ends in zeros - the archive stays whole."""
+
+    def __init__(self, f, size: int):
+        self.f, self.left = f, size
+
+    def read(self, n: int) -> bytes:
+        n = min(n, self.left)
+        self.left -= n
+        got = self.f.read(n)
+        return got + bytes(n - len(got))
+
+
+class Roomy:
+    """Where a nightly backup is written: it stops before it takes the room the Hub needs to run."""
+
+    def __init__(self, f, where: Path):
+        self.f, self.where, self.since = f, where, 0
+
+    def write(self, data: bytes) -> int:
+        self.since += len(data)
+        if self.since > 64 * 1024 ** 2:
+            self.since = 0
+            if free_space(self.where) < MIN_FREE:
+                raise OSError(errno.ENOSPC, f"less than {human(MIN_FREE)} of the disk would be left for the Hub")
+        return self.f.write(data)
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+
+def copy_database(src: Path, dst: Path) -> None:
+    """hub.db as it is at one moment, while the Hub goes on writing: SQLite's own copy, which a plain copy of the file
+    (and of what is still in its -wal) would not be. Checked, so that a damaged database does not push out the
+    backups from before."""
+    dst.unlink(missing_ok=True)
+    with closing(sqlite3.connect(f"file:{quote(str(src))}?mode=ro", uri=True, timeout=60)) as live:
+        with closing(sqlite3.connect(dst)) as copy:
+            live.backup(copy)
+            found = copy.execute("PRAGMA quick_check(1)").fetchone()[0]
+    if found != "ok":
+        raise Stop(f"{src} is damaged ({found}) - no backup was made of it, and the ones there are kept.")
+
+
+def add_running(tar: tarfile.TarFile, data: Path, scratch: Path) -> None:
+    """The data into the archive while the Hub runs. The database first: what it names is stored before it names it."""
+    db = data / "hub.db"
+    if db.is_file():
+        copy_database(db, scratch)
+        info, was = tar.gettarinfo(str(scratch), arcname="./hub.db"), db.stat()
+        info.uid, info.gid, info.mode, info.uname, info.gname = was.st_uid, was.st_gid, stat.S_IMODE(was.st_mode), "", ""
+        with open(scratch, "rb") as f:
+            tar.addfile(info, f)
+        scratch.unlink()
+
+    def add(path: str, name: str) -> bool:
+        try:
+            info = tar.gettarinfo(path, arcname=name)
+            if info is None or _exclude(info) is None:                # (None: a socket)
+                return False
+            if info.isreg():
+                with open(path, "rb") as f:
+                    info.size = os.fstat(f.fileno()).st_size
+                    tar.addfile(info, Steady(f, info.size))
+            else:
+                tar.addfile(info)
+            return True
+        except FileNotFoundError:                                     # gone since the folder was listed
+            return False
+    add(str(data), ".")
+    for here, dirs, files in os.walk(data):
+        name = "./" + Path(here).relative_to(data).as_posix() if here != str(data) else "."
+        dirs[:] = [d for d in sorted(dirs) if add(os.path.join(here, d), f"{name}/{d}")]
+        for f in sorted(files):
+            if name != "." or f not in ("hub.db", "hub.db-wal", "hub.db-shm"):
+                add(os.path.join(here, f), f"{name}/{f}")
+
+
+def make_backup(name: str, info: dict, running: bool = False) -> Path:
+    """The data as <name>.tar.gz, and info beside it as <name>.json - for root alone (0.133.0: settings.json in it has
+    the tokens, and anybody on the VM could read it). Written under another name until it is whole."""
     where = backup_dir()
     where.mkdir(parents=True, exist_ok=True)
     data = HUB_ROOT / "data"
-    tar_path = where / f"{name}.tar.gz"
+    tar_path, part = where / f"{name}.tar.gz", where / f"{name}.tar.gz.part"
+    scratch = where / f"{name}.db.part"
     try:
-        with tarfile.open(tar_path, "w:gz") as tar:
-            tar.add(str(data), arcname=".", filter=_exclude)
-    except OSError as exc:
-        tar_path.unlink(missing_ok=True)
-        raise Stop(f"the backup of {data} failed: {exc}")
-    (where / f"{name}.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+        where.chmod(0o700)
+    except OSError:                                                    # a share that has no such thing
+        pass
+    for left in where.glob("*.part"):                                  # of one that was cut off
+        try:
+            if left.stat().st_mtime < time.time() - 12 * 3600:
+                left.unlink()
+        except OSError:
+            pass
+    try:
+        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as raw:
+            # (level 6: two thirds of the time 9 takes, and pictures and sound do not get smaller anyway)
+            with tarfile.open(fileobj=Roomy(raw, where) if running else raw, mode="w:gz", compresslevel=6) as tar:
+                if running:
+                    add_running(tar, data, scratch)
+                else:
+                    tar.add(str(data), arcname=".", filter=_exclude)
+            raw.flush()
+            os.fsync(raw.fileno())
+        with open(os.open(where / f"{name}.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+                  encoding="utf-8") as f:
+            f.write(json.dumps(info, indent=1))
+        os.replace(part, tar_path)
+    except (OSError, sqlite3.Error, tarfile.TarError) as exc:
+        (where / f"{name}.json").unlink(missing_ok=True)
+        raise Stop(f"the backup of {data} failed: {exc}") from exc
+    finally:
+        part.unlink(missing_ok=True)
+        scratch.unlink(missing_ok=True)
     return tar_path
 
 
-def restore_data(name: str) -> None:
-    where = backup_dir()
-    tar_path = where / f"{name}.tar.gz"
-    if not tar_path.is_file():
-        raise Stop(f"no backup {name}.tar.gz in {where}")
+def check_archive(name: str) -> int:
+    """Reads a backup through to its end, and says how many bytes it unpacks to. Raises Stop when it is damaged or cut
+    short: known before anything is stopped or replaced."""
+    path = backup_dir() / f"{name}.tar.gz"
+    if not path.is_file():
+        raise Stop(f"no backup {name}.tar.gz in {backup_dir()}")
+    size, database = 0, False
+    try:
+        with gzip.open(path, "rb") as gz:
+            with tarfile.open(fileobj=gz, mode="r|") as tar:
+                for member in tar:
+                    size += member.size if member.isreg() else 0
+                    database = database or member.name.removeprefix("./") == "hub.db"
+            while gz.read(1 << 20):                                     # to the checksum at its end
+                pass
+    except (OSError, EOFError, zlib.error, tarfile.TarError) as exc:
+        raise Stop(f"the backup {name} is damaged ({exc}). Nothing was changed; `update.sh backups` lists the others.") \
+            from exc
+    if not database:
+        raise Stop(f"the backup {name} has no hub.db in it. Nothing was changed.")
+    return size
+
+
+def _empty(folder: Path) -> None:
+    if folder.is_symlink() or folder.is_file():
+        folder.unlink()
+    elif folder.exists():
+        shutil.rmtree(folder)
+
+
+def _merge(src: Path, dst: Path) -> None:
+    """A folder's files over another's; what else is there stays."""
+    for here, _dirs, files in os.walk(src):
+        there = dst / Path(here).relative_to(src)
+        if not there.is_dir():
+            there.mkdir(parents=True)
+            st = os.stat(here)
+            os.chown(there, st.st_uid, st.st_gid)
+            there.chmod(stat.S_IMODE(st.st_mode))
+        for f in files:
+            os.replace(Path(here) / f, there / f)
+
+
+def restore_data(name: str, size: int | None = None, in_place: bool = False) -> None:
+    """The data as a backup has it (RESTORE_KEEP's folders stay, with the backup's files over them). Everything is
+    unpacked beside the data first, and the two change places when all of it is there: a damaged archive, a full disk
+    or a cut leaves the data as it was. (Until 0.133.0 the data was deleted first: an archive that was cut short
+    would have cost the database and the settings.) size: what check_archive said, when it has been asked. in_place:
+    with no room for both, over the data - after the archive was read through - as the last way back to a Hub that
+    runs. Raises Stop, with the data untouched."""
+    if size is None:
+        size = check_archive(name)
     data = HUB_ROOT / "data"
-    for child in data.iterdir() if data.is_dir() else []:
-        if child.name in RESTORE_KEEP:
-            continue
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
     data.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(tar_path, "r:gz") as tar:
-        tar.extractall(str(data), filter="tar")
+    fresh, replaced = data / RESTORING, data / REPLACED
+    _empty(fresh)
+    archive = backup_dir() / f"{name}.tar.gz"
+    if free_space() < size + 1024 ** 3:
+        if not in_place:
+            raise Stop(f"{human(size)} is needed to unpack {name} beside the data, and {human(free_space())} is free. "
+                       "The data was not touched.")
+        out.warn("Data   : no room to unpack the backup beside the data - it is unpacked over it")
+        for child in data.iterdir():
+            if child.name not in RESTORE_KEEP:
+                _empty(child)
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(str(data), filter="tar", numeric_owner=True)
+        return
+    fresh.mkdir(mode=0o700)
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(str(fresh), filter="tar", numeric_owner=True)
+    except (OSError, EOFError, zlib.error, tarfile.TarError) as exc:
+        _empty(fresh)
+        raise Stop(f"the backup {name} could not be unpacked ({exc}). The data was not touched.") from exc
+    replaced.mkdir(mode=0o700, exist_ok=True)
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for child in sorted(data.iterdir()):
+            if child.name not in RESTORE_KEEP and child not in (fresh, replaced):
+                _empty(replaced / child.name)
+                os.rename(child, replaced / child.name)
+                moved.append((replaced / child.name, child))
+        for child in sorted(fresh.iterdir()):
+            if child.name not in RESTORE_KEEP:
+                os.rename(child, data / child.name)
+                moved.append((data / child.name, child))
+    except OSError as exc:
+        for now, was in reversed(moved):
+            os.rename(now, was)
+        raise Stop(f"the backup {name} could not be put in place ({exc}). The data is as it was.") from exc
+    for child in fresh.iterdir():
+        _merge(child, data / child.name)
+    _empty(fresh)
+    _empty(replaced)
 
 
-def prune_backups(keep: int) -> list[str]:
+def prune_backups(keep: int, which: str = "update") -> list[str]:
+    """Deletes the oldest of one kind beyond `keep`: the nightly ones do not push out the ones an update made - the way
+    back to the version before."""
     where = backup_dir()
-    gone = backups_to_delete([b["name"] for b in list_backups(where)
-                              if not b["name"].endswith("-before-rollback")], keep)
+    gone = backups_to_delete([b["name"] for b in list_backups(where) if kind(b["name"]) == which], keep)
     for n in gone:
         for ext in (".tar.gz", ".json"):
             (where / f"{n}{ext}").unlink(missing_ok=True)
     return gone
 
 
-def ensure_folders(root: Path = HUB_ROOT) -> list[str]:
+def ensure_folders(root: Path | None = None) -> list[str]:
     """Make the mounted folders that are missing (an update can add one); returns those it made."""
+    root = root or HUB_ROOT
     made = []
     for rel in FOLDERS:
         p = root / rel
@@ -849,8 +1102,9 @@ def ensure_folders(root: Path = HUB_ROOT) -> list[str]:
     return made
 
 
-def own_folders(root: Path = HUB_ROOT, owned=OWNED) -> list[str]:
+def own_folders(root: Path | None = None, owned=OWNED) -> list[str]:
     """Give uid 1000 the files in OWNED that another user owns (see OWNED); returns the folders it changed."""
+    root = root or HUB_ROOT
     changed = []
     for rel in owned:
         top = root / rel
@@ -948,6 +1202,45 @@ def sync_firewall(files=FIREWALL, systemctl: str = "systemctl") -> str:
     return ("updated " + ", ".join(changed) + " and applied" if changed else "applied")
 
 
+TIMER = "slq-hub-backup.timer"
+UNITS = ROOT / "deploy" / "backup"
+
+
+def sync_timer(units: Path | None = None, systemctl: str = "systemctl") -> str:
+    """The nightly backup's timer as this version has it (0.133.0): its two units, the clone's own path in them, on
+    and running - or off, when HUB_BACKUP_DAILY is 0. Returns what it did."""
+    units = units or Path("/etc/systemd/system")
+    keep = keep_daily()
+    if shutil.which(systemctl) is None:
+        return "no systemd here: no nightly backup"
+    changed = False
+    try:
+        for src in sorted(UNITS.glob("slq-hub-backup.*")):
+            text = src.read_text(encoding="utf-8").replace("@ROOT@", str(ROOT))
+            dst = units / src.name
+            if not dst.is_file() or dst.read_text(encoding="utf-8") != text:
+                dst.write_text(text, encoding="utf-8")
+                changed = True
+    except OSError as exc:
+        return f"could not install the nightly backup's timer ({exc})"
+    if changed:
+        run([systemctl, "daemon-reload"])
+    if not keep:
+        run([systemctl, "disable", "--now", TIMER])
+        return "off (HUB_BACKUP_DAILY=0)"
+    if run([systemctl, "enable", "--now", TIMER]).returncode != 0:
+        return f"the nightly backup's timer did not start - see: systemctl status {TIMER}"
+    return f"every night, the last {keep} kept in {backup_dir()}"
+
+
+def say_timer() -> None:
+    did = sync_timer()
+    (out.ok if did.startswith(("every", "off")) else out.warn)(f"Backups : {did}")
+    if did.startswith("every") and same_disk():
+        out.info("They are on the same disk as the data: lost with it if the disk fails. HUB_BACKUP_DIR in .env puts "
+                 "them elsewhere (docs/INSTALL.md, Backups).")
+
+
 MODELS = ("llm", "comfyui", "speech", "dialogue")
 WAY_OUT = ("import socket\n"
            "s = socket.socket()\n"
@@ -989,28 +1282,42 @@ def report_ways_out() -> bool:
     return "open" not in found.values()
 
 
-def put_back(commit: str, images: dict[str, str | None], backup: str | None, timeout: float) -> bool:
-    out.head("Putting the previous version back...")
-    compose("stop")
+def bring_back(commit: str, images: dict[str, str | None]) -> None:
+    """The code and the images of another version, without stopping or starting anything: an image that is still here
+    gets its tag back, one that is not is built from that version's code."""
     git("reset", "--hard", commit)
     out.ok(f"Code   : back at {commit[:10]} ({read_version_at()})")
-    rebuild = False
+    missing = []
     for svc in BUILT:
         want = images.get(svc)
         if want is None:                       # the service is new in the version being put back: nothing to restore
             continue
-        if image_id(svc, "rollback") == want:
-            run(["docker", "tag", image_ref(svc, "rollback"), image_ref(svc, "latest")], check=True)
+        if want in (image_id(svc, "latest"), image_id(svc, "rollback")) or has_image(want):
+            run(["docker", "tag", want, image_ref(svc, "latest")], check=True)
         else:
-            rebuild = True
-    if rebuild:
-        out.info("Some previous images are gone - building them from the old code...")
-        if compose("build", capture=False).returncode != 0:
+            missing.append(svc)
+    if missing:
+        out.info(f"Images that are gone since: {', '.join(missing)} - building them from the old code...")
+        if compose("build", *missing, capture=False).returncode != 0:
             raise Stop("rebuilding the previous version failed. The data is in the backup.")
     out.ok("Images : the previous ones")
+
+
+def has_image(iid: str) -> bool:
+    return run(["docker", "image", "inspect", iid, "--format", "{{.Id}}"]).returncode == 0
+
+
+def put_back(commit: str, images: dict[str, str | None], backup: str | None, timeout: float) -> bool:
+    """The version before, after one that did not start: its code, its images and the data from before."""
+    out.head("Putting the previous version back...")
+    compose("stop")
+    bring_back(commit, images)
     if backup:
-        restore_data(backup)
-        out.ok(f"Data   : restored from {backup}")
+        try:
+            restore_data(backup, in_place=True)
+            out.ok(f"Data   : restored from {backup}")
+        except Stop as exc:                    # the data is as the new version left it: a Hub on that beats none
+            out.bad(f"Data   : {exc}")
     compose("up", "-d", "--remove-orphans", capture=False, check=True)    # a service the old version lacks goes
     return wait_healthy(timeout)
 
@@ -1243,9 +1550,11 @@ def _finish_update(args, state: dict) -> int:
         fw = sync_firewall()
         (out.ok if fw.startswith(("applied", "updated")) else out.warn)(f"Firewall: {fw}")
         report_ways_out()
+        say_timer()
         gone = prune_backups(args.keep)
         if gone:
             out.info(f"Deleted {len(gone)} old backup(s), keeping {args.keep}.")
+        note_backups()
         run(["docker", "image", "prune", "-f"])
         failed_file().unlink(missing_ok=True)
         out.head("=== Update complete ===")
@@ -1273,18 +1582,35 @@ def _finish_update(args, state: dict) -> int:
 
 
 def cmd_rollback(args) -> int:
+    """Back to a backup. What can be found wrong is found while the Hub runs - a damaged archive, no room, an image
+    that cannot be built; it is stopped for the safety copy and the change alone, and what goes wrong then starts it
+    again as it was."""
     out.head("=== SLQ Hub - roll back ===")
     preflight()
+    other = read_lock()
+    if other:
+        raise Stop(f"an update to {other.get('version')} is {other.get('phase')} (since {other.get('since')}): wait for "
+                   "it, or stop it while it waits: sudo bash update.sh cancel")
     backups = list_backups(backup_dir())
     if not backups:
         raise Stop(f"there are no backups in {backup_dir()}.")
-    pick = next((b for b in backups if b["name"] == args.backup), None) if args.backup else backups[0]
+    # without a name: the last one an update made, or the way back from a rollback - not last night's, which is of the
+    # version that runs
+    pick = next((b for b in backups if b["name"] == args.backup), None) if args.backup else \
+        next((b for b in backups if kind(b["name"]) in ("update", "before a rollback")), None)
     if pick is None:
-        raise Stop(f"no backup called {args.backup}. `update.sh backups` lists them.")
+        raise Stop(f"no backup called {args.backup}. `update.sh backups` lists them." if args.backup else
+                   "no update has made a backup yet. `update.sh backups` lists the ones there are: name one.")
     commit = pick.get("commit")
     if not commit or git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
         raise Stop(f"the backup does not name a commit this clone has ({commit}).")
     out.info(f"Back to : {pick['name']} - version {pick.get('version')}, made {pick.get('created')}")
+    out.info("Reading the backup through...")
+    size = check_archive(pick["name"])
+    room = size + int(pick["size"] * 1.5) + 1024 ** 3          # unpacked beside the data, and the copy of what is there
+    if free_space() < room:
+        raise Stop(f"{human(free_space())} of the disk is free, and going back needs about {human(room)}: the backup "
+                   "unpacked beside the data, and a copy of the data as it is now. Nothing was changed.")
     out.warn("Everything changed since then (chats, settings, files) is replaced by the backup. "
              "A backup of the current state is made first.")
     if not args.yes:
@@ -1293,20 +1619,91 @@ def cmd_rollback(args) -> int:
         if input("  Roll back? [y/N] ").strip().lower() not in ("y", "yes", "j", "ja"):
             out.info("Nothing changed.")
             return 0
-    compose("stop")
-    now_version = read_version_at()
-    safety = backup_name(now_version) + "-before-rollback"
-    make_backup(safety, {"commit": git("rev-parse", "HEAD").stdout.strip(), "version": now_version,
-                         "images": {s: image_id(s, "latest") for s in BUILT},
-                         "created": datetime.now().isoformat(timespec="seconds"),
-                         "reason": "before rolling back to " + pick["name"]})
-    out.ok(f"Current state saved as {safety}")
-    if put_back(commit, pick.get("images") or {}, pick["name"], args.timeout):
+    now, now_version = git("rev-parse", "HEAD").stdout.strip(), read_version_at()
+    now_images = {svc: image_id(svc, "latest") for svc in BUILT}
+    safety = backup_name(now_version) + SAFETY
+
+    def as_it_was(why: BaseException, stopped: bool) -> Stop:
+        """The version that ran, on the data it ran on."""
+        out.bad(f"{why}")
+        out.head("Back to the version that ran...")
+        git("reset", "--hard", now)
+        for svc, iid in now_images.items():
+            if iid:
+                run(["docker", "tag", iid, image_ref(svc, "latest")])
+        if stopped:
+            compose("up", "-d", "--remove-orphans", capture=False)
+        return Stop("not rolled back (see above). " + ("The Hub was started again as it was." if stopped
+                                                       else "Nothing was stopped; the Hub runs on as it was."))
+    quiet_signals()                                            # from here it finishes, or puts things back
+    write_lock({"new_version": str(pick.get("version")), "old": now, "old_version": now_version}, "being rolled back to")
+    try:
+        try:
+            bring_back(commit, pick.get("images") or {})
+        except Exception as exc:  # noqa: BLE001 - docker, git or the disk: the Hub runs on
+            raise as_it_was(exc, stopped=False) from exc
+        try:
+            compose("stop", check=True)
+            out.head("Saving the current state...")
+            make_backup(safety, {"commit": now, "version": now_version, "images": now_images,
+                                 "created": datetime.now().isoformat(timespec="seconds"),
+                                 "reason": "before rolling back to " + pick["name"]})
+            out.ok(f"Current state saved as {safety}")
+            restore_data(pick["name"], size)
+            out.ok(f"Data   : restored from {pick['name']}")
+        except Exception as exc:  # noqa: BLE001 - each of these leaves the data as it was
+            raise as_it_was(exc, stopped=True) from exc
+        ensure_folders()
+        compose("up", "-d", "--remove-orphans", capture=False, check=True)
+        healthy = wait_healthy(args.timeout)
+        note_backups()
+    finally:
+        drop_own_lock()
+    if healthy:
         out.head("=== Rolled back ===")
-        out.info(f"Version: {read_version_at()}. `update.sh` brings the newest version back.")
+        out.info(f"Version: {read_version_at()}. `update.sh` brings the newest version back; `update.sh rollback "
+                 f"{safety}` the state from before.")
         return 0
     show_log()
-    raise Stop(f"the restored version does not answer. {safety} holds the state from before.")
+    raise Stop(f"the restored version does not answer. {safety} holds the state from before: sudo bash update.sh "
+               f"rollback {safety}")
+
+
+def cmd_backup(args) -> int:
+    """A backup while the Hub runs (0.133.0): by hand, or every night by the timer."""
+    if os.geteuid() != 0:
+        raise Stop("run it as root: sudo bash update.sh backup")
+    keep = keep_daily()
+    if args.nightly and not keep:
+        out.info("The nightly backup is off (HUB_BACKUP_DAILY=0).")
+        return 0
+    other = read_lock()
+    if other and str(other.get("phase", "")).startswith("being"):
+        out.info(f"An update or a rollback ({other.get('version')}) is at work: it makes a backup of its own.")
+        return 0
+    try:
+        where = backup_dir()
+        where.mkdir(parents=True, exist_ok=True)
+        last = next(iter(list_backups(where)), None)
+        need = MIN_FREE + int((last or {}).get("size", 0) * 1.1)
+        if free_space(where) < need:
+            raise Stop(f"only {human(free_space(where))} is free in {where}, and a backup needs about {human(need)}: as "
+                       "much as the last one took, and room for the Hub to run.")
+        version = read_version_at()
+        name = backup_name(version) + (DAILY if args.nightly else BY_HAND)
+        tar = make_backup(name, {"commit": git("rev-parse", "HEAD").stdout.strip(), "version": version,
+                                 "images": {svc: image_id(svc, "latest") for svc in BUILT},
+                                 "created": datetime.now().isoformat(timespec="seconds"),
+                                 "reason": "every night" if args.nightly else "by hand"}, running=True)
+    except Stop as stop:
+        note_backups(str(stop))                                # Settings -> System says that there was none, and why
+        raise
+    out.ok(f"Backup : {tar.name} ({human(tar.stat().st_size)})")
+    gone = prune_backups(keep, "daily") if args.nightly else []
+    if gone:
+        out.info(f"Deleted {len(gone)} older nightly backup(s), keeping {keep}.")
+    note_backups()
+    return 0
 
 
 def cmd_status(args) -> int:
@@ -1314,7 +1711,7 @@ def cmd_status(args) -> int:
     preflight(need_clean=False)
     out.info(f"Clone  : {ROOT} at {git('rev-parse', '--short', 'HEAD').stdout.strip()}, "
              f"version {read_version_at()}")
-    for svc in ("hub", "llm", "comfyui", "speech", "searxng", "sandbox"):
+    for svc in services():
         state = container_state(svc)
         (out.ok if state == "running" else out.warn)(f"{svc:<8}: {state}")
     (out.ok if answers() else out.bad)("Hub answers" if answers() else "Hub does not answer")
@@ -1328,7 +1725,15 @@ def cmd_status(args) -> int:
             + ("" if current else " - an older script; run: sudo bash update.sh firewall"))
     report_ways_out()
     b = list_backups(backup_dir())
-    out.info(f"Backups: {len(b)} in {backup_dir()}" + (f", newest {b[0]['name']}" if b else ""))
+    out.info(f"Backups: {len(b)} in {backup_dir()}" + (f", newest {b[0]['name']}" if b else "")
+             + (" - on the same disk as the data" if same_disk() else ""))
+    nightly = run(["systemctl", "is-active", TIMER]) if shutil.which("systemctl") else None
+    if nightly is not None and keep_daily():
+        on = nightly.stdout.strip() == "active"
+        (out.ok if on else out.warn)("Nightly backup: " + ("on" if on else "its timer is not running - an update, or "
+                                                           "sudo bash update.sh timer, starts it"))
+    free = free_space()
+    (out.ok if free >= MIN_FREE else out.bad)(f"Disk   : {human(free)} free")
     lock = lock_data()
     if lock and lock_alive(lock):
         out.warn(f"Update : to {lock.get('version')} {lock.get('phase')} since {lock.get('since')} "
@@ -1336,6 +1741,24 @@ def cmd_status(args) -> int:
     elif lock:
         out.bad(f"Update : to {lock.get('version')} was cut off while it was {lock.get('phase')} (since "
                 f"{lock.get('since')}; log {lock.get('log')}) - the next update.sh deals with it")
+    return 0
+
+
+def services() -> list[str]:
+    """Every service this install has: the compose file's, with the profiles in .env (dialogue and trainer too, which
+    a list written down here left out until 0.133.0)."""
+    r = compose("config", "--services")
+    found = r.stdout.split() if r.returncode == 0 else []
+    order = {svc: i for i, svc in enumerate(("hub", "llm", "comfyui", "speech", "dialogue", "trainer", "searxng",
+                                             "sandbox"))}
+    return sorted(found, key=lambda svc: (order.get(svc, len(order)), svc)) or list(order)
+
+
+def cmd_timer(args) -> int:
+    """Put the nightly backup's timer in place (an update and install.sh do this by themselves)."""
+    if os.geteuid() != 0:
+        raise Stop("run it as root: sudo bash update.sh timer")
+    say_timer()
     return 0
 
 
@@ -1376,8 +1799,10 @@ def cmd_backups(args) -> int:
         out.info(f"No backups in {backup_dir()}.")
         return 0
     for x in b:
-        out.say(f"  {x['name']:<40} {human(x['size']):>9}  version {x.get('version', '?'):<9} "
+        out.say(f"  {x['name']:<44} {human(x['size']):>9}  version {x.get('version', '?'):<9} "
                 f"{x.get('reason', '')}")
+    if same_disk():
+        out.info("On the same disk as the data (HUB_BACKUP_DIR in .env puts them elsewhere).")
     return 0
 
 
@@ -1406,18 +1831,22 @@ def main(argv: list[str] | None = None) -> int:
                    help=f"seconds without work before the Hub is stopped (default {QUIET})")
     u.add_argument("--resume", metavar="FILE", help=argparse.SUPPRESS)      # the old updater handing over
     r = sub.add_parser("rollback", help="back to a backup: its code, images and data")
-    r.add_argument("backup", nargs="?", help="backup name (default: the newest)")
+    r.add_argument("backup", nargs="?", help="backup name (default: the newest an update made)")
     r.add_argument("--yes", "-y", action="store_true")
     r.add_argument("--timeout", type=float, default=TIMEOUT)
     sub.add_parser("status", help="version, containers, health, firewall, backups")
     sub.add_parser("backups", help="list the backups")
+    b = sub.add_parser("backup", help="make a backup now, while the Hub runs")
+    b.add_argument("--nightly", action="store_true", help=argparse.SUPPRESS)      # the timer's
+    sub.add_parser("timer", help="put the nightly backup's timer in place")
     sub.add_parser("firewall", help="install this version's firewall script and apply it")
     sub.add_parser("cancel", help="stop an update that builds or waits for the Hub to be free")
     sub.add_parser("compose", help="docker compose with this install's files")
     args = p.parse_args(argv)
     try:
-        return {"update": cmd_update, "rollback": cmd_rollback, "status": cmd_status,
-                "backups": cmd_backups, "firewall": cmd_firewall, "cancel": cmd_cancel}[args.command](args)
+        return {"update": cmd_update, "rollback": cmd_rollback, "status": cmd_status, "backups": cmd_backups,
+                "backup": cmd_backup, "timer": cmd_timer, "firewall": cmd_firewall,
+                "cancel": cmd_cancel}[args.command](args)
     except Stop as stop:
         out.say()
         out.bad(f"STOPPED: {stop}")

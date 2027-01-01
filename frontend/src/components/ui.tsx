@@ -1,6 +1,7 @@
 // Small building blocks: lamps, menus, modals, switches, toasts.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { navigate } from "../lib/router";
 import { useApp } from "../state";
 
 export type LampState = "run" | "wait" | "act" | "fault" | "off";
@@ -195,10 +196,43 @@ export function Tabs<T extends string>({ tabs, value, onChange, sub }: { tabs: {
   );
 }
 
+// A notice put off with Later comes back the next day (0.133.0), in this browser.
+const LATER_KEY = "hub.notices.later";
+const today = () => new Date().toDateString();
+
+function readLater(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(LATER_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
 export function Toasts() {
-  const { toasts, dismiss, updated } = useApp();
+  const { toasts, dismiss, updated, notices, auth } = useApp();
   const [later, setLater] = useState<string | null>(null);
-  return (
+  const [off, setOff] = useState(readLater);
+  const putOff = (id: string) => {
+    const next = { ...readLater(), [id]: today() };
+    setOff(next);
+    try {
+      localStorage.setItem(LATER_KEY, JSON.stringify(next));
+    } catch { /* private mode: until the page is loaded again */ }
+  };
+  const due = auth?.signedIn ? notices.filter((n) => off[`${n.id}:${n.level}`] !== today()) : [];
+  return (<>
+    {due.length > 0 && <div className="toasts notices" aria-live="polite">
+      {due.map((n) => (
+        <div key={n.id} className="toast notice" role="status">
+          <Lamp state={n.level} />
+          <div className="grow">{n.text}</div>
+          <div className="row">
+            <button className="btn small" onClick={() => navigate({ name: "settings", tab: "system" })}>Show</button>
+            <button className="btn small" onClick={() => putOff(`${n.id}:${n.level}`)}>Later</button>
+          </div>
+        </div>
+      ))}
+    </div>}
     <div className="toasts" aria-live="polite">
       {updated && later !== updated && (
         <div className="toast update" role="status">
@@ -220,7 +254,7 @@ export function Toasts() {
         </div>
       ))}
     </div>
-  );
+  </>);
 }
 
 /** Two clicks to do something that cannot be undone. */
