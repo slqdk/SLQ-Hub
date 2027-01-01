@@ -22,6 +22,7 @@ def _tokens_forget_the_hub():
     yield
     from app import tokens
     tokens.use(None)
+    auth.throttle._fails.clear()                      # one test's failed sign-ins do not count in the next
 
 
 def _install_fake_models(models_dir: Path, ids: set[str]) -> None:
@@ -96,6 +97,7 @@ def app(hub_env, fakes):
                    trainer=router, dialogue=router)
     application = create_app(hub_env, t, startup=False)
     application.state.router = router
+    application.state.hub.catalog._pins = {}          # 0.133.1: the stand-in's files are not the real ones
     fakes.trainer["root"] = str(hub_env.data_dir / "training")
     # The independent review (0.30.0) is on by default: it would take the scripted replies of every test whose turn
     # writes a file. tests/test_review.py turns it on.

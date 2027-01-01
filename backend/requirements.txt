@@ -1,7 +1,9 @@
 fastapi==0.159.1
 starlette==1.9.0
-# FastAPI needs it; 1.46.0 broke FastAPI's telemetry (0.120.1) - pinned as tested, like everything in requirements.lock
-opentelemetry-api==1.45.0
+# FastAPI needs it; 1.46.0 broke FastAPI's telemetry (0.120.1) - pinned as tested, like everything in requirements.lock.
+# 1.45.3 (0.133.1) for CVE-2026-114603 and CVE-2026-126360: a long header that holds the server up. The Hub reads no such
+# header - its telemetry is off.
+opentelemetry-api==1.45.3
 uvicorn[standard]==0.54.0
 httpx==0.28.1
 pydantic==2.14.1

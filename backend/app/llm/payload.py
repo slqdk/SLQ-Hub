@@ -23,7 +23,7 @@ def thinking_fields(model: dict, thinking: bool | None, effort: str | None = Non
     not sent as reasoning_budget_tokens: once the thinking has ended, b11783's
     budget sampler starts counting again at a <think> in the answer and would
     force its message into the answer or a tool call's arguments - code that
-    mentions the tag, say (measured: docs/HANDOFF.md)."""
+    mentions the tag, say (measured: docs/HISTORY.md)."""
     caps = model.get("capabilities", [])
     if "thinking" not in caps or thinking is None:
         return {}

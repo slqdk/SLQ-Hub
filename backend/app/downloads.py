@@ -1,14 +1,22 @@
 """Model downloads from the browser (Settings -> Models): one file at a
 time, resumable (<file>.part + Range), progress kept in memory. Files come
 from Hugging Face (repo + path) or, for picture models added from Civitai,
-from a download URL that Civitai redirects to its storage."""
+from a download URL that Civitai redirects to its storage.
+
+What came is checked before it is used (0.133.1): its SHA-256 is the catalog's (catalog/pins.json: a listed model's
+files come from the commit they were tried at), or the one Hugging Face or Civitai gives for the file. A download that
+was broken off goes on with the same version of the file (<file>.part.json) - before, one that changed in between became
+a file of two halves."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
+import re
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -47,6 +55,35 @@ def _part_size(path: Path) -> int:
         return 0
 
 
+def sha256_of(path: Path) -> str:
+    """Some 10 s for 16 GB; the lock is let go while it counts, so it belongs in a thread."""
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _named(r: httpx.Response) -> dict:
+    """What Hugging Face says of a file on the way to it: {"rev": the commit, "sha256"} - the redirect to its storage
+    carries them. A small file is not in LFS and has no SHA-256 there."""
+    out = {}
+    for h in [x.headers for x in r.history] + [r.headers]:
+        rev = (h.get("x-repo-commit") or "").strip()
+        sha = (h.get("x-linked-etag") or "").strip().removeprefix("W/").strip('"').lower()
+        if re.fullmatch(r"[0-9a-f]{40}", rev):
+            out.setdefault("rev", rev)
+        if re.fullmatch(r"[0-9a-f]{64}", sha):
+            out.setdefault("sha256", sha)
+    return out
+
+
+def _begun(note: Path, part: Path) -> dict:
+    """What the part of a file on disk is a part of ({"rev", "sha256"}), as _named said when it was begun."""
+    try:
+        d = json.loads(note.read_text(encoding="utf-8")) if part.exists() else {}
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 class _UserCancelled(Exception):
     """Cancel in Settings -> Models: this file stops, the queue goes on (not the task's own CancelledError, which
     ended the queue and left the other models' files waiting for ever)."""
@@ -66,7 +103,11 @@ def _source(f: dict) -> tuple[str, dict, str]:
         return f["url"], headers, "Civitai" if civitai else "Hugging Face" if host == "huggingface.co" else host
     if tokens.hf():
         headers["Authorization"] = f"Bearer {tokens.hf()}"
-    return f"https://huggingface.co/{f['repo']}/resolve/main/{f['path']}?download=true", headers, "Hugging Face"
+    return hf_url(f["repo"], f["path"], f.get("rev")), headers, "Hugging Face"
+
+
+def hf_url(repo: str, path: str, rev: str | None = None) -> str:
+    return f"https://huggingface.co/{repo}/resolve/{rev or 'main'}/{quote(path)}?download=true"
 
 
 class Downloads:
@@ -108,6 +149,7 @@ class Downloads:
                 if any(q[1]["dest"] == dest for q in self.queue) or \
                         self.state.get(dest, {}).get("status") == "downloading":
                     continue
+                f = {**f, **self.catalog.pin(e, f)}
                 self.queue.append((e["id"], f))
                 self.state[dest] = {"model": e["id"], "dest": dest, "status": "queued",
                                     "done": _part_size(self.catalog.path(f)),      # 0.115.5: a .part counts
@@ -203,12 +245,22 @@ class Downloads:
     async def _download(self, entry_id: str, f: dict, st: dict) -> None:
         dest: Path = self.catalog.path(f)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if self._link(f, dest, st):
-            st["error"] = None
-            return
-        part = dest.with_name(dest.name + ".part")
-        url, headers, site = _source(f)
         st["status"] = "downloading"
+        if self._link(f, dest, st):
+            if await self._right(dest, f.get("sha256"), st):
+                st["error"] = None
+                return
+            dest.unlink()                                       # the training has another version of it
+        part, note = dest.with_name(dest.name + ".part"), dest.with_name(dest.name + ".part.json")
+        begun = _begun(note, part)
+        if f.get("sha256") and begun.get("sha256") not in (None, f["sha256"]):
+            part.unlink()                                       # a part of a version the catalog has moved on from
+            begun = {}
+        want = f.get("sha256") or begun.get("sha256")
+        fixed = bool(f.get("url"))                              # an address of its own, maybe at a commit
+        if not fixed and not f.get("rev") and begun.get("rev"):
+            f = {**f, "rev": begun["rev"]}
+        url, headers, site = _source(f)
         # 0.115.5: tries in a row that brought no byte - eight of them end it. Before, eight interruptions in all did,
         # even when each had fetched hundreds of MB: on a slow line an 11 GB file (Qwen4's table, 1.4 MB/s on
         # 2026-12-04) easily sees more.
@@ -231,11 +283,27 @@ class Downloads:
                         if r.status_code in (401, 403) and site == "Hugging Face":
                             repo = f.get("repo") or "/".join(urlparse(f.get("url") or "").path.split("/")[1:3])
                             raise RuntimeError(hf_login(repo, r.status_code))
+                        if r.status_code == 404 and not fixed and f.get("rev") and site == "Hugging Face":
+                            # the commit is gone (a repository begun afresh): the file as it is there now, if its
+                            # SHA-256 is still the same
+                            f = {k: v for k, v in f.items() if k != "rev"}
+                            url = _source(f)[0]
+                            continue
+                        if r.status_code == 429 or r.status_code >= 500:            # asked too often, or not well
+                            raise httpx.HTTPError(f"{site} answered {r.status_code}")
                         if r.status_code >= 400:
                             raise RuntimeError(f"{site} answered {r.status_code}")
                         if have and r.status_code != 206:
                             have = 0
                             st["done"] = 0
+                        if not have and site == "Hugging Face":
+                            # which version this is: the rest of it is fetched from the same one, whenever that is
+                            begun = _named(r)
+                            note.write_text(json.dumps(begun), encoding="utf-8")
+                            if not fixed and begun.get("rev"):
+                                f = {**f, "rev": begun["rev"]}
+                                url = _source(f)[0]
+                        want = want or _named(r).get("sha256")
                         total = have + int(r.headers.get("content-length") or 0)
                         st["total"] = total or st["total"]
                         mode = "ab" if have else "wb"
@@ -262,5 +330,24 @@ class Downloads:
                 raise RuntimeError(f"gave up: 8 tries in a row brought nothing ({why})")
             st["error"] = f"{why} - trying again" + (f" ({empty} of 8 without a byte)" if empty else "")
             await _pause(min(60, 5 * max(1, empty)))
+        st["error"], st["rate"] = None, 0
+        if not await self._right(part, want, st):
+            part.unlink()
+            note.unlink(missing_ok=True)
+            raise RuntimeError("What came is not the file it should be (its SHA-256 is another one), so it was deleted. "
+                               "Download it again. If that does not help, it has been changed on "
+                               + (f"{site}, and the Hub needs an update." if f.get("sha256") and site == "Hugging Face"
+                                  else f"{site}."))
         os.replace(part, dest)
-        st["error"] = None
+        note.unlink(missing_ok=True)
+
+    @staticmethod
+    async def _right(path: Path, want: str | None, st: dict) -> bool:
+        """Whether the file is the one it should be - True when nobody has said which that is."""
+        if not want:
+            return True
+        st["checking"] = True
+        try:
+            return await asyncio.to_thread(sha256_of, path) == want
+        finally:
+            st["checking"] = False

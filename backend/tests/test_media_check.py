@@ -60,6 +60,16 @@ def answers(turn: list[dict], checks: list[dict], seen: dict):
     return answer
 
 
+HAND_MODEL = M.HAND_MODEL                # the real one, where it is there (test_the_hand_count_itself)
+
+
+@pytest.fixture(autouse=True)
+def _no_hand_count(monkeypatch, tmp_path):
+    """The scripted answers are for a check without the hand count, also on a machine that has its model (the Hub's
+    image): with it the turn has steps of its own."""
+    monkeypatch.setattr(M, "HAND_MODEL", tmp_path / "no-model.task")
+
+
 def extra(app, **agent) -> None:
     app.state.hub.settings.update("agent", {"level_chats": "extra", **agent})
 
@@ -766,11 +776,11 @@ async def test_the_count_says_nothing_when_it_cannot(app, tmp_path, monkeypatch)
 
 def test_the_hand_count_itself(tmp_path, monkeypatch):
     """Needs MediaPipe and the model: in the Hub's image, and wherever HUB_HAND_MODEL points at it."""
-    if importlib.util.find_spec("mediapipe") is None or not M.HAND_MODEL.exists():
+    if importlib.util.find_spec("mediapipe") is None or not HAND_MODEL.exists():
         pytest.skip("no MediaPipe or no hand model")
     picture = tmp_path / "blue.png"
     picture.write_bytes(spotted())
-    out = subprocess.run([sys.executable, "-I", str(M.HAND_COUNT), str(picture), str(M.HAND_MODEL)], capture_output=True,
+    out = subprocess.run([sys.executable, "-I", str(M.HAND_COUNT), str(picture), str(HAND_MODEL)], capture_output=True,
                          text=True, timeout=60, check=True)
     assert json.loads(out.stdout.strip().splitlines()[-1]) == []
 

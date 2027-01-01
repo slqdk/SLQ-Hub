@@ -100,7 +100,8 @@ export function WorkflowsSection() {
                     : "The assistant runs it as it is."}{w.outputs.length ? ` · Makes: ${w.outputs.map((o) => o.title).join(", ")}` : ""}</div>
                   {active.length > 0 && <div style={{ marginTop: 6 }}>
                     <div className="bar wait"><span style={{ width: `${total ? (done / total) * 100 : 2}%` }} /></div>
-                    <div className="meta num">{bytes(done)} of {bytes(total)}</div></div>}
+                    <div className="meta num">{bytes(done)} of {bytes(total)}
+                      {active.some((m) => m.download?.checking) ? " - checking the file" : ""}</div></div>}
                   {failed && !active.length && <div className="meta" style={{ color: "var(--fault)" }}>
                     Download failed: {failed.download?.error}</div>}
                 </div>

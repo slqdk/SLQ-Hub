@@ -320,7 +320,7 @@ def _comfy_folders(rep, env) -> None:
 def comfy_memory(stats: dict) -> tuple[str, str, str] | None:
     """ComfyUI 0.42.3 pages model weights in and out of the card ("dynamic VRAM") on AMD from ROCm 7.14 unless told
     not to - and with it Wan 2.2 5B's videos from a picture came out as flat colours or black on the RX 7900 XTX: the
-    first 512-px decode tile right, the rest not (2026-11-03, HANDOFF item 57). Off, the decode needs room ComfyUI's
+    first 512-px decode tile right, the rest not (2026-11-03, HISTORY item 57). Off, the decode needs room ComfyUI's
     estimate leaves out (6.75 GiB for one 3D convolution with MIOpen off), which --reserve-vram 6 keeps free.
     -> (state, what, the fix) for the self-test; None for a card that is not AMD's."""
     system = stats.get("system") or {}

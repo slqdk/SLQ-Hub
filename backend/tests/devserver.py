@@ -990,6 +990,7 @@ def main() -> None:
     t = Transports(llm=router, runner=router, comfy=router, sandbox=None if a.sandbox else router, web=router,
                    speech=router, trainer=router, dialogue=router)
     app = create_app(env, t, startup=False)
+    app.state.hub.catalog._pins = {}                  # 0.133.1: the stand-in's files are not the real ones
     hub = app.state.hub
     fake_git(hub)
     # Talk with Haru: speech.cpp's conversation socket, faked - a quiet tone for every frame heard, and a few words

@@ -1,6 +1,6 @@
 """Windows programs on a virtual screen (0.16.0; typing through HubKeys since 0.16.1): windows_app in the Hub,
 winshot.py and dotnet_windows.py in the sandbox image. The sandbox is faked here; winshot's own parts are tested
-without Wine (its whole run was tried by hand in a container - docs/HANDOFF.md), and with SLQ_TEST_WINE=1 on a
+without Wine (its whole run was tried by hand in a container - docs/HISTORY.md), and with SLQ_TEST_WINE=1 on a
 machine that has Wine, Xvfb and the Windows .NET runtime (HUB_WINE_PREFIX - a prefix from winshot --setup -,
 HUB_DOTNET_WINDOWS) it is run for real."""
 from __future__ import annotations

@@ -9,6 +9,7 @@ import { thoughtGist, toolAbout, toolLabel, toolOutcome, toolSummary, workSummar
   type ReviewItem, type ToolView } from "../lib/turns";
 import { allAnswered, QuestionList } from "./QuestionCard";
 import { useApp } from "../state";
+import { Crash } from "./Crash";
 import { Markdown } from "./Markdown";
 import { ThinkingText } from "./ThinkingText";
 import { Lamp, type LampState } from "./ui";
@@ -69,58 +70,63 @@ function units(items: Item[], live: boolean): Unit[] {
 }
 
 export function Items({ items, actions, flat = false }: { items: Item[]; actions: TurnActions; flat?: boolean }) {
-  const { auth } = useApp();
   const lastText = [...items].reverse().find((i) => i.kind === "text");
   const plan: Unit[] = flat ? items.map((it, i) => ({ kind: "item" as const, it, i })) : units(items, !!actions.live);
-  return (
-    <>
-      {plan.map((u) => {
-        if (u.kind === "work") return <WorkBlock key={`w${u.at}`} items={u.items} actions={actions} />;
-        const { it, i } = u;
-        switch (it.kind) {
-          case "thinking": {
-            const live = actions.live && i === items.length - 1;
-            return <Thinking key={i} text={it.text} live={live} onStop={live ? actions.stopThinking : undefined} />;
-          }
-          case "text":
-            return <Markdown key={i} text={it.text} live={actions.live && it === lastText && i === items.length - 1}
-              remoteImages={!auth?.internetAsks} />;
-          case "tools": {
-            // The task list and finished artifacts show as their own blocks.
-            const shown = shownTools(it);
-            if (!shown.length) return null;
-            const before = items[i - 1];
-            const hint = !flat && before?.kind === "thinking" ? thoughtGist(before.text) : "";
-            return <div className="strip" key={i}>{shown.map((t) => <ToolRow key={t.id} tool={t} actions={actions}
-              hint={t.state === "done" || t.state === "error" ? "" : hint} />)}</div>;
-          }
-          case "artifact":
-            return <ArtifactCard key={i} refx={it.ref} onOpen={() => actions.openArtifact(it.ref)} />;
-          case "skill":
-            return <SkillCard key={i} card={it.card} onUse={actions.chatWithSkill} />;
-          case "user":
-            return null;
-          case "todos":
-            return (
-              <ul className="todos" key={i} aria-label="Task list">
-                {it.items.map((t, j) => (
-                  <li key={j} data-status={t.status}>
-                    <Lamp size="sm" state={t.status === "completed" ? "run" : t.status === "in_progress" ? "wait" : "off"} />
-                    <span>{t.content}</span>
-                  </li>
-                ))}
-              </ul>
-            );
-          case "notice":
-            return <div key={i} className={`notice ${it.tone === "fault" ? "fault" : ""}`}>
-              <Lamp state={it.tone === "fault" ? "fault" : it.tone === "wait" ? "wait" : "off"} />{it.text}</div>;
-          case "review":
-            return <div className="strip" key={i}><ReviewRow item={it} actions={actions} /></div>;
-        }
-        return null;
-      })}
-    </>
-  );
+  // Each on its own (0.133.1): one that cannot be drawn says so, and the rest of the chat stands.
+  return <>{plan.map((u) => {
+    const key = u.kind === "work" ? `w${u.at}` : u.i;
+    return (
+      <Crash key={key} kind="item" at={`${key}${actions.live ? "" : " done"}`}>
+        {u.kind === "work" ? <WorkBlock items={u.items} actions={actions} />
+          : <ItemView it={u.it} i={u.i} items={items} actions={actions} flat={flat} last={u.it === lastText} />}
+      </Crash>
+    );
+  })}</>;
+}
+
+function ItemView({ it, i, items, actions, flat, last }: { it: Item; i: number; items: Item[]; actions: TurnActions;
+  flat: boolean; last: boolean }) {
+  const { auth } = useApp();
+  switch (it.kind) {
+    case "thinking": {
+      const live = actions.live && i === items.length - 1;
+      return <Thinking text={it.text} live={live} onStop={live ? actions.stopThinking : undefined} />;
+    }
+    case "text":
+      return <Markdown text={it.text} live={actions.live && last && i === items.length - 1} remoteImages={!auth?.internetAsks} />;
+    case "tools": {
+      // The task list and finished artifacts show as their own blocks.
+      const shown = shownTools(it);
+      if (!shown.length) return null;
+      const before = items[i - 1];
+      const hint = !flat && before?.kind === "thinking" ? thoughtGist(before.text) : "";
+      return <div className="strip">{shown.map((t) => <ToolRow key={t.id} tool={t} actions={actions}
+        hint={t.state === "done" || t.state === "error" ? "" : hint} />)}</div>;
+    }
+    case "artifact":
+      return <ArtifactCard refx={it.ref} onOpen={() => actions.openArtifact(it.ref)} />;
+    case "skill":
+      return <SkillCard card={it.card} onUse={actions.chatWithSkill} />;
+    case "user":
+      return null;
+    case "todos":
+      return (
+        <ul className="todos" aria-label="Task list">
+          {it.items.map((t, j) => (
+            <li key={j} data-status={t.status}>
+              <Lamp size="sm" state={t.status === "completed" ? "run" : t.status === "in_progress" ? "wait" : "off"} />
+              <span>{t.content}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    case "notice":
+      return <div className={`notice ${it.tone === "fault" ? "fault" : ""}`}>
+        <Lamp state={it.tone === "fault" ? "fault" : it.tone === "wait" ? "wait" : "off"} />{it.text}</div>;
+    case "review":
+      return <div className="strip"><ReviewRow item={it} actions={actions} /></div>;
+  }
+  return null;
 }
 
 function Thinking({ text, live, onStop }: { text: string; live?: boolean; onStop?: () => Promise<unknown> }) {

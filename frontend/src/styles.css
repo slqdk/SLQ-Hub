@@ -11,7 +11,8 @@
   --sheet: #ffffff;
   --ink: #20262a;
   --ink-2: #4d565b;
-  --ink-3: #7a8388;
+  --ink-3: #626b70;        /* 4.5:1 and more on the paper, the sheet and the code (0.133.1) */
+  --ink-3-cabinet: #545d62;
   --rule: #b7beba;
   --rule-2: #e1e5e2;
   --graphite: #3a4145;
@@ -53,7 +54,8 @@
     --sheet: #1a1e21;
     --ink: #e4e8e6;
     --ink-2: #b2bab6;
-    --ink-3: #848d91;
+    --ink-3: #959ea2;
+    --ink-3-cabinet: #959ea2;
     --rule: #4a5257;
     --rule-2: #31383c;
     --graphite: #14181a;
@@ -86,7 +88,8 @@
   --sheet: #1a1e21;
   --ink: #e4e8e6;
   --ink-2: #b2bab6;
-  --ink-3: #848d91;
+  --ink-3: #959ea2;
+  --ink-3-cabinet: #959ea2;
   --rule: #4a5257;
   --rule-2: #31383c;
   --graphite: #14181a;
@@ -298,6 +301,7 @@ a.btn { text-decoration: none; }
   min-height: 0;
   background: var(--cabinet);
   border-right: 1px solid var(--rule);
+  --ink-3: var(--ink-3-cabinet);
 }
 .sidebar-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; }
 .brand { display: flex; align-items: center; gap: 9px; font-family: var(--font-plate); font-weight: 600; font-size: 17px; color: var(--ink); text-decoration: none; }
@@ -600,6 +604,7 @@ button.file-chip:disabled { cursor: default; }
   background: var(--sheet);
   box-shadow: var(--shadow);
   padding: 8px 8px 6px;
+  container: composer / inline-size;
 }
 .composer.drag { border-color: var(--act); box-shadow: 0 0 0 3px var(--act-wash); }
 .composer textarea {
@@ -623,6 +628,10 @@ button.file-chip:disabled { cursor: default; }
 .composer-bar > .menu-anchor.shrink { flex: 0 1 auto; min-width: 0; }   /* the model chip gives way first */
 .composer-bar > .menu-anchor.shrink > .picker { min-width: 0; max-width: 100%; }
 .composer-bar .picker svg { flex: none; }
+/* By the box's own width (0.133.1): beside an open panel it is as narrow as on a phone, and Send was outside it. */
+@container composer (max-width: 480px) {
+  .composer-bar .hide-narrow { display: none; }
+}
 .chip-model { min-width: 0; max-width: 150px; }
 .chip-picture { max-width: 140px; }
 .pending { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 8px; }
@@ -842,6 +851,13 @@ button.hf-hit:hover:not(:disabled) { background: var(--paper); }
 .history li { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--rule-2); }
 
 /* sign-in */
+.crash { max-width: 42rem; padding: 20px; }
+.crash h2 { margin: 0 0 6px; font-family: var(--font-plate); font-weight: 600; font-size: 22px; }
+.crash p { margin: 0 0 12px; color: var(--ink-2); }
+.signin .crash { border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); box-shadow: var(--pop); }
+.crash-why { margin: 0 0 14px; padding: 10px 12px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 13px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; }
+.crash-item { align-items: center; }
+.crash-item .grow { overflow-wrap: anywhere; }
 .signin { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--cabinet); }
 .signin form { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 26px 24px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--rule); box-shadow: var(--pop); }
 .signin h1 { margin: 0 0 6px; display: flex; align-items: center; gap: 10px; font-family: var(--font-plate); font-weight: 600; font-size: 24px; }

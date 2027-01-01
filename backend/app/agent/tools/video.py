@@ -150,7 +150,7 @@ def _dynamic(ctx: ToolContext) -> tuple[str, dict]:
         can = ", ".join(WHAT[a] for a in e.get("abilities") or [] if a in WHAT)
         lines.append(f"- {e['id']}: {e['name']} - {can}; {w}x{h} at {s.get('fps', 16)} fps by default")
     # The owner's choice stands unless the user names a model, as for pictures: the second test run's model
-    # picked the 14B pair for a picture on its own, and that job stalled for minutes (HANDOFF item 51).
+    # picked the 14B pair for a picture on its own, and that job stalled for minutes (HISTORY item 51).
     picks = [f"from {words}: {pipe.chosen(a)['name']}" for a, words in (("t2v", "a description"),
                                                                          ("i2v", "a picture")) if pipe.available(a)]
     # 0.28.1: with the 14B picture to video deleted (Søren's disk), nothing makes a first-to-last video - say so here

@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { X } from "lucide-react";
 import { ArtifactPanel } from "./components/ArtifactPanel";
+import { Crash } from "./components/Crash";
 import { Files, type Folder } from "./components/Files";
 import { Sidebar } from "./components/Sidebar";
 import { Toasts } from "./components/ui";
 import { setDraft } from "./lib/draft";
-import { navigate, useRoute } from "./lib/router";
+import { href, navigate, useRoute } from "./lib/router";
 import { useApp } from "./state";
 import { hubFolder } from "./model3d/folder";
 import { PersonApp } from "./person/PersonApp";
@@ -131,7 +132,8 @@ export function App() {
   return (
     <div className={`app ${panel ? "with-panel" : ""}${panel?.kind === "model3d" ? ` with-3d${max3d ? " max-3d" : ""}` : ""}`}>
       <Sidebar route={route} />
-      {main}
+      <Crash kind="page" at={href(route)}>{main}</Crash>
+      <Crash kind="panel" at={panel ? JSON.stringify(panel) : ""} onClose={() => setPanel(null)}>
       {panel?.kind === "artifact" && (
         <ArtifactPanel chatId={panel.chatId} id={panel.id} version={panel.version} onClose={() => setPanel(null)} />
       )}
@@ -157,6 +159,7 @@ export function App() {
             onMax={() => setMax3d((m) => !m)} onPin={pinDesign} />
         </Suspense>
       )}
+      </Crash>
       <Toasts />
     </div>
   );

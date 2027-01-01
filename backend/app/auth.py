@@ -80,6 +80,18 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+_nobody = ""
+
+
+def check_password(user: dict | None, password: str) -> bool:
+    """Whether it is this user's password. For a name nobody has, the same work and False: how long the answer takes
+    does not tell which names there are."""
+    global _nobody
+    if user is None:
+        _nobody = _nobody or hash_password(secrets.token_urlsafe(16))
+    return verify_password(password, user["password_hash"] if user else _nobody) and user is not None
+
+
 def _sha(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -225,17 +237,20 @@ class Throttle:
         self._fails: dict[str, collections.deque] = {}
         self._lock = threading.Lock()
 
-    def blocked(self, ip: str) -> bool:
+    def attempt(self, ip: str) -> bool:
+        """Counts a sign-in as failed before its password is looked at, and reset() takes that back when it was right:
+        a hundred sent at once are not all let through. False: too many already."""
+        now = time.time()
         with self._lock:
-            q = self._fails.get(ip)
-            now = time.time()
+            for other in [k for k, q in self._fails.items() if now - q[-1] > self.window]:
+                del self._fails[other]
+            q = self._fails.setdefault(ip, collections.deque())
             while q and now - q[0] > self.window:
                 q.popleft()
-            return bool(q) and len(q) >= self.limit
-
-    def fail(self, ip: str) -> None:
-        with self._lock:
-            self._fails.setdefault(ip, collections.deque()).append(time.time())
+            if len(q) >= self.limit:
+                return False
+            q.append(now)
+            return True
 
     def reset(self, ip: str) -> None:
         with self._lock:
@@ -243,20 +258,64 @@ class Throttle:
 
 
 throttle = Throttle()
+KEEP_SIGN_INS = 1000
+
+
+def note_sign_in(user: dict | None, ip: str, away: bool, agent: str, ok: bool) -> None:
+    """A sign-in, or one that failed, into the log and the owner's list. A name nobody has is not written down: it may
+    be a password typed in the wrong box."""
+    name = user["username"] if user else ""
+    log.log(logging.INFO if ok else logging.WARNING, "sign-in %s: %s from %s%s", "ok" if ok else "FAILED",
+            name or "a name nobody has", ip, " (outside the home network)" if away else "")
+    with db.connect() as con:
+        con.execute("INSERT INTO sign_ins (at, username, ip, away, agent, ok) VALUES (?,?,?,?,?,?)",
+                    (db.utcnow(), name, ip, int(away), (agent or "")[:200], int(ok)))
+        con.execute("DELETE FROM sign_ins WHERE id <= (SELECT MAX(id) FROM sign_ins) - ?", (KEEP_SIGN_INS,))
+
+
+def failed_sign_ins(since: str, away_only: bool = False, limit: int = 20) -> tuple[int, list[dict]]:
+    """How many failed since then (an ISO time), and the newest of them."""
+    where = "ok=0 AND at>=?" + (" AND away=1" if away_only else "")
+    with db.connect() as con:
+        n = con.execute(f"SELECT COUNT(*) FROM sign_ins WHERE {where}", (since,)).fetchone()[0]
+        rows = con.execute(f"SELECT at, username, ip, away, agent FROM sign_ins WHERE {where} ORDER BY id DESC LIMIT ?",
+                           (since, limit)).fetchall()
+    return n, [{**dict(r), "away": bool(r["away"])} for r in rows]
 
 
 # ---------------------------------------------------------------- sessions
 
-def create_session(user_id: int, user_agent: str = "") -> str:
+def create_session(user_id: int, user_agent: str = "", ip: str = "") -> str:
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     with db.connect() as con:
-        con.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen, user_agent)"
-                    " VALUES (?,?,?,?,?,?)",
+        con.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen, user_agent, ip)"
+                    " VALUES (?,?,?,?,?,?,?)",
                     (_sha(token), user_id, now.isoformat(timespec="seconds"),
                      (now + timedelta(days=SESSION_DAYS)).isoformat(timespec="seconds"),
-                     now.isoformat(timespec="seconds"), (user_agent or "")[:200]))
+                     now.isoformat(timespec="seconds"), (user_agent or "")[:200], ip))
     return token
+
+
+def list_sessions(user_id: int, token: str | None = None) -> list[dict]:
+    """Where a user is signed in, the last used first. `current`: the one `token` is. Known by the start of their
+    hash, which signs nobody in."""
+    with db.connect() as con:
+        rows = con.execute("SELECT token_hash, created_at, last_seen, user_agent, ip FROM sessions WHERE user_id=?"
+                           " AND expires_at>=? ORDER BY last_seen DESC", (user_id, db.utcnow())).fetchall()
+    return [{"id": r["token_hash"][:16], "created_at": r["created_at"], "last_seen": r["last_seen"],
+             "agent": r["user_agent"], "ip": r["ip"], "current": bool(token) and r["token_hash"] == _sha(token)}
+            for r in rows]
+
+
+def end_sessions(user_id: int, sid: str | None = None, but: str | None = None) -> int:
+    """Signs one of a user's sessions out (sid), or all but the one `but` is the token of."""
+    with db.connect() as con:
+        if sid is not None:
+            return con.execute("DELETE FROM sessions WHERE user_id=? AND substr(token_hash,1,16)=?",
+                               (user_id, sid)).rowcount
+        return con.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
+                           (user_id, _sha(but or ""))).rowcount
 
 
 def session_user(token: str | None) -> dict | None:

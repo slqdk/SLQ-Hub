@@ -26,10 +26,10 @@ import stat
 import threading
 import time
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import db
+from . import auth, db
 from .projects import blobs
 from .projects.walk import FILE_FLAGS, IGNORE_DIRS
 
@@ -45,6 +45,7 @@ PIECE = 4 * 1024 * 1024
 NOT_LOOKED_IN = {"blobs", "logs", "git", "trash", "tmp", "selftest", "sandbox-home"}         # folders of data/
 SKIPPED = IGNORE_DIRS - {".hub"}         # packages and repositories in a project: nothing in them names a file here
 STAMP = re.compile(r"^(\d{8}-\d{6})-(project|chat|files)(?:-(\d+))?$")
+MANY_FAILED = 10                         # sign-ins from outside in a day, before the owner hears of them
 LOW, VERY_LOW = 15 * 1024 ** 3, 6 * 1024 ** 3        # VERY_LOW: MIN_FREE in tools/hub_update.py - no update below it
 
 _busy = threading.Lock()                 # the night's work, emptying and putting back: one at a time
@@ -385,6 +386,12 @@ def notices(hub, now: float | None = None) -> list[dict]:
         out.append({"id": "backup", "level": "act", "text":
                     f"The newest backup is {int((now - b['newest']['at']) // DAY)} days old, and there should be one "
                     "every night. On the VM, sudo bash /opt/slq-hub/update.sh status says more."})
+    day = datetime.fromtimestamp(now - DAY, timezone.utc).isoformat(timespec="seconds")
+    failed, _ = auth.failed_sign_ins(day, away_only=True)
+    if failed >= MANY_FAILED:
+        out.append({"id": "sign-ins", "level": "act", "text":
+                    f"{failed} sign-ins from outside the home network failed in the last day. If they are not yours, "
+                    "somebody is guessing passwords: Settings -> System lists them."})
     if hub.settings.problem:
         out.append({"id": "settings", "level": "fault", "text": hub.settings.problem})
     return out

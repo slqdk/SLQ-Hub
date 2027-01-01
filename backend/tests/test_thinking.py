@@ -2,7 +2,7 @@
 steps, about nine minutes each. llama-server b11783 streams the thinking about a token a piece, and with
 reasoning_control on, POST /v1/chat/completions/control forces the request's reasoning_budget_message and the end
 of the thinking; the Hub counts the pieces and ends the thinking at the budget the same way Stop thinking does
-(measured with a tiny model on that build: docs/HANDOFF.md). The fake llama-server does the same with 9-character
+(measured with a tiny model on that build: docs/HISTORY.md). The fake llama-server does the same with 9-character
 pieces."""
 from __future__ import annotations
 

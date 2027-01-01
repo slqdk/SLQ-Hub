@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from app import db
+from app import auth, db
 from app.chats import store as chats
 from app.projects import blobs
 
@@ -97,7 +97,7 @@ async def test_home_only_means_home_only(signed_in, app):
     await add_person(signed_in, away=False)
     async with client_from(app, "10.9.9.9", "203.0.113.7") as away:          # through the proxy, from outside
         r = await sign_in(away)
-        assert r.status_code == 403 and "home network" in r.json()["detail"]
+        assert r.status_code == 401 and "home network" in r.json()["detail"]
     async with client_from(app, "10.9.9.9", "30.11.0.50") as home:           # through the proxy, from the LAN
         assert (await sign_in(home)).status_code == 200
         cookie = home.cookies.get("hub_session")
@@ -108,12 +108,22 @@ async def test_home_only_means_home_only(signed_in, app):
         assert (await away.get("/hub/api/auth/status")).json()["signedIn"] is False
 
 
-async def test_home_only_is_refused_outside_before_the_password(signed_in, app):
+async def test_outside_every_refusal_is_the_same(signed_in, app, monkeypatch):
+    """Nothing to learn about a home-only person's password, nor which names there are (0.133.1)."""
     await add_person(signed_in, away=False)
+    looked = []
+    real = auth.verify_password
+    monkeypatch.setattr(auth, "verify_password", lambda p, stored: (looked.append(stored), real(p, stored))[1])
+    said = set()
     async with client_from(app, "10.9.9.9", "203.0.113.7") as away:
-        for password in (PASSWORD, "a wrong password"):                 # nothing to learn about the password
-            r = await sign_in(away, password=password)
-            assert r.status_code == 403 and "home network" in r.json()["detail"]
+        for name, password in (("maria", PASSWORD), ("maria", "a wrong password"), ("nobody", PASSWORD),
+                               ("soren", "a wrong password")):
+            r = await sign_in(away, name, password)
+            said.add((r.status_code, r.json()["detail"]))
+    assert len(said) == 1 and said.pop()[0] == 401
+    assert len(looked) == 4 and all(auth.hash_is_valid(h) for h in looked)             # the same work each time
+    async with client_from(app, "30.11.0.50") as home:
+        assert "home network" not in (await sign_in(home, "nobody")).json()["detail"]
 
 
 async def test_away_works_outside_and_the_owner_is_not_limited(signed_in, app):

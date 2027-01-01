@@ -1,12 +1,17 @@
-"""The download queue (Settings -> Models): Cancel stops one model's files and the queue goes on (0.26.0: before,
+"""The download queue (Settings -> Models): what came is checked (0.133.1, at the end), and
+Cancel stops one model's files and the queue goes on (0.26.0: before,
 cancelling the file being downloaded ended the queue, and the next model's files waited for ever - and an update
 waiting for the Hub to be free with them)."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
+import re
 from pathlib import Path
 
 import httpx
+import pytest
 
 from app.downloads import Downloads
 
@@ -34,6 +39,9 @@ class Catalog:
 
     def path(self, f: dict) -> Path:
         return self.root / f["dest"]
+
+    def pin(self, entry: dict, f: dict) -> dict:
+        return getattr(self, "pins", {}).get(f["path"], {})
 
 
 async def test_cancel_stops_one_model_and_the_queue_goes_on(tmp_path):
@@ -258,3 +266,199 @@ async def test_what_is_on_disk_counts_before_the_first_new_byte(tmp_path):
     assert d.state["llm/big.gguf"]["done"] == 5 * CHUNK        # asking Hugging Face: still counted
     d.cancel("big")
     d._task.cancel()
+
+
+# ---------------------------------------------------------------- what came is the file it should be (0.133.1)
+
+OLD, NEW = "a" * 40, "b" * 40
+VERSIONS = {OLD: b"old" * 400_000, NEW: b"new" * 400_000}            # the same size, as a model trained again has
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class HuggingFace:
+    """A repository with two commits, answering as the real one does: the file's commit and SHA-256 are on the redirect
+    to its storage. main: the commit it is at; gone: commits that are not there any more; cut: how much of the next
+    answer comes before the connection breaks; busy: how many answers are a 429."""
+
+    def __init__(self):
+        self.main, self.gone, self.cut, self.busy, self.asked = NEW, set(), None, 0, []
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "cdn.test":
+            data = VERSIONS[request.url.path.strip("/")]
+            start = int((request.headers.get("range") or "bytes=0-")[6:].rstrip("-"))
+            if start >= len(data):
+                return httpx.Response(416)
+            part, self.cut = data[start:start + self.cut] if self.cut else data[start:], None
+            return httpx.Response(206 if start else 200, headers={"content-length": str(len(data) - start)},
+                                  stream=Cut(part, len(part) < len(data) - start))
+        rev = re.search(r"/resolve/(\w+)/", request.url.path)[1]
+        self.asked.append(rev)
+        if self.busy:
+            self.busy -= 1
+            return httpx.Response(429)
+        rev = self.main if rev == "main" else rev
+        if rev in self.gone:
+            return httpx.Response(404)
+        return httpx.Response(302, headers={"location": f"https://cdn.test/{rev}", "x-repo-commit": rev,
+                                            "x-linked-etag": f'"{sha(VERSIONS[rev])}"'})
+
+
+class Cut(httpx.AsyncByteStream):
+    def __init__(self, data: bytes, drop: bool):
+        self.data, self.drop = data, drop
+
+    async def __aiter__(self):
+        yield self.data
+        if self.drop:
+            raise httpx.RemoteProtocolError("peer closed connection")
+
+
+@pytest.fixture
+def hf(tmp_path, monkeypatch):
+    async def no_pause(_s):
+        return None
+    monkeypatch.setattr("app.downloads._pause", no_pause)
+    hf = HuggingFace()
+    hf.cat = Catalog(tmp_path)
+    hf.file = hf.cat.entries["big"]["files"][0]
+    hf.dest = hf.cat.path(hf.file)
+    hf.part, hf.note = hf.dest.with_name("big.gguf.part"), hf.dest.with_name("big.gguf.part.json")
+
+    async def get() -> dict:
+        d = Downloads(hf.cat, transport=httpx.MockTransport(hf))
+        d.enqueue("big")
+        await asyncio.wait_for(d._task, 10)
+        return d.state["llm/big.gguf"]
+    hf.get = get
+    return hf
+
+
+async def test_a_listed_models_file_is_the_one_it_was_tried_with(hf):
+    hf.cat.pins = {"big.gguf": {"rev": OLD, "sha256": sha(VERSIONS[OLD]), "size": len(VERSIONS[OLD])}}
+    st = await hf.get()
+    assert st["status"] == "done" and hf.dest.read_bytes() == VERSIONS[OLD] and set(hf.asked) == {OLD}
+    assert st["checking"] is False and not hf.part.exists() and not hf.note.exists()
+
+
+async def test_one_somebody_added_is_the_newest_and_checked_too(hf, monkeypatch):
+    st = await hf.get()
+    assert st["status"] == "done" and hf.dest.read_bytes() == VERSIONS[NEW] and hf.asked == ["main"]
+    hf.dest.unlink()
+    monkeypatch.setattr("app.downloads.sha256_of", lambda path: "0" * 64)           # damaged on its way
+    st = await hf.get()
+    assert st["status"] == "failed" and "SHA-256" in st["error"] and "Download it again" in st["error"]
+    assert len(st["error"]) < 300 and not hf.dest.exists() and not hf.part.exists() and not hf.note.exists()
+
+
+async def test_a_broken_off_download_goes_on_with_the_same_version(hf):
+    hf.main, hf.cut = OLD, 500_000
+    d = Downloads(hf.cat, transport=httpx.MockTransport(hf))
+    real = hf.__call__
+
+    async def then_gone(request):
+        r = await real(request)
+        hf.main = NEW                                               # changed on Hugging Face meanwhile
+        return r
+    d._transport = httpx.MockTransport(then_gone)
+    d.enqueue("big")
+    await asyncio.wait_for(d._task, 10)
+    assert d.state["llm/big.gguf"]["status"] == "done" and hf.dest.read_bytes() == VERSIONS[OLD]
+    assert hf.asked == ["main", OLD]
+    # and after the Hub was started again in between
+    hf.dest.unlink()
+    hf.part.write_bytes(VERSIONS[OLD][:7])
+    hf.note.write_text(json.dumps({"rev": OLD, "sha256": sha(VERSIONS[OLD])}))
+    hf.asked.clear()
+    assert (await hf.get())["status"] == "done" and hf.dest.read_bytes() == VERSIONS[OLD] and hf.asked == [OLD]
+
+
+async def test_a_file_of_two_halves_is_not_used(hf):
+    hf.dest.parent.mkdir(parents=True)
+    hf.part.write_bytes(VERSIONS[OLD][:600_001])                    # begun before 0.133.1: nobody knows of which
+    st = await hf.get()
+    assert st["status"] == "failed" and "SHA-256" in st["error"] and not hf.dest.exists() and not hf.part.exists()
+    assert (await hf.get())["status"] == "done" and hf.dest.read_bytes() == VERSIONS[NEW]
+
+
+async def test_a_part_of_a_version_the_catalog_left_is_thrown_away(hf):
+    hf.dest.parent.mkdir(parents=True)
+    hf.part.write_bytes(VERSIONS[OLD][:600_001])
+    hf.note.write_text(json.dumps({"rev": OLD, "sha256": sha(VERSIONS[OLD])}))
+    hf.cat.pins = {"big.gguf": {"rev": NEW, "sha256": sha(VERSIONS[NEW])}}
+    assert (await hf.get())["status"] == "done" and hf.dest.read_bytes() == VERSIONS[NEW]
+
+
+async def test_a_commit_that_is_gone(hf):
+    """A repository begun afresh: its old commits answer 404, and the same file is there under a new one."""
+    hf.gone = {"c" * 40}
+    hf.cat.pins = {"big.gguf": {"rev": "c" * 40, "sha256": sha(VERSIONS[NEW])}}
+    assert (await hf.get())["status"] == "done" and hf.asked == ["c" * 40, "main"]
+    hf.dest.unlink()
+    hf.cat.pins = {"big.gguf": {"rev": "c" * 40, "sha256": sha(VERSIONS[OLD])}}     # not the same file
+    st = await hf.get()
+    assert st["status"] == "failed" and "the Hub needs an update" in st["error"] and not hf.dest.exists()
+
+
+async def test_asked_too_often_is_tried_again(hf):
+    hf.busy = 3
+    assert (await hf.get())["status"] == "done" and len(hf.asked) == 4
+
+
+async def test_a_trainings_copy_of_another_version_is_not_taken(hf):
+    cached = hf.cat.root / "hf/hub/models--acme--big/snapshots/0a1b2c/big.gguf"
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(VERSIONS[OLD])
+    hf.cat.pins = {"big.gguf": {"rev": NEW, "sha256": sha(VERSIONS[NEW]), "size": len(VERSIONS[NEW])}}
+    assert (await hf.get())["status"] == "done"
+    assert hf.dest.read_bytes() == VERSIONS[NEW] and cached.read_bytes() == VERSIONS[OLD]
+
+
+def test_every_file_of_the_catalog_is_pinned():
+    from app.catalog import BUNDLED, PINS, Catalog as Real
+    pins = json.loads(PINS.read_text())["files"]
+    cat = Real(Path("/nowhere"), Path("/nowhere/models.override.json"))
+    n = 0
+    for entries in json.loads(BUNDLED.read_text()).values():
+        for e in entries if isinstance(entries, list) else []:
+            for f in e["files"]:
+                pin = cat.pin(e, f)
+                assert pin, f"{e['id']}: {f['path']} has no pin - run tools/pin_models.py"
+                assert re.fullmatch(r"[0-9a-f]{40}", pin["rev"]) and re.fullmatch(r"[0-9a-f]{64}", pin["sha256"])
+                assert not f.get("url") or f"/resolve/{pin['rev']}/" in f["url"]
+                assert abs(pin["size"] - f["size"]) < max(1e6, 0.02 * pin["size"]), f["path"]
+                n += 1
+    assert n > 150 and len(pins) > 130
+    assert cat.pin({"custom": True}, f) == {}                       # one somebody added: the newest
+
+
+def test_the_installer_takes_the_same_files(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hub_models", Path(__file__).resolve().parents[2] / "tools" / "models.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    f = m.load_catalog()["llm"][0]["files"][0]
+    assert f"/resolve/{f['rev']}/" in m.file_url(f) and len(f["sha256"]) == 64
+
+    class Answer:
+        status, headers = 200, {"Content-Length": "5"}
+
+        def __init__(self, data=b"wrong"):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            data, self.data = self.data, b""
+            return data
+    monkeypatch.setattr(m.urllib.request, "urlopen", lambda req, timeout: Answer())
+    f = {**f, "dest": "llm/x.gguf"}
+    assert m.download(f, tmp_path) == "failed" and list((tmp_path / "llm").iterdir()) == []
+    assert m.download({**f, "sha256": sha(b"wrong")}, tmp_path) == "ok" and (tmp_path / "llm" / "x.gguf").is_file()

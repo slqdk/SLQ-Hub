@@ -10,6 +10,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "katex/dist/katex.min.css";
 import "../styles.css";
 import "./chat.css";
+import { Crash } from "../components/Crash";
 import { PhoneChat } from "./PhoneChat";
 
-createRoot(document.getElementById("root")!).render(<PhoneChat />);
+createRoot(document.getElementById("root")!).render(<Crash kind="all" at=""><PhoneChat /></Crash>);

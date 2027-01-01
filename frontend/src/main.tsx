@@ -9,12 +9,15 @@ import "@fontsource/jetbrains-mono/400.css";
 import "katex/dist/katex.min.css";
 import "./styles.css";
 import { App } from "./App";
+import { Crash } from "./components/Crash";
 import { AppProvider } from "./state";
 
 createRoot(document.getElementById("root")!).render(
-  <AppProvider>
-    <App />
-  </AppProvider>,
+  <Crash kind="all" at="">
+    <AppProvider>
+      <App />
+    </AppProvider>
+  </Crash>,
 );
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {

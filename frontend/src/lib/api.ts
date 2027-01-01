@@ -277,7 +277,9 @@ export interface QueueSnapshot { current: string | null; switching: string | nul
   received?: number }          // when the page got it (Date.now()): the times in it count on from there
 
 export interface DownloadState { model: string; dest: string; status: string; done: number; total: number; rate: number;
-  error: string | null }
+  error: string | null;
+  /** All of it came, and its SHA-256 is being compared (0.133.1). */
+  checking?: boolean }
 /** An SDXL picture model's own settings (added from a link). */
 export interface SdxlSettings { preset: string; steps: number; cfg: number; sampler: string; scheduler: string;
   clip_skip: number; prefix: string; negative: string }

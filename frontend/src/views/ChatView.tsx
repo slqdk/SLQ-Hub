@@ -12,6 +12,7 @@ import { buildTurns, isContinue, liveSegments, newLive, reduceLive, toolLabel, u
   type LiveRun } from "../lib/turns";
 import { useApp } from "../state";
 import { Avatar } from "../components/Avatar";
+import { Crash } from "../components/Crash";
 import { Composer, type ComposerSettings } from "../components/Composer";
 import { TalkBar } from "../components/Talk";
 import type { Talk, TalkTurn } from "../lib/talk";
@@ -803,9 +804,14 @@ function ChatNotes({ chatId, notes, onSaved, onClose }: { chatId: number; notes:
   );
 }
 
-export function UserMessage({ message, editing, canEdit, onEdit, onCancel, onSave, onOpenFile }: { message: Message;
-  editing: boolean; canEdit: boolean; onEdit: () => void; onCancel: () => void; onSave: (text: string) => void;
-  onOpenFile?: (path: string) => void }) {
+interface UserMessageProps { message: Message; editing: boolean; canEdit: boolean; onEdit: () => void;
+  onCancel: () => void; onSave: (text: string) => void; onOpenFile?: (path: string) => void }
+
+export function UserMessage(props: UserMessageProps) {
+  return <Crash kind="item" at={String(props.message.id)}><UserMessageBody {...props} /></Crash>;
+}
+
+function UserMessageBody({ message, editing, canEdit, onEdit, onCancel, onSave, onOpenFile }: UserMessageProps) {
   const text = message.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n\n");
   const files = message.content.filter((b) => b.type === "image" || b.type === "file" || b.type === "file_ref");
   const answers = message.content.filter((b): b is AnswersBlock => b.type === "answers");

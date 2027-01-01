@@ -84,18 +84,20 @@ class Run:
         return self.status in FINAL
 
     async def stream(self, after: int = 0) -> AsyncIterator[dict]:
-        """Every event after `after`, then live ones until the run ends."""
-        sent = after
+        """Every event after `after`, then live ones until the run ends. An event's place in the list is its seq - 1
+        (emit alone adds to it), so what is new is found without going through the rest: a long turn has tens of
+        thousands, and every open page used to look at all of them for each new one."""
+        sent = max(0, after)
         while True:
-            pending = [e for e in self.events if e["seq"] > sent]
-            for e in pending:
-                sent = e["seq"]
-                yield e
-            if self.finished and not [e for e in self.events if e["seq"] > sent]:
+            while sent < len(self.events):
+                ev = self.events[sent]
+                sent += 1
+                yield ev
+            if self.finished:
                 return
             timed_out = False
             async with self._cond:
-                if self.finished or any(e["seq"] > sent for e in self.events):
+                if self.finished or sent < len(self.events):
                     continue                     # something arrived while we were not looking
                 try:
                     await asyncio.wait_for(self._cond.wait(), timeout=15)

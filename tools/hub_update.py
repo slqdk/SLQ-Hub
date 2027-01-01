@@ -93,6 +93,10 @@ OVERRIDE = HUB_ROOT / "docker-compose.override.yml"
 PROJECT = "slq-hub"
 BUILT = ("hub", "llm", "comfyui", "sandbox", "speech", "trainer",  # services with their own image (trainer: optional)
          "dialogue")
+# SearXNG is not built here: every update pulls its newest image, as its authors ask - the search engines it reads change
+# all the time. The image before is kept like the built ones (0.133.1), for when the newest does not answer.
+SEARCH = "searxng"
+KEPT = (*BUILT, SEARCH)
 # Folders the services mount, made (owned by uid 1000, the containers' user) before they start: Docker would
 # create a missing one as root, and the Hub could not download into it.
 FOLDERS = ("data", "models/llm", "models/comfy", "models/speech", "comfy/input", "comfy/output", "comfy/user",
@@ -496,6 +500,8 @@ def preflight(need_clean: bool = True) -> str:
 
 
 def image_ref(service: str, tag: str) -> str:
+    if service == SEARCH and tag == "latest":
+        return f"docker.io/searxng/searxng:{read_env().get('SEARXNG_TAG') or 'latest'}"
     return f"slq-hub-{service}:{tag}"
 
 
@@ -505,9 +511,9 @@ def image_id(service: str, tag: str) -> str | None:
 
 
 def tag_images(src: str, dst: str) -> dict[str, str | None]:
-    """Tag every built image src -> dst; returns service -> image id (None = none)."""
+    """Tag every image that is kept src -> dst; returns service -> image id (None = none)."""
     ids = {}
-    for svc in BUILT:
+    for svc in KEPT:
         iid = image_id(svc, src)
         ids[svc] = iid
         if iid:
@@ -557,6 +563,30 @@ def wait_healthy(timeout: float) -> bool:
         time.sleep(POLL)
     out.bad(f"No answer within {int(timeout)} s.")
     return False
+
+
+SEARCH_PROBE = ("import os, urllib.request\n"
+                "url = os.environ.get('HUB_SEARXNG_URL', 'http://searxng:8080')\n"
+                "urllib.request.urlopen(url + '/healthz', timeout=5)")
+
+
+def check_search(timeout: float = 90) -> None:
+    """Whether the SearXNG that came with this update answers the Hub. One that does not (its settings change now and
+    then) gives way to the image from before, so the Hub keeps its web search."""
+    end = time.monotonic() + timeout
+    while compose("exec", "-T", "hub", "python", "-c", SEARCH_PROBE).returncode != 0:
+        if time.monotonic() > end:
+            break
+        time.sleep(POLL)
+    else:
+        return
+    before = image_id(SEARCH, "rollback")
+    if not before or before == image_id(SEARCH, "latest"):
+        out.warn("Search  : SearXNG does not answer - see: sudo bash update.sh compose logs searxng")
+        return
+    run(["docker", "tag", before, image_ref(SEARCH, "latest")], check=True)
+    compose("up", "-d", SEARCH)
+    out.warn("Search  : the newest SearXNG does not answer, so the one from before is back")
 
 
 def show_log(lines: int = 40) -> None:
@@ -1288,12 +1318,14 @@ def bring_back(commit: str, images: dict[str, str | None]) -> None:
     git("reset", "--hard", commit)
     out.ok(f"Code   : back at {commit[:10]} ({read_version_at()})")
     missing = []
-    for svc in BUILT:
+    for svc in KEPT:
         want = images.get(svc)
         if want is None:                       # the service is new in the version being put back: nothing to restore
             continue
         if want in (image_id(svc, "latest"), image_id(svc, "rollback")) or has_image(want):
             run(["docker", "tag", want, image_ref(svc, "latest")], check=True)
+        elif svc == SEARCH:
+            out.info("SearXNG's image from then is gone: the one that is here stays")
         else:
             missing.append(svc)
     if missing:
@@ -1470,7 +1502,7 @@ def _finish_update(args, state: dict) -> int:
         if not state.get("built"):
             write_lock(state, phase)
             out.head("Building the new images (the Hub keeps running)...")
-            compose("pull", "searxng", capture=False)
+            compose("pull", SEARCH, capture=False)
             if build_images(state) != 0:
                 quiet_signals()
                 undo_build(state)
@@ -1550,6 +1582,7 @@ def _finish_update(args, state: dict) -> int:
         fw = sync_firewall()
         (out.ok if fw.startswith(("applied", "updated")) else out.warn)(f"Firewall: {fw}")
         report_ways_out()
+        check_search()
         say_timer()
         gone = prune_backups(args.keep)
         if gone:
@@ -1620,7 +1653,7 @@ def cmd_rollback(args) -> int:
             out.info("Nothing changed.")
             return 0
     now, now_version = git("rev-parse", "HEAD").stdout.strip(), read_version_at()
-    now_images = {svc: image_id(svc, "latest") for svc in BUILT}
+    now_images = {svc: image_id(svc, "latest") for svc in KEPT}
     safety = backup_name(now_version) + SAFETY
 
     def as_it_was(why: BaseException, stopped: bool) -> Stop:
@@ -1692,7 +1725,7 @@ def cmd_backup(args) -> int:
         version = read_version_at()
         name = backup_name(version) + (DAILY if args.nightly else BY_HAND)
         tar = make_backup(name, {"commit": git("rev-parse", "HEAD").stdout.strip(), "version": version,
-                                 "images": {svc: image_id(svc, "latest") for svc in BUILT},
+                                 "images": {svc: image_id(svc, "latest") for svc in KEPT},
                                  "created": datetime.now().isoformat(timespec="seconds"),
                                  "reason": "every night" if args.nightly else "by hand"}, running=True)
     except Stop as stop:

@@ -407,7 +407,8 @@ function ModelGroup({ title, items, busy, onDownload, onCancel, onUpload, extra,
                 {active.length > 0 && <div style={{ marginTop: 6 }}>
                   <div className="bar wait"><span style={{ width: `${total ? (done / total) * 100 : 2}%` }} /></div>
                   <div className="meta num">{bytes(done)} of {bytes(total)}{rate ? `, ${bytes(rate)}/s` : ""}
-                    {waiting ? " - waiting: one download at a time, another file is first" : ""}</div>
+                    {waiting ? " - waiting: one download at a time, another file is first"
+                      : active.some((d) => d.checking) ? " - checking the file" : ""}</div>
                   {retrying && <div className="meta" style={{ color: "var(--wait)" }}>{retrying}</div>}</div>}
                 {failed && !active.length && <div className="meta" style={{ color: "var(--fault)" }}>Download failed: {failed.error}</div>}
               </div>
@@ -2017,11 +2018,11 @@ function McpTab({ s }: { s: S }) {
         Hub sends them along). You can let the independent review use a trusted server's tools that only look - a build
         on another PC, say. The assistant looks a server's tools up when it needs them, so many servers or tools do not
         take room in every request.</p>
-      <div className="row" style={{ marginBottom: 10 }}>
+      <div className="row wrap" style={{ marginBottom: 10 }}>
         <button className="btn primary" onClick={() => setEdit({ cfg: { ...NEW_SERVER }, index: -1 })}><Plus size={15} /> Add a server</button>
         <button className="btn" onClick={() => setAdding({ title: "Paste a server's configuration", items: [], paste: true })}>
           <ClipboardPaste size={14} /> Paste a configuration</button>
-        <button className="btn" disabled={reloading} onClick={async () => { setReloading(true); try { setStatus(await api("/hub/api/mcp/reload", { method: "POST" })); } finally { setReloading(false); } }}>
+        <button className="btn" disabled={reloading} onClick={async () => { setReloading(true); try { setStatus(await api("/hub/api/mcp/reload", { method: "POST" })); } catch (e) { toast((e as Error).message, "fault"); } finally { setReloading(false); } }}>
           <RefreshCw size={14} /> {reloading ? "Connecting" : "Reconnect all"}</button>
       </div>
       <div className="list" style={{ marginBottom: 24 }}>
@@ -2277,6 +2278,72 @@ interface SystemData { version: string; services: Record<string, any>; gpu: { vr
 interface Backups { dir: string; same_disk: boolean; count: number; keep_daily: number; problem: string;
   newest: { name: string; kind: string; version: string | null; size: number; at: number } | null }
 
+interface SignIns { sessions: { id: string; created_at: string; last_seen: string | null; agent: string; ip: string; current: boolean }[];
+  failed: number; failures: { at: string; username: string; ip: string; away: boolean; agent: string }[] }
+
+/** "Chrome on Windows", "okhttp on Android": what a browser or an app says of itself, shortened. */
+function deviceName(ua: string): string {
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows" : /Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  const app = /Edg\w*\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /OPR\//.test(ua) ? "Opera"
+    : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari"
+      : ua.split(/[\s/]/)[0].slice(0, 30);
+  return [app || "Unknown", os].filter(Boolean).join(" on ");
+}
+
+/** Where the owner is signed in, and the sign-ins that failed (0.133.1). */
+function SignInsSection() {
+  const { toast } = useApp();
+  const [data, setData] = useState<SignIns | null>(null);
+  const [all, setAll] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setData(await api<SignIns>("/hub/api/auth/sessions"));
+    } catch (e) {
+      toast((e as Error).message, "fault");
+    }
+  }, [toast]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const signOut = async (id?: string) => {
+    try {
+      const r = await api<{ signed_out: number }>("/hub/api/auth/sessions", { method: "DELETE", query: { id } });
+      toast(`Signed out${id ? "" : ` of ${r.signed_out}`}`, "run");
+    } catch (e) {
+      toast((e as Error).message, "fault");
+    }
+    load();
+  };
+  if (!data) return null;
+  const others = data.sessions.filter((s) => !s.current).length;
+  return (
+    <section style={{ marginTop: 20 }}>
+      <h3>Where you are signed in</h3>
+      <div className="list" style={{ marginBottom: 10 }}>
+        {data.sessions.slice(0, all ? undefined : 8).map((s) => (
+          <div className="list-row" key={s.id}><Lamp state={s.current ? "run" : "off"} />
+            <span className="grow"><b>{deviceName(s.agent)}</b>
+              <div className="meta">{s.current ? "This one" : `Used ${ago(s.last_seen)}`}, signed in {ago(s.created_at)}{s.ip ? ` from ${s.ip}` : ""}</div></span>
+            {!s.current && <button className="btn quiet small" onClick={() => signOut(s.id)}>Sign out</button>}</div>
+        ))}
+        {!all && data.sessions.length > 8 && <div className="list-row"><button className="btn quiet small"
+          onClick={() => setAll(true)}>Show {data.sessions.length - 8} more</button></div>}
+      </div>
+      {others > 1 && <ConfirmButton className="btn small" confirmText={`Sign out of ${others}?`} onConfirm={() => signOut()}>Sign out everywhere else</ConfirmButton>}
+      {data.failed === 0 ? <p className="muted small">No sign-in has failed in the last 30 days.</p> : (
+        <details className="small" style={{ marginTop: 10 }}>
+          <summary>{data.failed === 1 ? "One sign-in" : `${data.failed} sign-ins`} failed in the last 30 days</summary>
+          <ul className="plain" style={{ margin: "8px 0 0" }}>
+            {data.failures.map((f, i) => <li key={i} className="muted">{ago(f.at)}: {f.username || "a name nobody has"} from {f.ip}
+              {f.away ? " (outside the home network)" : ""}, {deviceName(f.agent)}</li>)}
+          </ul>
+          {data.failed > data.failures.length && <p className="faint">The {data.failures.length} newest are shown.</p>}
+        </details>)}
+    </section>
+  );
+}
+
 const HARU: Record<string, string> = { idle: "answering, no conversation", loading: "loading the model",
   ready: "the model is loaded" };
 const haruDetail = (h: { state?: string; error?: string; version?: string } | undefined) =>
@@ -2530,6 +2597,7 @@ function SystemTab() {
         <button className="btn" disabled={!pw.current || pw.next.length < 10} onClick={changePw}>Change password</button>
         <button className="btn quiet" onClick={signOut}>Sign out {auth?.user?.username}</button>
       </div>
+      <SignInsSection />
       <p className="faint small" style={{ marginTop: 24 }}>SLQ Hub {sys?.version ?? auth?.version}</p>
       {log && <Modal title={log.title} onClose={() => setLog(null)} wide footer={log.download ? <>
         <span className="faint small grow">The last 400 lines. Download has all of it, to send when something failed.</span>

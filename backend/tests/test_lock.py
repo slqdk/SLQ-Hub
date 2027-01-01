@@ -27,7 +27,7 @@ def test_the_image_installs_the_lock_and_the_lock_holds_every_direct_requirement
     assert direct and len(lock) > len(direct)
     for name, version in direct.items():
         assert lock.get(name) == version, f"{name}: requirements.txt says {version}, the lock {lock.get(name)}"
-    assert lock["opentelemetry-api"] == "1.45.0"
+    assert lock["opentelemetry-api"].startswith("1.45.")        # 1.46.0 stopped the Hub (above); 1.45.3 since 0.133.1
     for line in (BACKEND / "requirements.lock").read_text().splitlines():
         line = line.strip()
         assert not line or line.startswith("#") or "==" in line, f"not pinned: {line}"

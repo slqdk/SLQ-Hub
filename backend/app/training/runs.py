@@ -54,7 +54,7 @@ log = logging.getLogger("hub.training")
 # are quantised to 8 bit on load with quanto's qfloat8 - ai-toolkit's own default for this model (its ui.tsx): fp8
 # weights, multiplied in bf16 (optimum-quanto 0.2.4's qbytes_mm dequantises; no fp8 maths, which RDNA3 lacks) - about
 # 9 + 8 GB once both are loaded (ai-toolkit then parks the transformer in RAM while it encodes the captions), then
-# about 9 GB plus the training. Estimates; fp8 storage has NOT run on this card before (the HANDOFF says what to watch).
+# about 9 GB plus the training. Estimates; fp8 storage has NOT run on this card before (docs/HISTORY.md says what to watch).
 # 9B uncensored (0.63.0, Søren - ponpoke/flux2-klein-9b-uncensored-text-encoder): the same base with ponpoke's
 # abliterated Qwen3-8B as the text encoder, as FLUX.2 [klein] 9B uncensored's pictures have it - the captions are encoded
 # as its prompts are. ai-toolkit takes klein's text encoder from the class attribute; the trainer image patches it to
@@ -944,7 +944,8 @@ class Training:
         (refs/main and snapshots/<commit>), which the trainer's libraries read with HF_HUB_OFFLINE. Files there at
         their size are kept; a partial download goes on where it stopped. The Hugging Face token (app/tokens.py) for a gated
         repository."""
-        from ..hf import HF, _headers
+        from ..downloads import hf_url, sha256_of
+        from ..hf import _headers
         token = bool(tokens.hf())
         async with self._hf_client() as c:
             sha, files, meta = await self._listing(c, repo, only, pattern)
@@ -978,7 +979,8 @@ class Training:
                 part = dest.with_name(dest.name + ".part")
                 have = part.stat().st_size if part.exists() else 0
                 h = {**_headers(), **({"Range": f"bytes={have}-"} if have else {})}
-                async with c.stream("GET", f"{HF}/{repo}/resolve/main/{path}", headers=h) as r:
+                # the commit that was listed, whatever the newest is by now (0.133.1)
+                async with c.stream("GET", hf_url(repo, path, sha if len(sha) == 40 else None), headers=h) as r:
                     if r.status_code in (401, 403):
                         raise TrainingError(gated_help(repo, token, r.status_code), 403)
                     if r.status_code >= 400 and r.status_code != 416:
@@ -991,6 +993,11 @@ class Training:
                             if rid:
                                 self.live[rid] = {"what": "download", "repo": repo, "done": done + out.tell(),
                                                   "total": total}
+                want = str((f.get("lfs") or {}).get("oid") or "")
+                if len(want) == 64 and await asyncio.to_thread(sha256_of, part) != want:
+                    part.unlink()
+                    raise TrainingError(f"{path} of {repo} is not the file Hugging Face says it is (another SHA-256), so "
+                                        "it was deleted. Start the training again to fetch it again.", 502)
                 part.replace(dest)
                 done += size or dest.stat().st_size
             (base / "refs").mkdir(parents=True, exist_ok=True)

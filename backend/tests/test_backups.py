@@ -10,8 +10,6 @@ import stat
 import subprocess
 import tarfile
 import threading
-import time
-from pathlib import Path
 
 import pytest
 
@@ -51,7 +49,7 @@ def hub(hu, monkeypatch):  # noqa: F811
     def run(cmd, check=False, **k):
         hu.calls.append(("run", *cmd))
         if cmd[:2] == ["docker", "tag"]:
-            hu.tags[cmd[3].removeprefix("slq-hub-").split(":")[0]] = cmd[2]
+            hu.tags[cmd[3].removeprefix("slq-hub-").removeprefix("docker.io/searxng/").split(":")[0]] = cmd[2]
         ok = cmd[:3] != ["docker", "image", "inspect"] or cmd[3] in hu.images["here"]
         return subprocess.CompletedProcess(cmd, 0 if ok else 1, "", "")
     monkeypatch.setattr(hu, "git", git)
@@ -404,3 +402,39 @@ def test_root_reading_the_database_leaves_the_hub_its_files(hub):
             "c.commit()")
     r = subprocess.run(["python3", "-c", code, str(data / "hub.db")], user=1000, group=1000, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+# ---------------------------------------------------------------- SearXNG, which is pulled and not built (0.133.1)
+
+def test_a_searxng_that_does_not_answer_gives_way_to_the_one_before(hub, monkeypatch, capsys):
+    monkeypatch.setattr(hub, "POLL", 0)
+    here = {"latest": "sha256:newest", "rollback": "sha256:before"}
+    monkeypatch.setattr(hub, "image_id", lambda svc, tag: here[tag] if svc == "searxng" else None)
+    answers = [1, 1, 0]                                                         # it needs a moment to start
+    real = hub.compose
+    monkeypatch.setattr(hub, "compose", lambda *a, **k: subprocess.CompletedProcess(a, answers.pop(0), "", "")
+                        if a[0] == "exec" else real(*a, **k))
+    hub.check_search()
+    assert not answers and capsys.readouterr().out == "" and not [c for c in hub.calls if c[:2] == ("run", "docker")]
+    answers[:] = [1] * 1000
+    hub.check_search(timeout=0.01)
+    assert hub.tags["searxng"] == "sha256:before" and ("compose", "up", "-d", "searxng") in hub.calls
+    assert "the one from before is back" in capsys.readouterr().out
+    hub.calls.clear()
+    here["latest"] = "sha256:before"                                            # no other to go back to
+    hub.check_search(timeout=0.01)
+    assert "does not answer" in capsys.readouterr().out and not [c for c in hub.calls if c[0] == "run"]
+
+
+def test_searxngs_image_is_kept_as_the_built_ones_are(hub, monkeypatch, capsys):
+    monkeypatch.setattr(hub, "read_env", lambda: {"SEARXNG_TAG": "2026.12.29-66aa12c6f"})
+    assert hub.image_ref("searxng", "latest") == "docker.io/searxng/searxng:2026.12.29-66aa12c6f"
+    assert hub.image_ref("searxng", "rollback") == "slq-hub-searxng:rollback"
+    assert hub.image_ref("hub", "latest") == "slq-hub-hub:latest"
+    name = backup_then(hub)
+    info = json.loads((hub.backup_dir() / f"{name}.json").read_text())
+    info["images"]["searxng"] = "sha256:gone"                                   # nobody can build that one
+    (hub.backup_dir() / f"{name}.json").write_text(json.dumps(info))
+    assert hub.cmd_rollback(args(backup=name)) == 0
+    assert not [c for c in hub.calls if c[:2] == ("compose", "build")] and "searxng" not in hub.tags
+    assert "the one that is here stays" in capsys.readouterr().out

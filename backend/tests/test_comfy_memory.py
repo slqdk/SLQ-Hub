@@ -1,5 +1,5 @@
 """The self-test's look at ComfyUI's memory flags on AMD (0.73.1): with ComfyUI's "dynamic VRAM" on, Wan 2.2's videos
-from a picture came out as flat colours or black on the RX 7900 XTX (2026-11-03, HANDOFF item 57)."""
+from a picture came out as flat colours or black on the RX 7900 XTX (2026-11-03, HISTORY item 57)."""
 from __future__ import annotations
 
 from app.cli import comfy_memory

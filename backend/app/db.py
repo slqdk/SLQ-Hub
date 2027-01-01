@@ -346,6 +346,21 @@ _M009_CHATS = """
 """
 
 
+# Who signed in, and who tried (0.133.1): the last thousand, for the owner. A session says where it was signed in from.
+_M010_SIGN_INS = """
+        ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+        CREATE TABLE sign_ins (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            at       TEXT NOT NULL,
+            username TEXT NOT NULL,
+            ip       TEXT NOT NULL,
+            away     INTEGER NOT NULL,
+            agent    TEXT NOT NULL,
+            ok       INTEGER NOT NULL
+        );
+"""
+
+
 MIGRATIONS = [
     (1, _M001_CORE),
     (2, _M002_LIBRARIES),
@@ -356,6 +371,7 @@ MIGRATIONS = [
     (7, _M007_TESTS),
     (8, _M008_USAGE),
     (9, _M009_CHATS),
+    (10, _M010_SIGN_INS),
 ]
 
 

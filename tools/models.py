@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Download SLQ Hub's models from Hugging Face (standard library only).
 
-Reads backend/app/catalog/models.json. Resumes interrupted downloads
-(<file>.part + HTTP Range), shows progress, and skips files that are
-already complete. Used by install.sh; the Hub's Settings -> Models page
-does the same from the browser.
+Reads backend/app/catalog/models.json, and pins.json beside it: the commit
+each file comes from and its SHA-256, which what came is checked against.
+Resumes interrupted downloads (<file>.part + HTTP Range), shows progress,
+and skips files that are already complete. Used by install.sh; the Hub's
+Settings -> Models page does the same from the browser.
 
     python3 tools/models.py list
     python3 tools/models.py pull --defaults            everything marked default
@@ -16,12 +17,14 @@ HF_TOKEN in the environment is sent along (only gated models need it).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -32,7 +35,15 @@ RETRIES = 8
 
 
 def load_catalog(path: Path = CATALOG) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    """The catalog, each file with its pin ("rev", "sha256", its exact "size") where it has one."""
+    cat = json.loads(path.read_text(encoding="utf-8"))
+    beside = path.with_name("pins.json")
+    pins = json.loads(beside.read_text(encoding="utf-8"))["files"] if beside.is_file() else {}
+    for entries in cat.values():
+        for e in entries if isinstance(entries, list) else []:
+            for f in e.get("files", []):
+                f.update(pins.get(f"{f.get('repo')}/{f.get('path')}") or {})
+    return cat
 
 
 def all_entries(cat: dict) -> list[dict]:
@@ -44,7 +55,8 @@ def all_entries(cat: dict) -> list[dict]:
 
 
 def file_url(f: dict) -> str:
-    return f"https://huggingface.co/{f['repo']}/resolve/main/{f['path']}?download=true"
+    return (f"https://huggingface.co/{f['repo']}/resolve/{f.get('rev') or 'main'}/{urllib.parse.quote(f['path'])}"
+            "?download=true")
 
 
 def _request(url: str, start: int = 0, method: str = "GET") -> urllib.request.Request:
@@ -132,6 +144,14 @@ def download(f: dict, models_root: Path) -> str:
     if size and final != size:
         print(f"  [FAIL] {f['dest']}: got {final} bytes, expected {size}")
         return "failed"
+    if f.get("sha256"):
+        with open(part, "rb") as whole:
+            right = hashlib.file_digest(whole, "sha256").hexdigest() == f["sha256"]
+        if not right:
+            part.unlink()
+            print(f"  [FAIL] {f['dest']}: what came is not the file it should be (its SHA-256 is another one), so it "
+                  "was deleted")
+            return "failed"
     os.replace(part, dest)
     print(f"  [OK]   {f['dest']} ({human(final)})")
     return "ok"

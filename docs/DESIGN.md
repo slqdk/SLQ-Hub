@@ -576,6 +576,22 @@ in its settings still gets an answer.
 
 ---
 
+**The files themselves** (0.133.1). Every file of the catalog is pinned in
+`app/catalog/pins.json`: the commit of its repository, its size and its
+SHA-256, as Hugging Face gave them on 2027-01-01 (`tools/pin_models.py` asks
+for new ones; a test fails for a file without). The Hub and the installer
+download that commit and compare the SHA-256 before the file gets its name, so
+a model is the one the Hub was made with, whatever its repository holds today.
+Files already on the disk are left alone. A model somebody added, or a
+workflow's file, comes in its newest version and is compared with the SHA-256
+Hugging Face or Civitai names for it. Which version a broken-off download
+belongs to is kept beside it (`<file>.part.json`), and the rest is fetched from
+the same commit.
+
+The pins do not move by themselves. `tools/pin_models.py --check` says what has
+changed since, and `--move <model>` takes the newest - after trying it on the
+card.
+
 ## 5. Public API (for FamilyLog, Coagent and anything else)
 
 All of it goes through the queue.
@@ -2410,7 +2426,7 @@ the waiting delete and the button, an answer and a change syncing by
 themselves (the chat's title in the commit, no git tools offered, the prompt),
 waiting while a chat works, unlink and delete, a changed server, a person
 refused, SLQ Sync's 410, and step 4 alone (no link followed, a changed file
-left, the mode kept). Mutation-checked (see HANDOFF).
+left, the mode kept). Mutation-checked (see HISTORY).
 
 **Looking through a folder** (0.132.1, `backend/app/projects/walk.py`). The
 Files panel, `list_files`, `search_files`, the history, the ZIP, what a turn
@@ -3463,7 +3479,7 @@ Hub's own (`services/comfyui/nodes/slq_audio`, installed by the ComfyUI image):
   GPL-3.0; it runs only inside the ComfyUI container, and the Hub talks to
   ComfyUI over HTTP. MSST is MIT; Kim's weights state no licence; ACE-Step is
   MIT; whisper-small and BigVGAN v2 are MIT; RMVPE is the file RVC's project distributes.
-- **Checked here** (DESIGN §13, HANDOFF): ComfyUI v0.42.3 on CPU with torch
+- **Checked here** (DESIGN §13, HISTORY): ComfyUI v0.42.3 on CPU with torch
   2.14.1 (conda-forge) and random-weight stand-ins built from the real
   architectures (a small ACE-Step 1.5 DiT, a full-size ACE 1.5 VAE, small
   RoFormer and Seed-VC parts, a random RMVPE): every new graph ran end to end
@@ -3799,7 +3815,7 @@ sound, with ComfyUI's own nodes only (the image is unchanged):
   run's model picked the 14B pair for a picture on its own). The two experts' steps show
   as one progress bar. The system prompt's short Video section: minutes per
   clip, so one at a time, and ask before making more.
-- **Checked here** (HANDOFF): ComfyUI v0.42.3 on CPU with stand-ins - one-block
+- **Checked here** (HISTORY): ComfyUI v0.42.3 on CPU with stand-ins - one-block
   Wan DiTs of the three kinds (48→48 channels for the 5B, 36→16 and 16→16 for
   the 14B pairs), rank-4 LoRAs, a random Wan 2.1 VAE and a full-size random
   Wan 2.2 VAE, and a test node for the umt5 conditioning. Every graph as the
@@ -5348,6 +5364,13 @@ new chat, the 3D button at the top.
 
 ---
 
+**When a part of the page cannot be drawn** (0.133.1, `components/Crash.tsx`).
+React takes the whole page down for one error while drawing, so each part has a
+guard of its own: every item of an answer, every message, the page and the side
+panel, and one around everything. The part says what went wrong, with the error
+to copy, and is tried again at another address. A page from before an update
+that asks for a file which is gone says to reload.
+
 ## 11. Security
 
 - **Links planted in the workspace** (0.27.0). Code in the owner's sandbox
@@ -5391,8 +5414,9 @@ new chat, the 3D button at the top.
   since 0.132.0 one question at a time from their own app);
   everything else is 403, the sync API and
   the model API refuse it. A person limited to the home network is signed
-  out anywhere else, and refused at sign-in from outside before the password
-  is checked. Device turns are bound to their user; pictures are served to a
+  out anywhere else, and refused at sign-in from outside - in the same words
+  and after the same work as a wrong password or a name nobody has (0.133.1),
+  so that nothing says which names there are. Device turns are bound to their user; pictures are served to a
   person only from their own turns. Others' queue jobs show as "Another job".
   Movies' routes answer a series only to its owner (404 to anyone else, the
   admin included); Characters' answer a character to its owner, to everyone
@@ -5414,6 +5438,16 @@ new chat, the 3D button at the top.
   out of MCP arguments; they belong in its environment). The daemon is not
   dumpable (its token), and kills whatever a confined command leaves running
   (its process group and anything carrying the command's mark).
+- **Sign-ins** (0.133.1). A password is the only thing between the internet and
+  the owner's account, so the owner can see what happens to it: each sign-in
+  and each failed one goes into the log and the table `sign_ins` (the last
+  1,000), with its address; a name nobody has is left out, as it may be a
+  password typed in the wrong box. Settings → System lists the owner's own
+  sessions, to sign out of, and the failures of 30 days; ten in a day from
+  outside give a notice. Eight failures in ten minutes stop an address, each
+  counted before its password is looked at, so a hundred sent at once are not
+  all tried. A second factor is not built: it changes how Søren signs in, in
+  SLQ Tools too, and is his to choose.
 - **Keys and tokens.** API keys are stored only as hashes and shown once.
 - **A project's repository** (0.84.0, section 7). git never works in the
   project's folder, which sandboxed code writes with the Hub's uid: it works in
@@ -5655,6 +5689,11 @@ its name, for the Hub's user alone, with a copy beside it
 (`settings.last-good.json`). One that cannot be read at the start is set aside
 as `settings.damaged-<time>.json` and the copy is used. An edit by hand that
 can be read becomes the copy.
+
+**SearXNG** has no releases, only its newest state, and it has to follow the
+search engines it reads, so it stays on `latest` and every update pulls it. The
+image before is kept like the built ones (0.133.1). When the new one does not
+answer the Hub within 90 s, the old one is put back and the update says so.
 
 **Self-test.** `python -m app.cli selftest` checks every service, the
 sandbox's isolation (since 0.15.0 also that a command run offline cannot
@@ -5963,7 +6002,7 @@ whether the work lives up to what is expected.
   without the speech-to-video model - and 30 s). Seen on
   2026-11-03: Søren's first clips from Movies came out as flat, saturated
   colours and as black - the picture-to-video failure of the second test run
-  (HANDOFF item 57) - and right once ComfyUI ran without dynamic VRAM and
+  (HISTORY item 57) - and right once ComfyUI ran without dynamic VRAM and
   with 6 GB kept free (Video, above).
   Sound and the cut (0.73.0): not heard on the VM - Røst's voices for short
   cartoon lines, a clip of a real voice through the sandbox's ffmpeg, Stable
@@ -5981,7 +6020,7 @@ whether the work lives up to what is expected.
 
 ## 14. Build order
 
-All five parts are built (0.1.0); see docs/HANDOFF.md for what has and has not
+All five parts are built (0.1.0); see docs/HANDOFF.md and docs/HISTORY.md for what has and has not
 run on the real hardware.
 
 1. Install path: VM script, `install.sh`, compose, images, `update.sh`, guide.

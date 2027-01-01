@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 BUNDLED = Path(__file__).resolve().parent / "catalog" / "models.json"
+PINS = BUNDLED.with_name("pins.json")    # 0.133.1: the commit and SHA-256 of its files (tools/pin_models.py)
 # Sampling for a model added from Hugging Face, whose entry has none: what its family recommends, as the
 # bundled Qwen cards use (Qwen3 and the many fine-tunes built on it: presence_penalty 1.5 against endless
 # repetition). Without it llama-server's own defaults apply, with no presence penalty at all.
@@ -97,7 +98,14 @@ class Catalog:
         self.custom_path = custom_path or override_path.with_name("models.custom.json")
         self.bundled = bundled
         self._lock = threading.Lock()
+        self._pins = self._read(PINS).get("files") or {}
         self._data = self._load()
+
+    def pin(self, entry: dict, f: dict) -> dict:
+        """Which version of a file the Hub was made with: {"rev", "size", "sha256"} - {} for a model somebody added,
+        whose newest version is what they asked for."""
+        pin = None if entry.get("custom") else self._pins.get(f"{f.get('repo')}/{f.get('path')}")
+        return dict(pin) if pin else {}
 
     # ------------------------------------------------------------ loading
     @staticmethod

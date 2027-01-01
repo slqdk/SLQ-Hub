@@ -1,7 +1,7 @@
 """0.19.0 - video: Wan 2.2 through ComfyUI and the scheduler - from a description, from a picture, from a first to a
 last picture; the catalog, the tool and when it is offered, the graphs it queues (checked against the official
 templates' settings), what it saves and says, a person's turn, and the Hugging Face dialog pointing to the Hub's own
-models. The graphs themselves ran in a CPU ComfyUI v0.42.3 with tiny stand-in models (docs/HANDOFF.md)."""
+models. The graphs themselves ran in a CPU ComfyUI v0.42.3 with tiny stand-in models (docs/HISTORY.md)."""
 from __future__ import annotations
 
 import base64

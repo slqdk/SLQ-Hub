@@ -936,7 +936,7 @@ def make_hf(state: dict) -> FastAPI:
         return {"_id": "x", "id": f"{owner}/{name}", "gguf": r.get("gguf") or {}, "gated": r.get("gated") or False,
                 **({"sha": r["sha"]} if r.get("sha") else {})}
 
-    @app.head("/{owner}/{name}/resolve/main/{path:path}")
+    @app.head("/{owner}/{name}/resolve/{rev}/{path:path}")
     async def resolve_head(owner: str, name: str, path: str):
         """A file's size without it (0.67.0: a workflow's files): Hugging Face answers a large file's link with a
         redirect that carries x-linked-size."""
@@ -946,7 +946,7 @@ def make_hf(state: dict) -> FastAPI:
         return Response(status_code=302, headers={"x-linked-size": str(int(f.get("size") or 0)),
                                                   "location": f"https://cdn-lfs.test/{path}"})
 
-    @app.get("/{owner}/{name}/resolve/main/{path:path}")
+    @app.get("/{owner}/{name}/resolve/{rev}/{path:path}")
     async def resolve(owner: str, name: str, path: str, request: Request):
         r = repo_of(owner, name) or {}
         f = next((x for x in r.get("tree", []) if x.get("path") == path), None)

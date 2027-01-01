@@ -419,7 +419,8 @@ async def test_an_artifact_opens_as_the_side_panel_shows_it(signed_in, app, fake
                      ("notes", "'notes' is a markdown artifact")):
         call(fakes, {"artifact": aid})
         run = await finish(app, await say(signed_in, c["id"], "Igen"))
-        assert why in result_of(run, "web_app")["text"]
+        # (oldest first, to the second: the order depends on when in a second they were saved)
+        assert why in result_of(run, "web_app")["text"].replace("snow, notes", "notes, snow")
     hub.env = dataclasses.replace(hub.env, static_dir=None)               # no built web UI: no runtime to give it
     call(fakes, {"artifact": "snow"})
     run = await finish(app, await say(signed_in, c["id"], "Igen"))

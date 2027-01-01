@@ -277,9 +277,16 @@ async def test_sdxl_from_civitai(signed_in, app, fakes, monkeypatch):
     monkeypatch.setenv("CIVITAI_TOKEN", "civ-tok")
     assert (await signed_in.post("/hub/api/models/pony-civitai/download")).status_code == 200
     await _drain(hub)
+    # what came is checked against the SHA-256 Civitai gives (0.133.1) - the stand-in's bytes are not Pony's
+    st = next(d for d in hub.extras["downloads"].snapshot()["files"] if d["model"] == "pony-civitai")
+    assert st["status"] == "failed" and "SHA-256" in st["error"] and "Civitai" in st["error"]
+    assert not hub.catalog.installed(hub.catalog.get("comfy", "pony-civitai"))
+    monkeypatch.setattr("app.downloads.sha256_of", lambda path: f["sha256"])
+    assert (await signed_in.post("/hub/api/models/pony-civitai/download")).status_code == 200
+    await _drain(hub)
     assert hub.catalog.installed(hub.catalog.get("comfy", "pony-civitai"))
     assert fakes.civitai["download_auth"][-1] == "Bearer civ-tok"
-    assert fakes.civitai["delivered"] == ["290640.safetensors"] and fakes.civitai["delivery_auth"] == [None]
+    assert set(fakes.civitai["delivered"]) == {"290640.safetensors"} and set(fakes.civitai["delivery_auth"]) == {None}
 
 
 # ---------------------------------------------------------------- in a chat

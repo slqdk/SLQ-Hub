@@ -1,5 +1,5 @@
 """ERNIE-Image: the workflow built from the official templates (its graphs
-also pass a real ComfyUI v0.42.3's validation, see docs/HANDOFF.md)."""
+also pass a real ComfyUI v0.42.3's validation, see docs/HISTORY.md)."""
 from __future__ import annotations
 
 import json

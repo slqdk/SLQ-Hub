@@ -34,6 +34,7 @@ other app on the network calls models through the Hub's queue.
 | [docs/API.md](docs/API.md) | Connecting other apps |
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture and the decisions behind it |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | Current state, what is verified and what is not |
+| [docs/HISTORY.md](docs/HISTORY.md) | The handoff's older entries, and the full list of what is not verified |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | What changed in each version |
 
 ## Development

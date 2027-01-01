@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.133.1 - 2027-01-01
+
+- One broken message no longer takes the whole Hub with it. A message, a
+  page or a side panel that cannot be shown says so in its place, with the
+  error to copy, and the rest stays. Before, the page went white until it
+  was reloaded.
+- Settings -> System shows where you are signed in, and signs you out of any
+  of them. Sign-ins that failed are listed too, and after ten in a day from
+  outside the home network the Hub tells you.
+- From outside the home network every refused sign-in gets the same answer.
+  Before, the answer gave away that a home-only person's name existed.
+- A downloaded model file is checked before it is used. The Hub's own models
+  now come in exactly the version the Hub was made with, and a download that
+  was broken off goes on with the same version. Before, a file that changed
+  on Hugging Face in between could become one of two halves.
+- If a new SearXNG does not answer after an update, the one from before comes
+  back by itself, so the web search goes on working.
+- Long turns take less of the Hub's time while a page follows them.
+- Beside the Files panel on a small screen, the Send button is in the message
+  box again. Settings -> MCP servers fits a phone. The faint grey text is
+  darker, and easier to read.
+- Newer versions of three packages with known holes: dompurify and es-toolkit
+  in the page, opentelemetry-api in the Hub.
+
 ## 0.133.0 - 2027-01-01
 
 - A backup every night. Until now there was one only when you updated, so
