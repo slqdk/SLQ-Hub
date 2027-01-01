@@ -44,9 +44,10 @@ from ..chats import store as chats
 from ..gpu.scheduler import SchedulerError
 from ..images import pipeline as images
 from ..llm.client import LlmError
-from ..projects import blobs
+from ..projects import blobs, walk
 from ..projects import store as projects
 from ..state import get_hub
+from ..wire import utf8
 from . import context as C
 from .runs import Run
 
@@ -382,30 +383,35 @@ def prepare(turn: DeviceTurn, body: dict, wd: projects.Workdir) -> list[dict]:
 
 
 def outputs(turn: DeviceTurn) -> list[dict]:
-    """The files the assistant made or changed (not .hub/): they go to the device."""
+    """The files the assistant made or changed: they go to the device. Not .hub/, nor node_modules, a .venv and the
+    like (0.132.1: each of their thousands of files was read and hashed, and fifty of them sent)."""
     out: list[dict] = []
     total = 0
-    root = turn.folder.resolve()
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.is_symlink():
-            continue
-        rel = p.relative_to(root).as_posix()
-        if rel.startswith(".hub/"):
-            continue
-        try:
-            data_sha = hashlib.sha256(p.read_bytes()).hexdigest() if p.stat().st_size <= MAX_OUT_FILE else ""
-        except OSError:
-            continue
-        if turn.inputs.get(rel) == data_sha:
-            continue
-        size = p.stat().st_size
-        item = {"path": rel, "size": size, "mime": mimetypes.guess_type(p.name)[0] or "application/octet-stream"}
-        if size > MAX_OUT_FILE or total + size > MAX_OUT_TOTAL or len(out) >= MAX_OUT_FILES:
-            item["skipped"] = "too big to send to the device"
-        else:
-            total += size
-        out.append(item)
-    return out
+    try:
+        top = os.open(turn.folder, walk.DIR_FLAGS)
+    except OSError:
+        return out
+    try:
+        for seen in walk.walk(top, every=True):
+            for e in seen.files:
+                rel = walk.join(seen.path, e.name)
+                try:
+                    size = e.stat(follow_symlinks=False).st_size
+                except OSError:
+                    continue
+                if rel in turn.inputs and size <= MAX_OUT_FILE:         # as the device sent it?
+                    data = walk.read(seen.fd, e.name, MAX_OUT_FILE)
+                    if data is None or hashlib.sha256(data).hexdigest() == turn.inputs[rel]:
+                        continue
+                item = {"path": rel, "size": size, "mime": mimetypes.guess_type(e.name)[0] or "application/octet-stream"}
+                if size > MAX_OUT_FILE or total + size > MAX_OUT_TOTAL or len(out) >= MAX_OUT_FILES:
+                    item["skipped"] = "too big to send to the device"
+                else:
+                    total += size
+                out.append(item)
+    finally:
+        os.close(top)
+    return sorted(out, key=lambda f: f["path"])
 
 
 def left_on_device(body: dict) -> list[tuple[str, int]]:
@@ -611,8 +617,8 @@ async def ask(request: Request):
     /v1/chat/completions' - whole or streamed - with the sign-in in place of an API key (Søren: signed in, SLQ Tools'
     Økonomi should need no key). No tools, pictures only in the body itself (the Hub fetches no address for it), two
     at a time for each person; nothing of it is kept."""
-    from ..api.common import Caller
-    from ..api.openai_api import complete
+    from ..api.common import Caller, answered
+    from ..api.openai_api import complete, stopped
     hub, user = get_hub(request), _person(request)
     raw = await request.body()
     if len(raw) > MAX_ASK:
@@ -641,7 +647,7 @@ async def ask(request: Request):
     asked["model"] = asked.get("model") or hub.settings.get("models", "default")
     who = Caller(owner="web" if owner else auth.display_name(user), priority="interactive", via="session",
                  user_id=None if owner else user["id"])
-    return await complete(hub, asked, who, "A question from an app")
+    return await answered(request, complete(hub, asked, who, "A question from an app"), stopped())
 
 
 @router.get("/hub/api/device/turns/{turn_id}/events")
@@ -661,7 +667,7 @@ async def turn_events(turn_id: str, request: Request, after: int = 0,
             if ev["type"] == "ping":
                 yield ": ping\n\n"
                 continue
-            yield f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            yield utf8(f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n")
         yield "event: end\ndata: {}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream",

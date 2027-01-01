@@ -1,18 +1,28 @@
 """Working with the files of the project (or the chat's scratch folder)."""
 from __future__ import annotations
 
+import asyncio
 import io
+import os
 import re
+import time
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from fractions import Fraction
 from pathlib import Path
+from typing import Callable
 
 from ...chats import store as chats
-from ...projects.store import is_text, mime_of
+from ...projects import walk
+from ...projects.store import Listing, Workdir, is_text, mime_of
 from .base import Tool, ToolContext, ToolResult, clip, obj, register
 
 MAX_READ_LINES = 2000
 MAX_READ_CHARS = 120_000
+MAX_READ_BYTES = 50_000_000             # a text file bigger than this is for bash (0.132.1)
+LIST_LINES = 500                        # of list_files
+SEARCH_BYTES = 5_000_000                # a file bigger than this is not searched - and named (0.132.1)
+SEARCH_S = 20.0                         # the longest a search may take
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 
 
@@ -24,28 +34,75 @@ def _fmt_size(n: int) -> str:
     return f"{n} B"
 
 
+def _tree_lines(found: Listing, start: str) -> list[str]:
+    """A folder's list as an indented tree; where something is left out it says how much."""
+    with_lines = {e["path"].rpartition("/")[0] for e in found.entries}
+    top = start.count("/") + 1 if start else 0
+    lines: list[str] = []
+    inside = [start]
+
+    def leave(path: str) -> None:
+        if found.cut.get(path) and path in with_lines:
+            level = path.count("/") + 1 - top if path != start else 0
+            lines.append("  " * level + f"... {found.cut[path]:,} more here, not shown")
+
+    for e in found.entries:
+        path = e["path"]
+        while inside[-1] != start and not path.startswith(inside[-1] + "/"):
+            leave(inside.pop())
+        name = "  " * (path.count("/") - top) + path.rpartition("/")[2]
+        if not e["dir"]:
+            lines.append(f"{name}  ({e.get('note') or _fmt_size(e['size'])})")
+            continue
+        n = found.cut.get(path)
+        lines.append(f"{name}/" + ("" if n is None or path in with_lines else f"  ({n:,} inside, not shown)" if n
+                                   else "  (not looked into)"))
+        inside.append(path)
+    while inside:
+        leave(inside.pop())
+    return lines
+
+
+def _matching(wd: Workdir, rel: str, pattern: str, depth: int | None) -> tuple[list[str], int, int]:
+    """The files that match a glob, at any depth unless one is given: (the first LIST_LINES, how many, of how many)."""
+    lines, hits, files = [], 0, 0
+    for seen in wd.folders(rel, None if depth is None else depth - 1):
+        for e in seen.files:
+            files += 1
+            path = walk.join(seen.path, e.name)
+            if not walk.matches(path, pattern):
+                continue
+            hits += 1
+            if hits <= LIST_LINES:
+                try:
+                    lines.append(f"{path}  ({_fmt_size(e.stat(follow_symlinks=False).st_size)})")
+                except OSError:
+                    hits -= 1
+    return lines, hits, files
+
+
 async def list_files(ctx: ToolContext, args: dict) -> ToolResult:
     wd = ctx.workdir
     base = wd.resolve(args.get("path") or ".")
     if not base.exists():
         return ToolResult(f"{args.get('path')} does not exist.", is_error=True)
-    depth = max(1, min(int(args.get("depth") or 3), 8))
-    pattern = args.get("pattern")
-    lines, count = [], 0
-    root_depth = len(base.relative_to(wd.root.resolve()).parts) if base != wd.root.resolve() else 0
-    for e in wd.tree(wd.rel(base)):
-        p = Path(e["path"])
-        if len(p.parts) - root_depth > depth:
-            continue
-        if pattern and not e["dir"] and not p.match(pattern):
-            continue
-        indent = "  " * (len(p.parts) - root_depth - 1)
-        lines.append(f"{indent}{p.name}/" if e["dir"] else f"{indent}{p.name}  ({_fmt_size(e['size'])})")
-        count += 1
-        if count >= 500:
-            lines.append("... (more entries not shown - narrow the path or pattern)")
-            break
-    head = f"Folder {wd.sandbox_path}/{wd.rel(base) if wd.rel(base) != '.' else ''}".rstrip("/")
+    rel = wd.rel(base)
+    if not base.is_dir():
+        return ToolResult(f"{rel} is a file ({_fmt_size(base.stat().st_size)}), not a folder.")
+    asked = max(1, min(int(args["depth"]), 20)) if args.get("depth") else None
+    head = f"Folder {wd.sandbox_path}/{rel if rel != '.' else ''}".rstrip("/")
+    pattern = str(args.get("pattern") or "").strip().removeprefix(wd.sandbox_path + "/")
+    if pattern:
+        lines, hits, files = await asyncio.to_thread(_matching, wd, rel, pattern, asked)
+        if not hits:
+            return ToolResult(f"{head}: no file matches {pattern} (of {files:,} files).")
+        more = f"\n... {hits - len(lines):,} more that match, not shown - narrow the path or the pattern" \
+            if hits > len(lines) else ""
+        return ToolResult(f"{head}, {hits:,} files that match {pattern}:\n" + "\n".join(lines) + more)
+    found = await asyncio.to_thread(wd.tree, rel, LIST_LINES, asked or 3)
+    lines = _tree_lines(found, wd.inside(base))
+    if found.cut:
+        lines.append("(Not everything is shown. For the rest: a path, a depth, or a pattern such as *.py.)")
     return ToolResult(head + ":\n" + ("\n".join(lines) if lines else "(empty)"))
 
 
@@ -142,7 +199,17 @@ async def read_file(ctx: ToolContext, args: dict) -> ToolResult:
     p = ctx.workdir.resolve(rel)
     if not p.is_file():
         return ToolResult(f"No such file: {rel}", is_error=True)
-    data = p.read_bytes()
+    known = p.suffix.lower() in IMAGE_EXT or p.suffix.lower() == ".pdf" or p.suffix.lower() in DOCUMENTS
+    size = p.stat().st_size
+    with open(p, "rb") as f:
+        start = f.read(8000)
+    if not known and not is_text(start):
+        return ToolResult(f"{rel} is a binary file ({_fmt_size(size)}, {mime_of(p.name)}). "
+                          "Use bash with a suitable tool to inspect it.", is_error=True)
+    if not known and size > MAX_READ_BYTES:
+        return ToolResult(f"{rel} is {_fmt_size(size)} of text - too big to read here. Use bash for the part you need "
+                          "(grep -n, sed -n '100,200p', head, tail).", is_error=True)
+    data = await asyncio.to_thread(p.read_bytes)
     ext = p.suffix.lower()
     if ext in IMAGE_EXT:
         up = chats.save_upload(data, p.name, mime_of(p.name))
@@ -157,9 +224,6 @@ async def read_file(ctx: ToolContext, args: dict) -> ToolResult:
     if doc is not None:
         text, cut = clip(doc[1], MAX_READ_CHARS)
         return ToolResult(f"{rel} ({doc[0]} text):\n{text}")
-    if not is_text(data):
-        return ToolResult(f"{rel} is a binary file ({_fmt_size(len(data))}, {mime_of(p.name)}). "
-                          "Use bash with a suitable tool to inspect it.", is_error=True)
     lines = data.decode("utf-8", "replace").splitlines()
     offset = max(1, int(args.get("offset") or 1))
     limit = max(1, min(int(args.get("limit") or MAX_READ_LINES), MAX_READ_LINES))
@@ -212,7 +276,7 @@ async def write_file(ctx: ToolContext, args: dict) -> ToolResult:
         if not p.is_file():
             return ToolResult(f"{rel} is a folder, not a file", is_error=True)
         data = p.read_bytes() + content.encode()
-        ctx.workdir.write(rel, data, "agent", "hub", f"agent added to {rel}")
+        await asyncio.to_thread(ctx.workdir.write, rel, data, "agent", "hub", f"agent added to {rel}")
         lines = data.count(b"\n") + 1
         return ToolResult(f"Added {len(content.encode())} bytes to {rel} (now {len(data)} bytes, {lines} lines).")
     if existed and key in in_parts and args.get("replace") is not True and p.is_file():
@@ -220,7 +284,7 @@ async def write_file(ctx: ToolContext, args: dict) -> ToolResult:
                           f"true - it would replace the {p.stat().st_size:,} bytes there with these "
                           f"{len(content.encode()):,}. If this is the next part, call write_file again with append: "
                           "true. To replace the whole file, call it with replace: true.", is_error=True)
-    ctx.workdir.write(rel, content, "agent", "hub", f"agent wrote {rel}")
+    await asyncio.to_thread(ctx.workdir.write, rel, content, "agent", "hub", f"agent wrote {rel}")
     return ToolResult(f"{'Overwrote' if existed else 'Created'} {rel} ({len(content.encode())} bytes, "
                       f"{content.count(chr(10)) + 1} lines).")
 
@@ -395,9 +459,67 @@ async def edit_file(ctx: ToolContext, args: dict) -> ToolResult:
     mark = copied_mark(new, text)
     if mark:
         return marked(mark, rel)
-    ctx.workdir.write(rel, updated.replace("\n", "\r\n") if crlf else updated, "agent", "hub", f"agent edited {rel}")
+    await asyncio.to_thread(ctx.workdir.write, rel, updated.replace("\n", "\r\n") if crlf else updated, "agent",
+                            "hub", f"agent edited {rel}")
     n = count if count and args.get("replace_all") else 1
     return ToolResult(f"Edited {rel}: replaced {n} occurrence(s), starting at line {line}.{how}")
+
+
+@dataclass
+class Found:
+    """What a search came to."""
+    hits: list[str] = field(default_factory=list)
+    searched: int = 0                          # text files looked through
+    files: int = 0                             # files there are
+    wanted: int = 0                            # of those, the ones the glob takes
+    big: list[str] = field(default_factory=list)
+    late: bool = False                         # it ran out of time
+
+
+def _search(wd: Workdir, base: Path, rx: re.Pattern, glob: str, limit: int) -> Found:
+    """Every text file from the folder `base` down, line by line, until `limit` lines match - or the one file, whatever
+    it is called."""
+    out = Found()
+    end = time.monotonic() + SEARCH_S
+
+    def look(path: str, size: int, data: Callable[[], bytes | None]) -> None:
+        if size > SEARCH_BYTES:
+            out.big.append(f"{path} ({_fmt_size(size)})")
+            return
+        text = data()
+        if text is None:
+            return
+        out.searched += 1
+        for i, line in enumerate(text.decode("utf-8", "replace").splitlines(), 1):
+            if rx.search(line):
+                out.hits.append(f"{path}:{i}: {line.strip()[:300]}")
+                if len(out.hits) >= limit:
+                    return
+
+    if not base.is_dir():
+        out.files = out.wanted = 1
+        with os.fdopen(wd.open_inside(wd.rel(base)), "rb") as f:
+            whole = f.read(SEARCH_BYTES + 1)
+            look(wd.rel(base), os.fstat(f.fileno()).st_size, lambda: whole if is_text(whole) else None)
+        return out
+    for seen in wd.folders(wd.rel(base)):
+        for e in seen.files:
+            path = walk.join(seen.path, e.name)
+            out.files += 1
+            if glob and not walk.matches(path, glob):
+                continue
+            out.wanted += 1
+            if time.monotonic() > end:
+                out.late = True
+                return out
+            try:
+                size = e.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+            look(path, size, lambda: walk.read(seen.fd, e.name, SEARCH_BYTES, is_text))
+            if len(out.hits) >= limit:
+                return out
+    return out
 
 
 async def search_files(ctx: ToolContext, args: dict) -> ToolResult:
@@ -406,41 +528,36 @@ async def search_files(ctx: ToolContext, args: dict) -> ToolResult:
         rx = re.compile(pattern, 0 if args.get("case_sensitive") else re.IGNORECASE)
     except re.error as exc:
         return ToolResult(f"Not a valid regular expression: {exc}", is_error=True)
-    glob = args.get("glob")
-    base = ctx.workdir.resolve(args.get("path") or ".")
+    wd = ctx.workdir
+    glob = str(args.get("glob") or "").strip().removeprefix(wd.sandbox_path + "/")
+    base = wd.resolve(args.get("path") or ".")
+    if not base.exists():
+        return ToolResult(f"{args.get('path')} does not exist.", is_error=True)
     limit = max(1, min(int(args.get("max_results") or 100), 500))
-    hits = []
-    for e in ctx.workdir.tree(ctx.workdir.rel(base)):
-        if e["dir"] or e["size"] > 5_000_000:
-            continue
-        if glob and not Path(e["path"]).match(glob):
-            continue
-        p = ctx.workdir.resolve(e["path"])
-        try:
-            data = p.read_bytes()
-        except OSError:
-            continue
-        if not is_text(data):
-            continue
-        for i, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
-            if rx.search(line):
-                hits.append(f"{e['path']}:{i}: {line.strip()[:300]}")
-                if len(hits) >= limit:
-                    break
-        if len(hits) >= limit:
-            break
-    if not hits:
-        return ToolResult(f"No matches for /{pattern}/.")
-    return ToolResult("\n".join(hits) + (f"\n(stopped at {limit} matches)" if len(hits) >= limit else ""))
+    found = await asyncio.to_thread(_search, wd, base, rx, glob, limit)
+    notes = []
+    if len(found.hits) >= limit:
+        notes.append(f"(stopped at {limit} matches)")
+    if found.late:
+        notes.append(f"(stopped after {SEARCH_S:.0f} s and {found.searched:,} files - there are more: narrow it with "
+                     "path or glob)")
+    if found.big:
+        notes.append("(not searched, too big - grep them in bash: " + ", ".join(found.big[:5])
+                     + (f" and {len(found.big) - 5:,} more" if len(found.big) > 5 else "") + ")")
+    if found.hits:
+        return ToolResult("\n".join(found.hits + notes))
+    if glob and not found.wanted:
+        return ToolResult(f"No file matches the glob {glob} (of {found.files:,} files), so nothing was searched.")
+    return ToolResult("\n".join([f"No matches for /{pattern}/ in {found.searched:,} text files.", *notes]))
 
 
 async def move_file(ctx: ToolContext, args: dict) -> ToolResult:
-    ctx.workdir.move(args.get("source") or "", args.get("destination") or "", "agent", "hub")
+    await asyncio.to_thread(ctx.workdir.move, args.get("source") or "", args.get("destination") or "", "agent", "hub")
     return ToolResult(f"Moved {args.get('source')} to {args.get('destination')}.")
 
 
 async def delete_file(ctx: ToolContext, args: dict) -> ToolResult:
-    ctx.workdir.delete(args.get("path") or "", "agent", "hub")
+    await asyncio.to_thread(ctx.workdir.delete, args.get("path") or "", "agent", "hub")
     extra = " It can be restored from the project's history." if ctx.workdir.project_id else ""
     return ToolResult(f"Deleted {args.get('path')}.{extra}")
 
@@ -448,7 +565,7 @@ async def delete_file(ctx: ToolContext, args: dict) -> ToolResult:
 register(Tool("list_files", "List the files in the working folder (the project, or this chat's folder), "
               "as an indented tree with sizes.",
               obj({"path": {"type": "string", "description": "Sub-folder (default: the whole folder)"},
-                   "pattern": {"type": "string", "description": "Glob for file names, e.g. *.py"},
+                   "pattern": {"type": "string", "description": "Glob, e.g. *.py: the files that match, at any depth"},
                    "depth": {"type": "integer", "description": "How many levels deep (default 3)"}}),
               list_files, read_only=True))
 register(Tool("read_file", "Read a file from the working folder. Text comes back with line numbers; "

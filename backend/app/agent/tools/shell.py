@@ -1,6 +1,7 @@
 """bash in the sandbox container."""
 from __future__ import annotations
 
+import asyncio
 import re
 
 import httpx
@@ -71,7 +72,7 @@ async def bash(ctx: ToolContext, args: dict) -> ToolResult:
         res = await sandbox_exec(ctx, cmd, cwd, timeout, offline=offline, end_leftovers=ctx.online_once)
     except SandboxError as exc:
         return ToolResult(str(exc), is_error=True)
-    wd.checkin("agent", "sandbox", f"bash: {cmd[:120]}")
+    await asyncio.to_thread(wd.checkin, "agent", "sandbox", f"bash: {cmd[:120]}")    # (an unpacked archive: seconds)
     limit = int(ctx.settings.get("agent", "tool_output_chars") or 12000)
     whole = bool(REFERENCE.match(cmd)) and res.get("exit_code") == 0
     if whole:

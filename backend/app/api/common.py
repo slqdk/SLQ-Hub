@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any, Coroutine
 
-from fastapi import Request
+from fastapi import Request, Response
 
 from ..gpu.scheduler import Ticket
 from ..state import Hub, get_hub
+from ..wire import utf8
+
+log = logging.getLogger("hub.api")
 
 
 @dataclass
@@ -47,17 +52,48 @@ async def acquire_llm(hub: Hub, who: Caller, model_id: str, label: str) -> Ticke
     return ticket
 
 
+async def _hung_up(request: Request) -> None:
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def answered(request: Request, work: Coroutine, stopped: Response) -> Any:
+    """What `work` answers, as long as the caller is there to hear it (0.132.1). One who hangs up before - an app's
+    timeout, a closed laptop - takes the work along: its place in the queue, or the answer half written, which would
+    otherwise hold the card for nobody. (A streamed answer needs none of this: Starlette stops one nobody reads.)
+    stopped: the answer when the owner presses Stop in the queue, in the API's own form."""
+    await request.body()                               # all of it, so that what comes after is the hang-up
+    task = asyncio.ensure_future(work)
+    gone = asyncio.ensure_future(_hung_up(request))
+    try:
+        await asyncio.wait({task, gone}, return_when=asyncio.FIRST_COMPLETED)
+        if not task.done():
+            log.info("%s: the caller hung up - its job is dropped", request.url.path)
+            return Response(status_code=499)           # (nobody reads it)
+        return stopped if task.cancelled() else task.result()
+    finally:
+        gone.cancel()
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})
+            if not task.cancelled():
+                task.exception()                       # (looked at, or asyncio logs it as never heard of)
+
+
+STOPPED = "stopped by the owner of the Hub"
+
+
 def iso_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def ndjson(obj: dict) -> bytes:
-    return (json.dumps(obj, ensure_ascii=False) + "\n").encode()
+    return utf8(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
 def sse(obj: dict, event: str | None = None) -> bytes:
     head = f"event: {event}\n" if event else ""
-    return (head + "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode()
+    return utf8(head + "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n")
 
 
 class Clock:

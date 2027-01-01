@@ -56,7 +56,7 @@ function makeHubFolder(folder: Folder): DesignFolder {
       if (!r.ok) throw new Error(r.status === 404 ? `there is no ${path} in the folder` : `${path}: HTTP ${r.status}`);
       return r.arrayBuffer();
     },
-    list: async () => (await api<TreeData>(`${base}/tree`)).entries.filter((e) => !e.dir)
+    list: async () => (await api<TreeData>(`${base}/tree`)).entries.filter((e) => !e.dir && !e.note)
       .map((e) => ({ path: e.path, modified: e.modified })),
     put: async (file, name, dir) => {
       const fd = new FormData();

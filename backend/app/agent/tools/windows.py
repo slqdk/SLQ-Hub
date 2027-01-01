@@ -2,6 +2,7 @@
 built if it is a project, clicked and typed into, and shown to the model in screenshots."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
@@ -156,7 +157,7 @@ async def windows_app(ctx: ToolContext, args: dict) -> ToolResult:
             shutil.rmtree(wd.resolve(out_rel), ignore_errors=True)
         except ValueError:
             pass
-    wd.checkin("agent", "sandbox", f"windows_app: {target[:120]}")
+    await asyncio.to_thread(wd.checkin, "agent", "sandbox", f"windows_app: {target[:120]}")
     text = _report(answer, len(images))
     if images and _sees(ctx):
         text += "\nThe screenshots are shown below; click coordinates are pixels in them."

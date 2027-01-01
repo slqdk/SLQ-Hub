@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import os
 import re
 import tempfile
@@ -115,18 +116,51 @@ def _safe(fn, *a, **kw):
         raise HTTPException(400, str(exc))
 
 
+async def _change(wd: store.Workdir, fn, *a, **kw):
+    """A change in the folder. In a project it is checked in after - the whole folder compared with the history - so it
+    runs beside the event loop (0.132.1). A chat's own folder has no history, and stays one step: Move to a project
+    counts on no change being under way when it takes the folder."""
+    if wd.project_id is None:
+        return _safe(fn, *a, **kw)
+    return await asyncio.to_thread(_safe, fn, *a, **kw)
+
+
+def _tree_json(wd: store.Workdir) -> tuple[bytes, str]:
+    found = wd.tree()
+    data = json.dumps({"root": wd.sandbox_path, "projectId": wd.project_id, "entries": found.entries,
+                       "cut": found.cut, "files": found.files}, separators=(",", ":"))
+    return data.encode(), hashlib.sha256(data.encode()).hexdigest()[:16]
+
+
 @router.get("/hub/api/folders/{kind}/{fid}/tree")
-async def tree(kind: str, fid: int, request: Request):
-    wd = workdir(get_hub(request), kind, fid)
-    return {"root": wd.sandbox_path, "projectId": wd.project_id, "entries": wd.tree()}
+async def tree(kind: str, fid: int, request: Request, have: str = ""):
+    """The folder's files (Workdir.tree), found and written beside the event loop. have: the `sig` of the list the page
+    has - when nothing has changed since, only {"same": true} goes back (the Files panel asks every few seconds)."""
+    data, sig = await asyncio.to_thread(_safe, _tree_json, workdir(get_hub(request), kind, fid))
+    if have == sig:
+        return {"same": True, "sig": sig}
+    return Response(b'{"sig":"' + sig.encode() + b'",' + data[1:], media_type="application/json")
 
 
 @router.get("/hub/api/folders/{kind}/{fid}/file")
 async def read_file(kind: str, fid: int, path: str, request: Request):
+    """A text file's text; of anything else only what it is (a video's bytes are not read to say that it is one).
+    Text over TEXT_LIMIT is not binary, but too big to show."""
     wd = workdir(get_hub(request), kind, fid)
-    data = _safe(wd.read_bytes, path)
-    text = data.decode("utf-8", "replace") if len(data) <= store.TEXT_LIMIT and store.is_text(data) else None
-    return {"path": path, "size": len(data), "mime": store.mime_of(path), "text": text, "binary": text is None}
+    size, data = await asyncio.to_thread(_safe, wd.read_start, path, store.TEXT_LIMIT + 1)
+    is_text = store.is_text(data)
+    text = data.decode("utf-8", "replace") if is_text and size <= store.TEXT_LIMIT else None
+    return {"path": path, "size": size, "mime": store.mime_of(path), "text": text, "binary": not is_text}
+
+
+def _harmless(mime: str) -> dict[str, str]:
+    """The headers a file of a folder is sent with: the browser takes it for what it is called, and a page the
+    assistant - or a stranger's ZIP - put there does not run as the Hub, with the owner's sign-in. The PDF viewer does
+    not work in a sandbox."""
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if mime != "application/pdf":
+        headers["Content-Security-Policy"] = "sandbox"
+    return headers
 
 
 @router.get("/hub/api/folders/{kind}/{fid}/raw")
@@ -136,10 +170,7 @@ async def raw_file(kind: str, fid: int, path: str, request: Request, download: b
     if not p.is_file():
         raise HTTPException(404, "No such file.")
     mime = store.mime_of(path)
-    headers = {"X-Content-Type-Options": "nosniff"}
-    if mime != "application/pdf":       # a page made in the folder must not run as the Hub; the PDF viewer needs it off
-        headers["Content-Security-Policy"] = "sandbox"
-    return FileResponse(p, media_type=mime, filename=p.name if download else None, headers=headers)
+    return FileResponse(p, media_type=mime, filename=p.name if download else None, headers=_harmless(mime))
 
 
 # ---------------------------------------------------------------- a folder as a site (0.117.0)
@@ -294,14 +325,14 @@ class FileWrite(BaseModel):
 @router.put("/hub/api/folders/{kind}/{fid}/file")
 async def write_file(kind: str, fid: int, body: FileWrite, request: Request):
     wd = workdir(get_hub(request), kind, fid)
-    _safe(wd.write, body.path, body.text, "user", "web", f"edited {body.path}")
+    await _change(wd, wd.write, body.path, body.text, "user", "web", f"edited {body.path}")
     return {"ok": True, "head": syncstore.head(wd.project_id) if wd.project_id else None}
 
 
 @router.delete("/hub/api/folders/{kind}/{fid}/file")
 async def delete_file(kind: str, fid: int, path: str, request: Request):
     wd = workdir(get_hub(request), kind, fid)
-    _safe(wd.delete, path, "user", "web")
+    await _change(wd, wd.delete, path, "user", "web")
     return {"ok": True}
 
 
@@ -313,7 +344,7 @@ class MoveIn(BaseModel):
 @router.post("/hub/api/folders/{kind}/{fid}/move")
 async def move_file(kind: str, fid: int, body: MoveIn, request: Request):
     wd = workdir(get_hub(request), kind, fid)
-    _safe(wd.move, body.src, body.dst, "user", "web")
+    await _change(wd, wd.move, body.src, body.dst, "user", "web")
     return {"ok": True}
 
 
@@ -342,7 +373,7 @@ async def upload(kind: str, fid: int, request: Request, files: list[UploadFile] 
         p = _safe(wd.resolve, rel)
         _safe(store.safe_write, wd.root, p, data)
         saved.append(wd.rel(p))
-    wd.checkin("user", "web", f"uploaded {', '.join(saved)[:200]}")
+    await _change(wd, wd.checkin, "user", "web", f"uploaded {', '.join(saved)[:200]}")
     return {"saved": saved}
 
 
@@ -366,7 +397,8 @@ async def rev_file(pid: int, path: str, rev: int):
     data = _safe(syncstore.blob, pid, sha)
     if store.is_text(data):
         return {"path": path, "rev": rev, "text": data.decode("utf-8", "replace")}
-    return Response(data, media_type=store.mime_of(path))
+    mime = store.mime_of(path)                    # an .html that is not all text opened by its link ran as the owner
+    return Response(data, media_type=mime, headers=_harmless(mime))          # (0.132.1)
 
 
 class RestoreIn(BaseModel):
@@ -382,5 +414,5 @@ async def restore(pid: int, body: RestoreIn, request: Request):
     if not sha:
         raise HTTPException(404, "The file did not exist at that revision.")
     data = _safe(syncstore.blob, pid, sha)
-    _safe(wd.write, body.path, data, "user", "web", f"restored {body.path} from r{body.rev}")
+    await _change(wd, wd.write, body.path, data, "user", "web", f"restored {body.path} from r{body.rev}")
     return {"ok": True, "head": syncstore.head(pid)}

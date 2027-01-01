@@ -13,33 +13,23 @@ that went in 0.84.0 - a project's folder reaches a PC through its repository now
 """
 from __future__ import annotations
 
-import fnmatch
 import hashlib
+import logging
 import os
 import threading
 from pathlib import Path, PurePosixPath
+from typing import Iterator
 
 from .. import db
-from . import blobs
+from . import blobs, walk
+from .walk import IGNORE_DIRS, IGNORE_GLOBS, ignored  # noqa: F401 - what sync leaves out; others ask for it here
 
+log = logging.getLogger("hub.projects")
 MAX_FILE_BYTES = 25 * 1024 * 1024
-
-IGNORE_DIRS = {".git", ".svn", ".hg", ".slqsync", "__pycache__", "node_modules", ".venv", "venv",
-               ".pytest_cache", ".mypy_cache", ".idea", ".vs", ".hub"}
-IGNORE_GLOBS = ["*.tmp", "*.bak", "*.orig", "*.swp", "*.slqconflict*", "*.slqsync-tmp", "thumbs.db",
-                "desktop.ini", ".ds_store", "~$*", "*.pyc", "*.hub-tmp"]
 
 
 class SyncError(ValueError):
     """Something the client can fix - shown as it is."""
-
-
-def ignored(rel: str) -> bool:
-    parts = PurePosixPath(rel).parts
-    if any(p.lower() in IGNORE_DIRS for p in parts[:-1]):
-        return True
-    name = parts[-1].lower() if parts else ""
-    return any(fnmatch.fnmatch(name, g) for g in IGNORE_GLOBS)
 
 
 def clean_path(rel: str) -> str:
@@ -62,43 +52,18 @@ def lock(pid: int) -> threading.Lock:
         return _locks.setdefault(pid, threading.Lock())
 
 
-def file_sha(p: Path) -> str | None:
-    try:
-        st = p.stat()
-    except OSError:
-        return None
-    key = str(p)
-    hit = _sha_cache.get(key)
-    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-        return hit[2]
-    try:
-        sha = hashlib.sha256(p.read_bytes()).hexdigest()
-    except OSError:
-        return None
-    _sha_cache[key] = (st.st_mtime_ns, st.st_size, sha)
-    return sha
-
-
-def scan(workdir: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
-    if not workdir.is_dir():
-        return out
-    for root, dirs, files in os.walk(workdir):
-        dirs[:] = [d for d in dirs if d.lower() not in IGNORE_DIRS]
-        for f in files:
-            p = Path(root) / f
-            rel = p.relative_to(workdir).as_posix()
-            if ignored(rel):
-                continue
+def _kept(top: int) -> Iterator[tuple[str, int, str, os.stat_result]]:
+    """The files of an open folder the history keeps, as they are now: (path, its own folder open for reading, name,
+    stat). Not a link - one to a file of the Hub's would put that file's text into the history - and not a name that is
+    not UTF-8, which the database cannot hold (one such file ended every write of the project in an error)."""
+    for seen in walk.walk(top):
+        for e in seen.files:
             try:
-                if not p.is_file() or p.stat().st_size > MAX_FILE_BYTES:
-                    continue
+                st = e.stat(follow_symlinks=False)
             except OSError:
                 continue
-            sha = file_sha(p)
-            if sha:
-                out[rel] = sha
-    return out
+            if st.st_size <= MAX_FILE_BYTES:
+                yield walk.join(seen.path, e.name), seen.fd, e.name, st
 
 
 # ---------------------------------------------------------------- reading
@@ -182,12 +147,35 @@ def _record(con, pid: int, changes: dict[str, str | None], author: str, origin: 
 
 
 def _snapshot_locked(pid: int, workdir: Path, author: str, origin: str, message: str) -> int | None:
-    now = scan(workdir)
     before = manifest(pid)
+    now: set[str] = set()
     changes: dict[str, str | None] = {}
-    for path, sha in now.items():
-        if before.get(path) != sha:
-            changes[path] = blobs.store((workdir / path).read_bytes())
+    try:
+        top = os.open(workdir, walk.DIR_FLAGS)
+    except FileNotFoundError:
+        top = None                                       # the whole folder is gone: so is every file in it
+    except OSError as exc:
+        log.warning("project %s: its folder is not one now (%s) - nothing checked in", pid, exc)
+        return None
+    try:
+        for path, fd, name, st in _kept(top) if top is not None else ():
+            key = f"{workdir}/{path}"
+            hit = _sha_cache.get(key)
+            sha = hit[2] if hit and hit[:2] == (st.st_mtime_ns, st.st_size) else None
+            if sha is None or (before.get(path) != sha and not blobs.exists(sha)):
+                data = walk.read(fd, name, MAX_FILE_BYTES + 1)
+                if data is None or len(data) > MAX_FILE_BYTES:   # gone since it was listed, or too big by now
+                    continue
+                sha = hashlib.sha256(data).hexdigest()
+                if before.get(path) != sha:
+                    blobs.store(data)
+                _sha_cache[key] = (st.st_mtime_ns, st.st_size, sha)
+            now.add(path)
+            if before.get(path) != sha:
+                changes[path] = sha
+    finally:
+        if top is not None:
+            os.close(top)
     for path in before:
         if path not in now:
             changes[path] = None

@@ -20,7 +20,7 @@ from ..llm.client import LlmError
 from ..llm.messages import from_ollama, image_part, ollama_format
 from ..llm.stream import Accumulator, parse_arguments
 from ..usage import note_tokens
-from .common import Clock, acquire_llm, caller, hub_of, iso_now, ndjson, resolve_model
+from .common import STOPPED, Clock, acquire_llm, answered, caller, hub_of, iso_now, ndjson, resolve_model
 
 router = APIRouter()
 OLLAMA_VERSION = "0.13.5"
@@ -285,7 +285,7 @@ async def chat(request: Request):
         messages = from_ollama(body.get("messages") or [])
     except ValueError as exc:
         return _err(400, str(exc))
-    return await _generate(request, body, messages, "chat")
+    return await answered(request, _generate(request, body, messages, "chat"), _err(503, STOPPED))
 
 
 @router.post("/api/generate")
@@ -308,7 +308,7 @@ async def generate(request: Request):
         messages.append({"role": "user", "content": [*parts, {"type": "text", "text": prompt}]})
     else:
         messages.append({"role": "user", "content": prompt})
-    return await _generate(request, body, messages, "generate")
+    return await answered(request, _generate(request, body, messages, "generate"), _err(503, STOPPED))
 
 
 async def _embed(request: Request, texts: list[str], name: str):

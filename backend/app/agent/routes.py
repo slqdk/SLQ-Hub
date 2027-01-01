@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from .. import auth, db
 from ..state import get_hub
+from ..wire import attachment
 from .tools import REGISTRY
 
 router = APIRouter(prefix="/hub/api")
@@ -134,7 +135,7 @@ async def delete_skill(ref: str, request: Request):
 
 def _zip_response(name: str, data: bytes) -> Response:
     return Response(data, media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})
+                    headers={"Content-Disposition": attachment(f"{name}.zip")})
 
 
 @router.get("/skills/zip")

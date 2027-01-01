@@ -13,6 +13,7 @@ from . import auth
 from .chats import store as chats
 from .projects import blobs
 from .state import get_hub
+from .wire import attachment
 
 router = APIRouter()
 INLINE = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "application/pdf",
@@ -50,6 +51,5 @@ async def blob(sha: str, request: Request, exp: int = 0, sig: str = "", download
     if mime != "application/pdf":
         headers["Content-Security-Policy"] = "sandbox"
     if download or mime not in INLINE:
-        name = (meta.get("filename") or sha).replace('"', "")
-        headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        headers["Content-Disposition"] = attachment(meta.get("filename") or sha)
     return Response(blobs.read(sha), media_type=mime, headers=headers)

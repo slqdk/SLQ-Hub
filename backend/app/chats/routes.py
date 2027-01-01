@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from ..projects import store as projects
 from ..state import get_hub
+from ..wire import attachment, utf8
 from . import store
 
 log = logging.getLogger("hub.chats")
@@ -210,12 +211,12 @@ async def export_chat(chat_id: int, request: Request, format: str = "zip"):
     hub = get_hub(request)
     if format == "md":
         return Response(export.markdown(chat, hub.env.version), media_type="text/markdown; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{export.filename(chat, "md")}"'})
+                        headers={"Content-Disposition": attachment(export.filename(chat, "md"))})
     if format != "zip":
         raise HTTPException(400, "format is md or zip")
     data = await export.bundle(hub, _agent(request), chat)
     return Response(data, media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{export.filename(chat, "zip")}"'})
+                    headers={"Content-Disposition": attachment(export.filename(chat, "zip"))})
 
 
 @router.delete("/chats/{chat_id}")
@@ -613,8 +614,7 @@ async def run_events(run_id: str, request: Request, after: int = 0,
             if ev["type"] == "ping":
                 yield ": ping\n\n"
                 continue
-            # (as bytes: a lone surrogate - half an emoji in a call's arguments - as "?", not a broken stream)
-            yield f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8", "replace")
+            yield utf8(f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n")
         yield "event: end\ndata: {}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream",

@@ -616,6 +616,25 @@ still applies. The 403 names the address the Hub saw (`client_ip`,
 **CORS.** Coagent may be a static page calling from the browser. Allowed
 origins are a list in Settings.
 
+**A caller that hangs up** (0.132.1, `api/common.answered`). A streamed answer
+stops when nobody reads it. A whole one is waited for by a handler that hears
+nothing of the connection: the job kept its place, and up to
+`queue.max_wait_s` later the card wrote an answer for nobody - twice, when the
+app had asked again. Now the work runs beside a look at the connection, and is
+cancelled when it closes: the place in the queue, or the request to the model
+(llama-server stops when its client is gone) or to ComfyUI. All three formats,
+pictures, and an app's question (`/hub/api/device/ask`, where two a person had
+given up on kept her out). Stopped in the queue drawer, the caller gets a 503
+that says so; before, its connection was cut.
+
+**Any text** (0.132.1, `app/wire.py`). JSON can hold half a surrogate pair -
+half an emoji in a tool call's arguments, a file's name that is not UTF-8 - and
+UTF-8 cannot: one made the answer it was in fail. In a person's event stream
+that meant her browser connected again and again. The app's JSON answers and its
+streams write it as "?"; a file's name in a download's header goes as
+`filename*=UTF-8''...`, since the plain form takes Latin-1 alone (an en dash or
+a euro sign was a 500).
+
 **Ollama specifics** that FamilyLog relies on:
 
 - `images` (base64) on messages.
@@ -2265,6 +2284,12 @@ it was: linked to a repository, all of it goes there, the assistant's notes
 and pictures too (Settings says so). Søren, 2026-10-28: "chat relatede filer
 bliver blandet med twincat project filer".
 
+Whatever a folder or the history holds is sent with `nosniff` and, but for
+PDFs, `Content-Security-Policy: sandbox` (`routes._harmless`): opened by its
+link it is a page without scripts and without the Hub's origin. The history's
+route lacked both until 0.132.1, and a page there ran as the owner. Scripts run
+only through the signed site link (0.117.0), as nobody.
+
 The UI gets a file tree with preview and editor, and the revision list with
 restore. Each row of the tree says when the file last
 changed (0.33.0, Søren: the clock today, the day this year, the month before;
@@ -2386,6 +2411,48 @@ themselves (the chat's title in the commit, no git tools offered, the prompt),
 waiting while a chat works, unlink and delete, a changed server, a person
 refused, SLQ Sync's 410, and step 4 alone (no link followed, a changed file
 left, the mode kept). Mutation-checked (see HANDOFF).
+
+**Looking through a folder** (0.132.1, `backend/app/projects/walk.py`). The
+Files panel, `list_files`, `search_files`, the history, the ZIP, what a turn
+made and what a person's turn sends back all go through one walk. The check of
+2026-12-25 found four faults in the ways each had of its own: a `.venv`'s link
+to `/usr/bin/python3` ended the list in an error; past 2,000 entries the rest
+was missing without a word (`src/` behind 2,100 pictures in `assets/`, and "No
+matches" for a word in it); every ignored folder was gone through and left out
+afterwards, on the event loop (20,000 files in node_modules: 2.5 s at each
+look, every 6 s, with everybody waiting); and a check-in did the same after
+every write (1.2 s for 20,000 files of the project's own).
+- *Ignored folders are not opened* (`IGNORE_DIRS`: .git, node_modules, .venv,
+  .hub, ...), nor is a file or link of such a name.
+- *No link is followed.* The sandbox writes the folder with the Hub's uid and
+  may put a link anywhere in it, between two looks too: each folder is opened
+  from the top one down with `O_NOFOLLOW`, and a file is read through its
+  folder's descriptor. The history used to take a linked file's text in.
+  The panel and `list_files` name a link and where it points.
+- *The upper folders first*, one open at a time, at most 64 deep. What ends a
+  walk early (no descriptors left, a disk error) is an error, not a shorter
+  list: the history must not take half a folder for deleted files.
+- *A list has room for so many* - 10,000 entries in the panel (`TREE_LIMIT`),
+  500 lines for the model. Folders come first, and the files share the rest
+  evenly (`_share`): the small folders whole, the big ones cut, each with how
+  many are left out (`Listing.cut`). The model reads "... 1,600 more here, not
+  shown", and "(34 inside, not shown)" on a folder below the depth it asked
+  for.
+- *A name that is not UTF-8* cannot be in the database, in JSON or in a URL: it
+  is shown with the odd letters as U+FFFD and what to do, goes into the ZIP
+  under that name, and stays out of the history - one such file used to end
+  every later write of the project in an error.
+- *Beside the event loop*: the list, the check-ins after a write in a project,
+  the search. A chat's own folder has no history, and its writes stay one step,
+  which Move to a project counts on.
+- The panel asks every 6 s, later when a look takes long and not while the page
+  is hidden; it sends the `sig` of the list it has, and gets "the same" back
+  (38 bytes instead of 720 KB for 10,000 files).
+- *`search_files`* goes through every text file, 20 s at most, and says what it
+  left out: files over 5 MB by name, a glob that fits no file, how many files
+  "No matches" stands for. Globs work as people write them (`**/*.py` at the top
+  too, `*.{ts,tsx}`, `src/`; `walk.matches`); pathlib's own match did not. A
+  pattern in `list_files` finds files at any depth.
 
 **Download as ZIP** (0.29.0; Søren, chat 79: a browser game is four files and
 a data folder, downloaded one by one). `GET /hub/api/folders/{kind}/{id}/zip`

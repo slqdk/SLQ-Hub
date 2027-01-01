@@ -18,7 +18,7 @@ from ..llm import payload as P
 from ..llm.client import LlmError
 from ..llm.messages import normalise_openai
 from ..usage import note_tokens
-from .common import Caller, acquire_llm, caller, hub_of, resolve_model, sse
+from .common import STOPPED, Caller, acquire_llm, answered, caller, hub_of, resolve_model, sse
 
 router = APIRouter()
 
@@ -83,7 +83,12 @@ async def chat_completions(request: Request):
     except ValueError:
         return _err(400, "the body must be JSON")
     who = caller(request)
-    return await complete(hub_of(request), body, who, f"{who.owner}: /v1/chat/completions")
+    return await answered(request, complete(hub_of(request), body, who, f"{who.owner}: /v1/chat/completions"),
+                          stopped())
+
+
+def stopped() -> JSONResponse:
+    return _err(503, STOPPED, "server_error", "stopped")
 
 
 async def complete(hub, body: dict, who: Caller, label: str):
@@ -175,7 +180,7 @@ async def images_generations(request: Request):
     pipeline = hub.extras.get("images")
     if pipeline is None:
         return _err(501, "image generation is not available on this Hub")
-    return await pipeline.api_generate(request)
+    return await answered(request, pipeline.api_generate(request), stopped())
 
 
 @router.post("/v1/images/edits")
@@ -184,5 +189,5 @@ async def images_edits(request: Request):
     pipeline = hub.extras.get("images")
     if pipeline is None:
         return _err(501, "image editing is not available on this Hub")
-    return await pipeline.api_edit(request)
+    return await answered(request, pipeline.api_edit(request), stopped())
 

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.132.1 - 2027-01-01
+
+Fixes from the full check of 2026-12-25.
+
+- A page in a project's history can no longer act as you. An .html file that
+  was not pure text, opened by its link, ran its scripts with your sign-in -
+  in the check one made itself an API key and read the settings.
+- The Files panel works in a project with a `.venv` (its list ended in an
+  error), and does not hold the whole Hub up in one with `node_modules`:
+  folders like those are no longer looked into at all. 20,000 files there
+  took 1.7 s at every look, now a hundredth of a second.
+- A folder with thousands of files no longer hides the others. The panel,
+  and the assistant's file list and search, stopped after 2,000 files
+  without a word, so a search could say "No matches" for a word that was
+  there. The list now has room for 10,000, leaves files out of the biggest
+  folders only, and says how many; a search goes through every text file,
+  and says what it did not search.
+- A file whose name is not proper text (an archive from an old Windows), or a
+  link to a file elsewhere, no longer breaks the list or the project's
+  history. Both are shown, with what is wrong; links are not followed.
+- Attachments with a dash, a euro sign or an emoji in their name can be
+  downloaded again.
+- A family member's answer no longer hangs when the assistant wrote half an
+  emoji into a page or a file; a chat opens whatever its files are called.
+- An app that gives up on an answer (FamilyLog, a phone) leaves the queue at
+  once, and an answer already being written for it stops. Before, the card
+  wrote it for nobody, up to half an hour later.
+- Files: a text file over 2 MB is called that, not "a binary file", and a big
+  film or archive is no longer read whole to say what it is.
+
 ## 0.132.0 - 2026-12-28
 
 - SLQ Tools, the Android app, has the Hub's chat: sign in with your own

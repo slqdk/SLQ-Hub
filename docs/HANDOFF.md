@@ -4,7 +4,20 @@ The state of SLQ Hub for whoever works on it next (a person or Claude).
 Read `docs/DESIGN.md` for the decisions; this file says what exists, what
 has been checked, and - honestly - what has not.
 
-## Next session - start here (written 2026-12-28, at 0.132.0)
+## Next session - start here (written 2027-01-01, at 0.132.1)
+
+**0.132.1 (2027-01-01): the check's first seven faults - pushed, not yet installed.** The full check of 2026-12-25 (on
+0.131.1, in the project doc `claude/check-0.131.1.md`) listed nine things to fix first; 1-7 are fixed here, each
+reproduced before and tested after (DESIGN §7 "Looking through a folder", §5 "A caller that hangs up" and "Any text"):
+(1) `rev-file` sent an .html with a NUL in it as a page with the owner's origin - now `routes._harmless`, tried again in
+Chrome (no script ran, no key was made); (2-4) one link-safe walk (`projects/walk.py`) under the Files panel,
+list_files, search_files, the history, the ZIP and a turn's files: a .venv, 2,100 files in one folder, node_modules
+(20,000 files: 1.69 s -> 0.01 s here), a check-in of 22,000 files (1.2 s -> 0.15 s) and off the event loop; (5) download
+names as `filename*`; (6) half an emoji in a person's stream and result - and in any JSON answer (`app/wire.py`); (7) a
+caller that hangs up takes its job along, for all three API formats, pictures and `/hub/api/device/ask`, tried against a
+real uvicorn (`test_hang_up.py`). Found on the way and fixed: the history read through links, and one file name that is
+not UTF-8 ended every later write of its project. **Not verified on the VM**: that llama-server and ComfyUI stop at once
+when the Hub drops a request that is not streamed (the fakes do), and that a proxy in between passes the hang-up on.
 
 **0.132.0 (2026-12-28): the chat in SLQ Tools - the owner's device turns, and one question with a sign-in - not yet
 installed.** SLQ Tools (Søren's Android app, its own code, not in this repo) got the Hub's chat, its chats kept on the

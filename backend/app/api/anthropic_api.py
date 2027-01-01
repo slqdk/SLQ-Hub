@@ -16,7 +16,7 @@ from ..llm.client import LlmError
 from ..llm.messages import anthropic_tool_choice, anthropic_tools, from_anthropic, normalise_openai
 from ..llm.stream import Accumulator, parse_arguments
 from ..usage import note_tokens
-from .common import acquire_llm, caller, hub_of, resolve_model, sse
+from .common import STOPPED, acquire_llm, answered, caller, hub_of, resolve_model, sse
 
 router = APIRouter()
 
@@ -75,6 +75,10 @@ async def _prepare(request: Request):
 
 @router.post("/v1/messages")
 async def messages(request: Request):
+    return await answered(request, _messages(request), _err(503, STOPPED, "api_error"))
+
+
+async def _messages(request: Request):
     prepared, error = await _prepare(request)
     if error:
         return error

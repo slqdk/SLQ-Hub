@@ -17,6 +17,7 @@ from .downloads import Downloads
 from .gate import Gate
 from .uploads import Uploads
 from .state import Hub, Transports, build_hub
+from .wire import Json
 
 log = logging.getLogger("hub")
 
@@ -78,7 +79,7 @@ def create_app(env: Env | None = None, transports: Transports | None = None, sta
     # opentelemetry-api 1.46.0 (2026-12-04) broke every request through it - "get_logger() takes 1 positional
     # argument" - so 0.120.0 did not start on the VM (0.120.1). TELEMETRY_OFF is checked by a test.
     app = FastAPI(title="SLQ Hub", version=env.version, lifespan=lifespan, docs_url=None, redoc_url=None,
-                  openapi_url=None, telemetry=TELEMETRY_OFF)
+                  openapi_url=None, telemetry=TELEMETRY_OFF, default_response_class=Json)
     app.state.hub = hub
 
     from .ui import (auth_routes, help_routes, people_routes, system_routes, update_routes, upload_routes,

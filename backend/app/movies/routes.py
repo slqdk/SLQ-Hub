@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from ..state import get_hub
 from ..audio.clips import MAX_UPLOAD as MAX_VOICE_UPLOAD
+from ..wire import attachment
 from .common import ACTOR, PICTURE_MAX, as_actor
 from .studio import MovieError
 
@@ -415,7 +416,7 @@ async def export_episode(sid: str, eid: str, request: Request, full: bool = Fals
     except MovieError as exc:
         _fail(exc)
     return Response(data, media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    headers={"Content-Disposition": attachment(name)})
 
 
 # The cast's and the sets' routes last: "/{sid}/{kind}" would also take "/{sid}/episodes".

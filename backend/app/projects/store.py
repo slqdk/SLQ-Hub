@@ -21,11 +21,12 @@ import shutil
 import stat
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterator
 
 from .. import db
-from . import syncstore
+from . import syncstore, walk
 
 log = logging.getLogger("hub.projects")
 
@@ -197,6 +198,53 @@ def project_workdir(workspace: Path, pid: int, sandbox_root: str = "/workspace",
     return Workdir(project_dir(workspace, pid), pid, workspace, sandbox_root, sync_folder(project))
 
 
+TREE_LIMIT = 10_000                      # entries the Files panel gets
+WALK_LIMIT = 200_000                     # entries looked at for one list
+
+
+@dataclass
+class Listing:
+    """What is in a folder (Workdir.tree)."""
+    entries: list[dict] = field(default_factory=list)      # {path, dir, size, modified}: a folder, then what is in it,
+    #                                                        by name; a `note` on what the Hub does not open (a link)
+    cut: dict[str, int] = field(default_factory=dict)      # a folder ("" the one listed) -> how many more are right
+    #                                                        in it than are listed; 0: not looked into
+    files: int = 0                                         # the files there are, the ones not listed too
+
+
+def _entry(seen: "walk.Seen", e: os.DirEntry, folder: bool = False) -> dict | None:
+    """A thing in a folder as the list has it; None when it is gone since."""
+    try:
+        st = e.stat(follow_symlinks=False)
+        d = {"path": walk.join(seen.path, e.name), "dir": folder, "size": 0 if folder else st.st_size,
+             "modified": int(st.st_mtime)}
+        if e.is_symlink():
+            d.update(size=0, note="a link to " + walk.shown(os.readlink(e.name, dir_fd=seen.fd)))
+        elif not walk.is_utf8(e.name):
+            d.update(path=walk.join(seen.path, walk.shown(e.name)),
+                     note="its name is not UTF-8 text: rename it, and the Hub can open it")
+        return d
+    except OSError:
+        return None
+
+
+def _share(counts: list[int], room: int) -> list[int]:
+    """How many files each folder lists when together they may list `room`: a small folder all of its files, the big
+    ones the same number each - and one more in the first of them, until the room is used."""
+    left = sorted(counts)
+    while left and left[0] * len(left) <= room:
+        room -= left.pop(0)
+    if not left:
+        return counts
+    each, over = divmod(room, len(left))
+    out = []
+    for n in counts:
+        more = 1 if n > each and over else 0
+        over -= more
+        out.append(min(n, each + more))
+    return out
+
+
 @dataclass
 class Workdir:
     """A folder the UI or the agent works in, with every path kept inside it.
@@ -262,26 +310,48 @@ class Workdir:
         base = Path(os.path.commonpath([str(p if p == root else p.parent) for p in picked]))
         out: dict[str, tuple[str, int]] = {}
 
-        def add(f: Path) -> None:
-            try:
-                st = f.lstat()
-            except OSError:
-                return
+        def add(rel: str, st: os.stat_result) -> None:
             if stat.S_ISREG(st.st_mode):
-                out.setdefault(f.relative_to(base).as_posix(), (f.relative_to(root).as_posix(), st.st_size))
+                out.setdefault(walk.shown((root / rel).relative_to(base).as_posix()), (rel, st.st_size))
 
         for p in picked:
             if not p.is_dir():
-                add(p)
+                try:
+                    add(self.rel(p), p.lstat())
+                except OSError:
+                    pass
                 continue
-            for dirpath, dirnames, filenames in os.walk(p):
-                here = Path(dirpath)
-                dirnames[:] = sorted(d for d in dirnames
-                                     if d.lower() not in syncstore.IGNORE_DIRS and not (here / d).is_symlink())
-                for name in sorted(filenames):
-                    if not syncstore.ignored((here / name).relative_to(root).as_posix()):
-                        add(here / name)
+            for seen in self.folders(self.rel(p)):
+                for e in (*seen.files, *seen.odd):                # a name that is not UTF-8: readable in the ZIP
+                    try:
+                        add(walk.join(seen.path, e.name), e.stat(follow_symlinks=False))
+                    except OSError:
+                        continue
         return sorted(((rel, name, size) for name, (rel, size) in out.items()), key=lambda x: x[1])
+
+    def open_top(self) -> int:
+        """The folder itself, opened from the workspace down without following a link: it is not taken on trust
+        either - sandboxed code could have put a link in its place. OSError when it is one, or gone."""
+        ws = os.open(self.workspace.resolve(), os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            return walk.open_dir(ws, self.root.relative_to(self.workspace).as_posix())
+        finally:
+            os.close(ws)
+
+    def folders(self, rel: str = ".", depth: int | None = None) -> Iterator["walk.Seen"]:
+        """The folder at `rel` and every one in it, the upper ones first, each open while it is at hand - without
+        what sync leaves out, and through no link (walk.py)."""
+        base = self.resolve(rel)
+        top = self.open_top()
+        try:
+            yield from walk.walk(top, self.inside(base), depth)
+        finally:
+            os.close(top)
+
+    def inside(self, p: Path) -> str:
+        """rel(), but "" for the folder itself: what a path in it goes after."""
+        r = self.rel(p)
+        return "" if r == "." else r
 
     def open_inside(self, rel: str) -> int:
         """A file of the folder opened for reading without following a link anywhere on its way - not even one that
@@ -291,15 +361,13 @@ class Workdir:
         parts = [p for p in rel.split("/") if p not in ("", ".")]
         if not parts or ".." in parts:
             raise ValueError(f"{rel}: not a path inside the folder")
-        ws = self.workspace.resolve()
-        parts = list(self.root.relative_to(self.workspace).parts) + parts      # the folder itself is not taken on trust
-        fd = os.open(ws, os.O_RDONLY | os.O_DIRECTORY)
+        top = self.open_top()
         try:
-            for part in parts[:-1]:
-                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-                os.close(fd)
-                fd = nxt
-            f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            fd = walk.open_dir(top, "/".join(parts[:-1]))
+        finally:
+            os.close(top)
+        try:
+            f = os.open(parts[-1], walk.FILE_FLAGS, dir_fd=fd)
         finally:
             os.close(fd)
         if not stat.S_ISREG(os.fstat(f).st_mode):
@@ -307,30 +375,64 @@ class Workdir:
             raise OSError(errno.EINVAL, f"{rel}: not a regular file")
         return f
 
-    def tree(self, rel: str = ".", max_entries: int = 2000) -> list[dict]:
+    def tree(self, rel: str = ".", limit: int | None = None, depth: int | None = None) -> "Listing":
+        """What is in the folder from `rel` down: the Files panel's list, and list_files'. At most `limit` entries:
+        folders come first, the upper ones before the ones in them, and the files share the rest evenly, so that one
+        folder of thousands does not take the place of every other folder's files. What is not listed is counted in
+        `cut`. depth: how many levels to list (of the folders at the last one, only how much is in them)."""
+        limit = TREE_LIMIT if limit is None else limit
+        found = Listing()
         base = self.resolve(rel)
-        out: list[dict] = []
         if not base.is_dir():
-            return out
-        for p in sorted(base.rglob("*")):
-            r = self.rel(p)
-            if syncstore.ignored(r) or any(part in syncstore.IGNORE_DIRS for part in Path(r).parts):
-                continue
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            out.append({"path": r, "dir": p.is_dir(), "size": st.st_size if p.is_file() else 0,
-                        "modified": int(st.st_mtime)})
-            if len(out) >= max_entries:
+            return found
+        start = self.inside(base)
+        folders: dict[str, list[dict]] = {start: []}            # a folder -> the folders in it, as entries
+        files: dict[str, list[dict]] = {}                       # a folder -> the rest in it
+        listed = looked = 0
+        for seen in self.folders(rel, depth):
+            if looked > WALK_LIMIT:
+                found.cut.update((path, 0) for path in folders if path not in files)
                 break
-        return out
+            n = len(seen.dirs) + len(seen.files) + len(seen.links) + len(seen.odd)
+            looked += n + 1
+            found.files += len(seen.files) + len(seen.odd)
+            if seen.path not in folders:                        # it did not fit itself: counted where it is
+                continue
+            if depth is not None and seen.depth == depth:
+                files[seen.path] = []
+                if n:
+                    found.cut[seen.path] = n
+                continue
+            fit = seen.dirs[:max(0, limit // 2 - listed)]
+            folders[seen.path] = [d for e in fit if (d := _entry(seen, e, True))]
+            listed += len(folders[seen.path])
+            folders.update((d["path"], []) for d in folders[seen.path])
+            rest = [*seen.files, *seen.links, *seen.odd]
+            files[seen.path] = [d for e in rest[:limit] if (d := _entry(seen, e))]
+            if left := len(seen.dirs) - len(fit) + len(rest) - len(rest[:limit]):
+                found.cut[seen.path] = left
+        for (path, there), n in zip(files.items(), _share([len(f) for f in files.values()], max(0, limit - listed))):
+            if len(there) > n:
+                found.cut[path] = found.cut.get(path, 0) + len(there) - n
+                files[path] = there[:n]
+        todo = [start]
+        while todo:                                             # a folder, then what is in it
+            at = todo.pop()
+            if isinstance(at, dict):
+                found.entries.append(at)
+                if not at["dir"]:
+                    continue
+                at = at["path"]
+            todo += sorted((*folders[at], *files.get(at, [])), key=lambda d: d["path"], reverse=True)
+        return found
 
-    def read_bytes(self, rel: str) -> bytes:
+    def read_start(self, rel: str, limit: int) -> tuple[int, bytes]:
+        """A file's size, and its first `limit` bytes (a whole video is not read to say that it is one)."""
         p = self.resolve(rel)
         if not p.is_file():
             raise FileNotFoundError(rel)
-        return p.read_bytes()
+        with open(p, "rb") as f:
+            return os.fstat(f.fileno()).st_size, f.read(limit)
 
     def write(self, rel: str, data: bytes | str, author: str = "hub", origin: str = "hub",
               message: str = "") -> Path:
@@ -418,24 +520,22 @@ def snapshot(root: Path, limit: int = SNAPSHOT_LIMIT) -> dict[str, tuple[int, in
     """path -> (size, mtime_ns) of the folder's files, without what sync ignores (.hub, .git, node_modules, ...).
     None when it has more than `limit` files."""
     out: dict[str, tuple[int, int]] = {}
-    if not root.is_dir():
+    try:
+        top = os.open(root, walk.DIR_FLAGS)
+    except OSError:
         return out
-    for dirpath, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d.lower() not in syncstore.IGNORE_DIRS]
-        for name in files:
-            p = Path(dirpath) / name
-            rel = p.relative_to(root).as_posix()
-            if syncstore.ignored(rel):
-                continue
-            try:
-                st = p.lstat()
-            except OSError:
-                continue
-            if not stat.S_ISREG(st.st_mode):              # not a link, a pipe or a socket
-                continue
-            out[rel] = (st.st_size, st.st_mtime_ns)
-            if len(out) > limit:
-                return None
+    try:
+        for seen in walk.walk(top):
+            for e in seen.files:                          # regular files: not a link, a pipe or a socket
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                out[walk.join(seen.path, e.name)] = (st.st_size, st.st_mtime_ns)
+                if len(out) > limit:
+                    return None
+    finally:
+        os.close(top)
     return out
 
 

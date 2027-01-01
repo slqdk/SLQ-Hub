@@ -450,8 +450,13 @@ export interface LibraryDoc { id: number; library_id: number; filename: string; 
 export interface LibraryHit { doc_id: number; filename: string; page: number; text: string; score: number;
   image: string | null; via: string[] }
 
-export interface TreeEntry { path: string; dir: boolean; size: number; modified: number }
-export interface TreeData { root: string; projectId: number | null; entries: TreeEntry[] }
+/** note (0.132.1): why the Hub does not open it - a link, a name that is not UTF-8. */
+export interface TreeEntry { path: string; dir: boolean; size: number; modified: number; note?: string }
+/** cut: a folder ("" the whole) -> how many more are in it than are listed (0: it was not looked into); files: how many
+ *  there are in all. Asked with have=sig, only { same: true } comes back while nothing has changed. */
+export interface TreeData { root: string; projectId: number | null; entries: TreeEntry[]; cut: Record<string, number>;
+  files: number; sig: string; same?: boolean }
+/** text null and not binary: text too big to show. */
 export interface FileData { path: string; size: number; mime: string; text: string | null; binary: boolean }
 export interface Revision { rev: number; author: string; origin: string; message: string; createdAt: string;
   fileCount: number; files: { path: string; deleted: boolean }[] }

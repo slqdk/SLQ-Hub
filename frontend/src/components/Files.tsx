@@ -3,17 +3,17 @@
 // the next message (picked/onPick).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownAZ, Box, Check, ChevronDown, ChevronRight, Clock, Download, File as FileIcon, FileArchive, FilePlus, Folder,
-  FolderPlus, History, MessageSquarePlus, Pencil, Play, Plus, RefreshCw, Search, Trash2, Upload as UploadIcon } from "lucide-react";
+  FolderPlus, History, Link2, MessageSquarePlus, Pencil, Play, Plus, RefreshCw, Search, Trash2, Upload as UploadIcon } from "lucide-react";
 import { api, RUNS_IN_TAB, runInTab, type FileData, type TreeData, type TreeEntry } from "../lib/api";
 import { downloadZip } from "../lib/download";
 import { OPENS_IN_3D } from "../model3d/files";
 import { ago, bytes } from "../lib/format";
 import { useApp } from "../state";
-import { ConfirmButton, Modal, useInterval } from "./ui";
+import { ConfirmButton, Modal } from "./ui";
 
 export type Folder = { kind: "chat" | "project"; id: number };
 
-interface Node { name: string; path: string; dir: boolean; size: number; modified: number; children: Node[] }
+interface Node { name: string; path: string; dir: boolean; size: number; modified: number; note?: string; children: Node[] }
 
 /** The tree by name (folders first), or newest first (0.32.2) - a folder as new as the newest file in it. */
 export type Order = "name" | "newest";
@@ -63,7 +63,7 @@ function buildTree(entries: TreeEntry[], by: Order = "name"): Node {
         parent = d;
       }
     }
-    const node: Node = { name, path: e.path, dir: e.dir, size: e.size, modified: e.modified, children: [] };
+    const node: Node = { name, path: e.path, dir: e.dir, size: e.size, modified: e.modified, note: e.note, children: [] };
     parent.children.push(node);
     if (e.dir) dirs.set(e.path, node);
   }
@@ -84,6 +84,10 @@ function buildTree(entries: TreeEntry[], by: Order = "name"): Node {
 const base = (f: Folder) => `/hub/api/folders/${f.kind}/${f.id}`;
 
 const MAX_MATCHES = 200;
+const LOOK_MS = 6000;                 // how often the panel looks for changes
+
+/** What a folder has more of than the list shows (0.132.1). */
+const moreIn = (n: number): string => (n ? `${n.toLocaleString()} more here, not shown` : "Not looked into: the folder is too big");
 
 export function Files({ folder, projectId, select, selectAt, picked, onPick, onOpen3d }: { folder: Folder;
   projectId?: number | null;
@@ -102,21 +106,43 @@ export function Files({ folder, projectId, select, selectAt, picked, onPick, onO
   const [prompt, setPrompt] = useState<null | { title: string; label: string; value: string; action: (v: string) => Promise<void> }>(null);
   const upInput = useRef<HTMLInputElement>(null);
   const url = base(folder);
+  const have = useRef("");            // the list on the screen: the Hub sends another only when something changed
+  const failed = useRef("");          // the last look's error, said once and not at every look
 
   const refresh = useCallback(async () => {
     try {
-      setTree(await api<TreeData>(`${url}/tree`));
+      const t = await api<TreeData>(`${url}/tree`, { query: { have: have.current } });
+      failed.current = "";
+      if (t.same) return;
+      have.current = t.sig;
+      setTree(t);
     } catch (e) {
-      toast((e as Error).message, "fault");
+      const why = (e as Error).message;
+      if (why !== failed.current) toast(why, "fault");
+      failed.current = why;
     }
   }, [url, toast]);
 
   useEffect(() => {
+    have.current = "";
     setTree(null);
     setSel(null);
     refresh();
+    // Then a look every few seconds - later when one takes long (a folder of very many files), none while the page is
+    // not seen.
+    let timer = 0;
+    let gone = false;
+    const look = async () => {
+      const t0 = performance.now();
+      if (!document.hidden) await refresh();
+      if (!gone) timer = window.setTimeout(look, Math.max(LOOK_MS, 10 * (performance.now() - t0)));
+    };
+    timer = window.setTimeout(look, LOOK_MS);
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
   }, [refresh]);
-  useInterval(refresh, 6000);
 
   // Select a file and open the folders above it.
   const reveal = useCallback((path: string) => {
@@ -151,6 +177,12 @@ export function Files({ folder, projectId, select, selectAt, picked, onPick, onO
     } catch { /* the order is a convenience: without storage it lasts until the page is reloaded */ }
     return next;
   });
+  // Which folders are not listed whole, in words ("assets has 1,200 more"), or "".
+  const unlisted = useMemo(() => {
+    const cut = Object.entries(tree?.cut ?? {});
+    const name = ([path, n]: [string, number]) => `${path || "the top folder"} has ${n ? `${n.toLocaleString()} more` : "more"}`;
+    return cut.slice(0, 3).map(name).join(", ") + (cut.length > 3 ? `, and ${cut.length - 3} more folders` : "");
+  }, [tree]);
   const selected = tree?.entries.find((e) => e.path === sel) ?? null;
   const currentDir = selected ? (selected.dir ? selected.path : selected.path.split("/").slice(0, -1).join("/")) : "";
 
@@ -229,23 +261,30 @@ export function Files({ folder, projectId, select, selectAt, picked, onPick, onO
                           {cut > 0 && <span className="faint"> {e.path.slice(0, cut)}</span>}</span>
                         <span className="tree-time">{fileTime(e.modified)}</span>
                       </button>
-                      {onPick && <PickButton path={e.path} on={pickedSet.has(e.path)} onPick={onPick} />}
+                      {onPick && !e.note && <PickButton path={e.path} on={pickedSet.has(e.path)} onPick={onPick} />}
                     </div>
                   );
                 })}
                 <div className="faint small" style={{ padding: "6px 10px" }}>
                   {matches.length === 0 ? "No file matches." : matches.length > MAX_MATCHES
                     ? `${MAX_MATCHES} of ${matches.length} files. Type more to narrow it down.` : null}
+                  {unlisted && <p>Only listed files are searched here, and not all are: {unlisted}. The assistant can
+                    search them all.</p>}
                 </div>
               </>
             ) : (
-              <TreeNodes nodes={root.children} depth={0} open={open} sel={sel}
-                onToggle={(p) => setOpen((o) => { const n = new Set(o); n.has(p) ? n.delete(p) : n.add(p); return n; })}
-                onSelect={setSel} picked={pickedSet} onPick={onPick} />
+              <>
+                <TreeNodes nodes={root.children} depth={0} open={open} sel={sel} cut={tree?.cut ?? {}}
+                  onToggle={(p) => setOpen((o) => { const n = new Set(o); n.has(p) ? n.delete(p) : n.add(p); return n; })}
+                  onSelect={setSel} picked={pickedSet} onPick={onPick} />
+                {tree?.cut[""] !== undefined && <div className="tree-more">{moreIn(tree.cut[""])}</div>}
+              </>
             )}
           </div>
           <div className="file-view">
-            {selected && !selected.dir ? (
+            {selected?.note ? (
+              <div className="page" style={{ maxWidth: "36rem" }}><p className="lead">{selected.path}: {selected.note}.</p></div>
+            ) : selected && !selected.dir ? (
               <FileView key={selected.path + selected.modified} folder={folder} entry={selected} projectId={projectId}
                 picked={pickedSet.has(selected.path)} onPick={onPick} onOpen3d={onOpen3d}
                 onChanged={refresh} onGone={() => { setSel(null); refresh(); }}
@@ -257,7 +296,9 @@ export function Files({ folder, projectId, select, selectAt, picked, onPick, onO
             ) : (
               <div className="page faint" style={{ maxWidth: "36rem" }}>
                 {tree && sel && !selected && <p className="notice">{sel} is not in the folder any more.</p>}
-                {tree ? `${tree.entries.filter((e) => !e.dir).length} files. Pick one to look at it or edit it.` : "Loading"}
+                {tree ? `${tree.files.toLocaleString()} file${tree.files === 1 ? "" : "s"}. Pick one to look at it or edit it.` : "Loading"}
+                {unlisted && <p>Not all of them are listed: {unlisted}. The assistant can find and read those too, and
+                  the ZIP has them all.</p>}
                 {tree && <p><button className="btn small" onClick={zip}>
                   <FileArchive size={14} /> Download the folder as a ZIP</button></p>}
                 {tree && onPick && <p>The + beside a file puts it in your next message: the assistant then has the file
@@ -274,26 +315,28 @@ export function Files({ folder, projectId, select, selectAt, picked, onPick, onO
   );
 }
 
-function TreeNodes({ nodes, depth, open, sel, onToggle, onSelect, picked, onPick }: { nodes: Node[]; depth: number;
-  open: Set<string>; sel: string | null; onToggle: (p: string) => void; onSelect: (p: string) => void;
-  picked: Set<string>; onPick?: (p: string) => void }) {
+function TreeNodes({ nodes, depth, open, sel, cut, onToggle, onSelect, picked, onPick }: { nodes: Node[]; depth: number;
+  open: Set<string>; sel: string | null; cut: Record<string, number>; onToggle: (p: string) => void;
+  onSelect: (p: string) => void; picked: Set<string>; onPick?: (p: string) => void }) {
   return (
     <>
       {nodes.map((n) => (
         <div key={n.path}>
           <div className="tree-row">
             <button className="tree-item" style={{ paddingLeft: 8 + depth * 14 }} aria-current={sel === n.path}
-              title={n.modified ? `${n.dir ? "Newest change inside" : "Changed"}: ${fullTime(n.modified)}` : undefined}
+              title={n.note ?? (n.modified ? `${n.dir ? "Newest change inside" : "Changed"}: ${fullTime(n.modified)}` : undefined)}
               onClick={() => (n.dir ? (onToggle(n.path), onSelect(n.path)) : onSelect(n.path))}>
               {n.dir ? (open.has(n.path) ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span style={{ width: 13 }} />}
-              {n.dir ? <Folder size={14} /> : <FileIcon size={14} />}
+              {n.dir ? <Folder size={14} /> : n.note ? <Link2 size={14} /> : <FileIcon size={14} />}
               <span className="ellipsis">{n.name}</span>
               <span className="tree-time">{fileTime(n.modified)}</span>
             </button>
-            {!n.dir && onPick && <PickButton path={n.path} on={picked.has(n.path)} onPick={onPick} />}
+            {!n.dir && !n.note && onPick && <PickButton path={n.path} on={picked.has(n.path)} onPick={onPick} />}
           </div>
-          {n.dir && open.has(n.path) && <TreeNodes nodes={n.children} depth={depth + 1} open={open} sel={sel}
+          {n.dir && open.has(n.path) && <TreeNodes nodes={n.children} depth={depth + 1} open={open} sel={sel} cut={cut}
             onToggle={onToggle} onSelect={onSelect} picked={picked} onPick={onPick} />}
+          {n.dir && open.has(n.path) && cut[n.path] !== undefined && (
+            <div className="tree-more" style={{ paddingLeft: 30 + (depth + 1) * 14 }}>{moreIn(cut[n.path])}</div>)}
         </div>
       ))}
     </>
@@ -424,7 +467,8 @@ function FileView({ folder, entry, projectId, picked, onPick, onOpen3d, onChange
       ) : !file ? (
         <div className="page faint">Loading</div>
       ) : file.text == null ? (
-        <div className="page"><p className="lead">A binary file ({file.mime}, {bytes(file.size)}).</p>
+        <div className="page"><p className="lead">{file.binary ? `A binary file (${file.mime}, ${bytes(file.size)}).`
+          : `A text file of ${bytes(file.size)}: too big to edit here.`}</p>
           <a className="btn" href={raw} target="_blank" rel="noreferrer">Open</a></div>
       ) : (
         <div className="editor" ref={host} />
